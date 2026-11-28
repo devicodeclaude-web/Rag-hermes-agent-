@@ -46,7 +46,9 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .acl_authority import AclPolicy, CanonicalAclAuthority
 from .ingestion import Document
-from .ingestion_events import validate_event
+from .ingestion_events import IngestionIntentReference, validate_event
+from .qdrant_store import chunk_to_point
+from .token_chunking_profile import LockedTokenChunker, VerifiedTokenizerProfile
 from .retrieval import CanonicalAclSearch
 
 _STORE_FILENAME = "canonical_documents.jsonl"
@@ -1048,6 +1050,136 @@ class CanonicalDocumentRegistry:
         with self.write_guard():
             return self._write_in_transaction(_build_masked, create=False)
 
+    def append_ingestion_intent(
+        self, document: Document, chunks: Iterable[Any], *,
+        chunker: LockedTokenChunker, generation: Mapping[str, Any],
+    ) -> IngestionIntentReference:
+        """Record only a contemporary intent; never assert a Qdrant confirmation.
+
+        Called after the original document append, while the caller holds (or
+        this method acquires) the canonical write lease. The supplied complete
+        manifest is compared to independent regeneration under that same lease.
+        The generation receipt digest is a caller claim, not verified here.
+        """
+        with self.write_guard():
+            if self._broken is not None:
+                raise CanonicalStoreError(self._broken)
+            with self._lock:
+                try:
+                    dir_fd = _open_private_dir(self._store_dir)
+                except (OSError, ValueError):
+                    raise CanonicalStoreError("canonical store unavailable") from None
+                try:
+                    try:
+                        file_fd, token = _open_tracked_private_file(dir_fd, write=True, create=False)
+                    except (OSError, ValueError):
+                        raise CanonicalStoreError("canonical store unavailable") from None
+                    try:
+                        fcntl.flock(file_fd, fcntl.LOCK_EX)
+                        fresh = self._fresh_verified(file_fd, dir_fd)
+                        self._documents = fresh
+                        if type(document) is not Document or fresh.get(document.document_id) != document:
+                            raise ValueError("intent document is not the fresh canonical revision")
+                        # An intent can follow ONLY the exact original document line,
+                        # not a prior event, other document, or a second attempt.
+                        with os.fdopen(file_fd, "rb", closefd=False) as handle:
+                            handle.seek(0)
+                            lines = [line for line in handle.read().splitlines() if line.strip()]
+                        if not lines or len(lines) != self._records:
+                            raise CanonicalStoreError("canonical history changed during intent append")
+                        try:
+                            last = json.loads(lines[-1], object_pairs_hook=_unique_json_keys)
+                            if _document_from_record(last) != document:
+                                raise ValueError("intent must immediately follow its document line")
+                        except ValueError as exc:
+                            raise ValueError("intent must immediately follow its document line") from exc
+                        if (lines[-1] != json.dumps(
+                                _record_from_document(document), sort_keys=True,
+                                separators=(",", ":"), ensure_ascii=True,
+                                allow_nan=False,
+                        ).encode("ascii")):
+                            raise ValueError("intent requires the exact fresh canonical document line")
+                        if type(chunker) is not LockedTokenChunker:
+                            raise ValueError("intent requires a production locked token chunker")
+                        profile = chunker.verified_profile_snapshot
+                        if type(profile) is not VerifiedTokenizerProfile:
+                            raise ValueError("intent requires a verified tokenizer profile")
+                        generated = chunker(document)
+                        supplied = list(chunks)
+                        if not generated or supplied != generated:
+                            raise ValueError("intent requires the complete freshly generated chunk manifest")
+                        points = [
+                            {"id": point["id"], "payload": point["payload"]}
+                            for point in (chunk_to_point(chunk, [1.0]) for chunk in generated)
+                        ]
+                        event = {
+                            "event_version": 1, "kind": "ingestion_intent",
+                            "document_id": document.document_id, "tenant_id": document.tenant_id,
+                            "owner_id": document.owner_id, "doc_version": document.doc_version,
+                            "acl_version": document.acl_version,
+                            "document_record_index": self._records,
+                            "document_line_sha256": hashlib.sha256(lines[-1] + b"\n").hexdigest(),
+                            "profile": {
+                                "repo_id": profile.repo_id, "revision": profile.revision,
+                                "tokenizer_sha256": profile.tokenizer_sha256,
+                                "tokenizers_version": profile.tokenizers_version,
+                                "max_passage_tokens": profile.max_passage_tokens,
+                                "overlap_tokens": profile.overlap_tokens,
+                            },
+                            "generation": dict(generation), "points": points,
+                        }
+                        line = json.dumps(event, sort_keys=True, separators=(",", ":"),
+                                          allow_nan=False, ensure_ascii=True)
+                        validate_event(
+                            json.loads(line, object_pairs_hook=_unique_json_keys),
+                            document=document, document_index=self._records,
+                            document_digest=event["document_line_sha256"],
+                        )
+                        record_bytes = line.encode("ascii") + b"\n"
+                        intent_index = self._records + 1
+                        self._append_anchored_line(file_fd, dir_fd, record_bytes, fresh)
+                        return IngestionIntentReference(
+                            document_record_index=event["document_record_index"],
+                            intent_record_index=intent_index,
+                            intent_line_sha256=hashlib.sha256(record_bytes).hexdigest(),
+                        )
+                    finally:
+                        _close_tracked_private_file(token)
+                finally:
+                    os.close(dir_fd)
+
+    def _append_anchored_line(
+        self, file_fd: int, dir_fd: int, record_bytes: bytes,
+        documents: Mapping[str, Document],
+    ) -> None:
+        """Shared anchor-before-append durability and failure quarantine."""
+        running = self._running.copy()
+        running.update(record_bytes)
+        self._write_anchor(dir_fd, _anchor_from_documents(
+            documents, records=self._records + 1, digest=running.hexdigest(),
+        ))
+        try:
+            with os.fdopen(file_fd, "ab", closefd=False) as handle:
+                handle.write(record_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.fsync(dir_fd)
+        except OSError as exc:
+            self._signature = None
+            try:
+                fresh = self._fresh_verified(file_fd, dir_fd)
+            except CanonicalStoreError:
+                self._broken = "canonical store anchor is ahead of its history"
+                raise CanonicalStoreError(self._broken) from exc
+            self._documents = fresh
+            self._signature = _file_identity(file_fd)
+            self._anchor_signature = self._anchor_identity(dir_fd)
+            raise CanonicalStoreError("canonical record durability is not confirmed") from exc
+        self._records += 1
+        self._running = running
+        self._signature = _file_identity(file_fd)
+        self._anchor_signature = self._anchor_identity(dir_fd)
+
     def _write_in_transaction(
         self,
         build: "Callable[[Mapping[str, Document]], Document]",
@@ -1103,67 +1235,13 @@ class CanonicalDocumentRegistry:
                         raise ValueError("canonical record does not round-trip")
                     self._check_against_previous(validated, fresh)
                     published = {**fresh, validated.document_id: validated}
-                    # L'ancre est publiée AVANT l'append : elle ne doit jamais
-                    # décrire un état plus ancien que le fichier. Son empreinte
-                    # couvre le préfixe relu PLUS la ligne qui va être écrite.
-                    record_bytes = line.encode("ascii") + b"\n"
-                    running = self._running.copy()
-                    running.update(record_bytes)
-                    # A `rename(anchor)` followed by a failing directory fsync
-                    # can change the anchor while leaving the JSONL signature
-                    # unchanged. `_load()` compares BOTH file identities, even
-                    # in another live registry, before reusing an ACL cache.
-                    self._write_anchor(
-                        dir_fd,
-                        _anchor_from_documents(
-                            published,
-                            records=self._records + 1,
-                            digest=running.hexdigest(),
-                        ),
-                    )
-                    try:
-                        with os.fdopen(file_fd, "ab", closefd=False) as handle:
-                            handle.write(record_bytes)
-                            handle.flush()
-                            os.fsync(handle.fileno())
-                        os.fsync(dir_fd)
-                    except OSError as exc:
-                        # Deux cas très différents sous le même `OSError` : soit
-                        # rien n'a été écrit (l'ancre est en avance, le magasin
-                        # est incohérent), soit la ligne EST là et seule la
-                        # barrière de durabilité a échoué. Le verrou exclusif
-                        # est toujours tenu : on relit pour trancher, au lieu de
-                        # condamner un magasin sain. Dans les DEUX cas on LÈVE :
-                        # aucun succès (de masquage ou d'import) n'est annoncé,
-                        # et la lecture reste refusée fermée.
-                        self._signature = None
-                        try:
-                            fresh = self._fresh_verified(file_fd, dir_fd)
-                        except CanonicalStoreError:
-                            self._broken = (
-                                "canonical store anchor is ahead of its history"
-                            )
-                            raise CanonicalStoreError(self._broken) from exc
-                        self._documents = fresh
-                        self._signature = _file_identity(file_fd)
-                        self._anchor_signature = self._anchor_identity(dir_fd)
-                        raise CanonicalStoreError(
-                            "canonical record durability is not confirmed"
-                        ) from exc
+                    self._append_anchored_line(file_fd, dir_fd, line.encode("ascii") + b"\n", published)
                     self._documents = published
-                    # Maintenir le dernier-actif publié en mémoire, puisque le
-                    # cache est réutilisé sans relecture tant que la signature
-                    # ne change pas : un append actif devient le dernier-actif
-                    # de son document ; un masquage conserve l'actif précédent
-                    # (déjà capturé par `_fresh_verified`).
+                    # The read cache still needs its last-active projection.
                     if validated.state == _STATE_ACTIVE:
                         self._last_active = {
                             **self._last_active, validated.document_id: validated
                         }
-                    self._records += 1
-                    self._running = running
-                    self._signature = _file_identity(file_fd)
-                    self._anchor_signature = self._anchor_identity(dir_fd)
                 finally:
                     _close_tracked_private_file(lease_token)
             finally:

@@ -1,10 +1,12 @@
-"""Read-only schema and replay for future ingestion evidence in canonical JSONL.
+"""Schema and replay for future ingestion evidence in canonical JSONL.
 
-These locally stored events are NOT an independent operator generation receipt,
-proof of a past Qdrant write, or permission to repair an index. No writer exists.
+A guarded intent-only canonical writer exists. These locally stored events are
+NOT an independent operator generation receipt, proof of a past Qdrant write,
+or permission to repair an index. No confirmation writer exists.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 import hashlib
 import re
 import uuid
@@ -13,6 +15,16 @@ from typing import Any
 from .ingestion import Document
 from .qdrant_rest import _validate_qdrant_endpoint
 from .qdrant_store import stable_point_id
+
+
+@dataclass(frozen=True, slots=True)
+class IngestionIntentReference:
+    """Opaque, log-safe pointer; not evidence of an indexed document."""
+
+    document_record_index: int
+    intent_record_index: int
+    intent_line_sha256: str
+
 
 _EVENT_IDENTITY = frozenset({
     "event_version", "kind", "document_id", "tenant_id", "owner_id",
