@@ -41,6 +41,7 @@ REASON_UNEXPECTED_POINTS = "blocked_unexpected_points"
 REASON_PAYLOAD_DIVERGENCE = "blocked_payload_divergence"
 REASON_TOMBSTONE_NOT_STRICT_BOOL = "blocked_tombstone_not_strict_bool"
 REASON_EMPTY_MANIFEST = "blocked_empty_manifest"
+REASON_SCAN_INCOMPLETE = "blocked_scan_incomplete"
 REASON_LEASE_UNAVAILABLE = "blocked_lease_unavailable_non_opposable"
 
 _MISSING = object()
@@ -144,3 +145,119 @@ def classify_half_failure_divergence(
     return HalfFailureClassification(
         verdict=verdict, reason=reason, opposable=bool(opposable), divergence=divergence,
     )
+
+
+class _HalfFailureScanError(RuntimeError):
+    """An index scan could not be completed to a terminal, bounded, consistent read.
+
+    Mapped to a BLOCKED(scan_incomplete) verdict: an incomplete/timed-out scan
+    proves nothing, and in particular never implies the index was not mutated.
+    """
+
+
+_READBACK_BATCH = 256
+
+
+def _scan_observed_points(
+    client: Any, collection: str, *, expected_ids: set[str],
+    tenant_id: str, document_id: str, page_size: int, surplus_budget: int,
+) -> dict[str, dict[str, Any]]:
+    """Read the document's points two ways, bounded, with no mutation.
+
+    (a) retrieve each EXPECTED id by id (unfiltered): authoritative per-id
+    payload, so an expected id reattached to another document shows up with a
+    divergent ``document_id`` (never silently filtered away), and a missing id
+    is detected. (b) scroll the (tenant, document) FILTER to its terminal cursor
+    to catch EXTRA points attached to the document. Any shape, pagination,
+    cursor or budget problem raises ``_HalfFailureScanError`` (fail closed).
+    """
+    retrieve = getattr(client, "retrieve_points", None)
+    scroll = getattr(client, "scroll_filtered_page", None)
+    if not callable(retrieve) or not callable(scroll):
+        raise _HalfFailureScanError("Qdrant client lacks retrieve_points/scroll_filtered_page")
+
+    observed: dict[str, dict[str, Any]] = {}
+    ordered = sorted(expected_ids)
+    for start in range(0, len(ordered), _READBACK_BATCH):
+        batch = ordered[start:start + _READBACK_BATCH]
+        points = retrieve(collection, batch, with_vector=False)
+        if type(points) is not list or len(points) > len(batch):
+            raise _HalfFailureScanError("retrieve_points returned an invalid batch")
+        for point in points:
+            if type(point) is not dict:
+                raise _HalfFailureScanError("retrieve_points returned a non-dict point")
+            point_id, payload = point.get("id"), point.get("payload")
+            if type(point_id) is not str or point_id not in batch or point_id in observed or type(payload) is not dict:
+                raise _HalfFailureScanError("retrieve_points returned an inconsistent point")
+            observed[point_id] = payload
+
+    query_filter = {"must": [
+        {"key": "tenant_id", "match": {"value": tenant_id}},
+        {"key": "document_id", "match": {"value": document_id}},
+    ]}
+    offset: str | int | None = None
+    seen_offsets: set[str | int] = set()
+    scanned = 0
+    budget = len(expected_ids) + surplus_budget
+    while True:
+        page, next_offset = scroll(collection, query_filter=query_filter, limit=page_size, offset=offset)
+        if type(page) is not list or len(page) > page_size:
+            raise _HalfFailureScanError("scroll returned an invalid page")
+        scanned += len(page)
+        if scanned > budget:
+            raise _HalfFailureScanError("document scroll exceeds the bounded budget")
+        for point in page:
+            if type(point) is not dict:
+                raise _HalfFailureScanError("scroll returned a non-dict point")
+            raw_id, payload = point.get("id"), point.get("payload")
+            if (type(raw_id) not in (str, int)
+                    or (type(raw_id) is str and not raw_id)
+                    or (type(raw_id) is int and raw_id < 0)
+                    or type(payload) is not dict):
+                raise _HalfFailureScanError("scroll returned an invalid point")
+            point_id = str(raw_id)
+            # Keep the authoritative by-id payload; a filtered duplicate only
+            # confirms membership. Extras (not expected) become observed and
+            # the classifier reports them as unexpected.
+            observed.setdefault(point_id, payload)
+        if next_offset is None:
+            return observed
+        if (type(next_offset) not in (str, int) or not page or next_offset in seen_offsets):
+            raise _HalfFailureScanError("invalid or repeated scroll cursor")
+        seen_offsets.add(next_offset)
+        offset = next_offset
+
+
+def scan_and_classify_half_failure(
+    client: Any, collection: str, expected_payloads: Mapping[str, Mapping[str, Any]],
+    *, tenant_id: str, document_id: str, page_size: int = 100,
+    surplus_budget: int = 1000, opposable: bool = True,
+) -> HalfFailureClassification:
+    """Scan Qdrant (bounded, no mutation) and classify, failing closed.
+
+    Argument errors are programming errors and propagate; any scan/transport
+    failure (timeout, partial read, pagination or budget problem) is caught and
+    returned as BLOCKED(scan_incomplete) — never silently treated as clean, and
+    never asserting the index was not mutated.
+    """
+    if type(collection) is not str or not collection:
+        raise ValueError("collection is required")
+    if type(page_size) is not int or not 1 <= page_size <= 1000:
+        raise ValueError("page_size must be a bounded positive int")
+    if type(surplus_budget) is not int or not 0 <= surplus_budget <= 100_000:
+        raise ValueError("surplus_budget must be a bounded non-negative int")
+    try:
+        observed = _scan_observed_points(
+            client, collection, expected_ids=set(expected_payloads),
+            tenant_id=tenant_id, document_id=document_id,
+            page_size=page_size, surplus_budget=surplus_budget,
+        )
+    except (_HalfFailureScanError, TimeoutError, ConnectionError, OSError):
+        # Explicitly out-of-threat for a dry run: a timed-out or partial scan
+        # proves nothing. Fail closed and do not claim the index is unchanged.
+        return HalfFailureClassification(
+            verdict=HalfFailureVerdict.BLOCKED, reason=REASON_SCAN_INCOMPLETE,
+            opposable=bool(opposable), divergence=CanonicalIndexDivergence(
+                len(expected_payloads), 0, (), (), ()),
+        )
+    return classify_half_failure_divergence(expected_payloads, observed, opposable=opposable)

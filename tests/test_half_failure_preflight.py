@@ -21,11 +21,14 @@ from rag_hermes.half_failure_preflight import (
     REASON_PAYLOAD_DIVERGENCE,
     REASON_TOMBSTONE_NOT_STRICT_BOOL,
     REASON_EMPTY_MANIFEST,
+    REASON_SCAN_INCOMPLETE,
     classify_half_failure_divergence,
+    scan_and_classify_half_failure,
 )
 from rag_hermes.canonical_reconciliation import render_divergence_report
 from rag_hermes.ingestion import Document, chunk_document
 from rag_hermes.qdrant_store import chunk_to_point
+from tests.test_qdrant_repository import FakeQdrantClient
 
 
 def _expected_points():
@@ -135,6 +138,129 @@ class ClassifyHalfFailureDivergenceTests(unittest.TestCase):
         self.assertNotIn("secret-user", blob)
         self.assertNotIn("injected", blob)
         self.assertNotIn("\x1b", blob)
+
+
+class ScanAndClassifyHalfFailureTests(unittest.TestCase):
+    """Bounded dual scan (by-id + document-filtered) feeding the classifier."""
+
+    def setUp(self):
+        self.document = Document(
+            document_id="doc", content="alpha beta gamma", tenant_id="alpha",
+            visibility="private", owner_id="alice", allowed_groups=(),
+            allowed_users=("alice",), classification=1, doc_version=1,
+            source_uri="local://doc",
+        )
+        self.points = [
+            chunk_to_point(chunk, [1.0])
+            for chunk in chunk_document(self.document, max_tokens=1, overlap_tokens=0)
+        ]
+        self.assertGreaterEqual(len(self.points), 2)
+        self.expected = {point["id"]: point["payload"] for point in self.points}
+        self.client = FakeQdrantClient()
+
+    def _store(self, points):
+        self.client.stored_points = {point["id"]: point for point in points}
+        self.client.scroll_results = list(points)
+
+    def _with_tombstone(self, point, value):
+        return {**point, "payload": {**point["payload"], "tombstone": value}}
+
+    def _classify(self, **kwargs):
+        return scan_and_classify_half_failure(
+            self.client, "chunks", self.expected,
+            tenant_id="alpha", document_id="doc", **kwargs,
+        )
+
+    def test_all_points_masked_in_index_is_clean(self):
+        self._store([self._with_tombstone(p, True) for p in self.points])
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.CLEAN)
+        self.assertEqual(result.reason, REASON_CLEAN)
+        self.assertEqual(self.client.deleted, [])
+        self.assertEqual(self.client.upserted, [])
+        self.assertEqual(self.client.tombstoned, [])
+
+    def test_no_points_masked_is_repairable(self):
+        self._store(list(self.points))
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.REPAIRABLE)
+        self.assertEqual(result.reason, REASON_REPAIRABLE)
+
+    def test_partial_masking_is_repairable(self):
+        points = [self._with_tombstone(self.points[0], True), *self.points[1:]]
+        self._store(points)
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.REPAIRABLE)
+
+    def test_missing_index_point_is_blocked(self):
+        self._store(list(self.points[1:]))
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_MISSING_POINTS)
+        self.assertEqual(result.divergence.missing_point_ids, (self.points[0]["id"],))
+
+    def test_extra_point_attached_to_the_document_is_blocked(self):
+        stranger = {
+            "id": "00000000-0000-4000-8000-000000000000",
+            "payload": {**self.points[0]["payload"]},
+        }
+        self._store([*self.points, stranger])
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_UNEXPECTED_POINTS)
+        self.assertIn(stranger["id"], result.divergence.unexpected_point_ids)
+
+    def test_expected_id_reattached_to_another_document_is_blocked(self):
+        reattached = {
+            **self.points[0],
+            "payload": {**self.points[0]["payload"], "document_id": "other"},
+        }
+        # Present by id, but no longer matches the document filter.
+        self.client.stored_points = {
+            reattached["id"]: reattached,
+            **{p["id"]: p for p in self.points[1:]},
+        }
+        self.client.scroll_results = list(self.points[1:])
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_PAYLOAD_DIVERGENCE)
+        self.assertEqual(result.divergence.divergent_points[0][0], self.points[0]["id"])
+
+    def test_budget_overflow_is_blocked_scan_incomplete(self):
+        # One extra document point pushes the filtered scan past expected+0.
+        extra = {"id": "11111111-1111-4111-8111-111111111111",
+                 "payload": {**self.points[0]["payload"]}}
+        self._store([*self.points, extra])
+        result = self._classify(surplus_budget=0, page_size=1)
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_SCAN_INCOMPLETE)
+
+    def test_timeout_during_scan_is_blocked_and_claims_nothing(self):
+        self._store(list(self.points))
+
+        def boom(*_args, **_kwargs):
+            raise TimeoutError("qdrant scroll timed out")
+
+        self.client.scroll_filtered_page = boom
+        result = self._classify()
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_SCAN_INCOMPLETE)
+
+    def test_malformed_oversized_page_is_blocked(self):
+        self._store(list(self.points))
+
+        def oversized(collection, *, query_filter, limit=1, offset=None):
+            return list(self.points), None  # more than `limit`
+
+        self.client.scroll_filtered_page = oversized
+        result = self._classify(page_size=1)
+        self.assertEqual(result.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(result.reason, REASON_SCAN_INCOMPLETE)
+
+    def test_non_opposable_flag_is_threaded_through(self):
+        self._store([self._with_tombstone(p, True) for p in self.points])
+        result = self._classify(opposable=False)
+        self.assertFalse(result.opposable)
 
 
 if __name__ == "__main__":
