@@ -1050,17 +1050,52 @@ class CanonicalDocumentRegistry:
         with self.write_guard():
             return self._write_in_transaction(_build_masked, create=False)
 
-    def append_ingestion_intent(
-        self, document: Document, chunks: Iterable[Any], *,
+    def register_with_ingestion_intent(
+        self, document: Any, chunks: Iterable[Any], *,
         chunker: LockedTokenChunker, generation: Mapping[str, Any],
     ) -> IngestionIntentReference:
-        """Record only a contemporary intent; never assert a Qdrant confirmation.
+        """Write a NEW canonical document line AND its ingestion intent in ONE
+        guarded original-ingest transaction.
 
-        Called after the original document append, while the caller holds (or
-        this method acquires) the canonical write lease. The supplied complete
-        manifest is compared to independent regeneration under that same lease.
-        The generation receipt digest is a caller claim, not verified here.
+        The intent therefore binds the exact document line that THIS operation
+        writes — never a pre-existing historical line, a legacy row, or an
+        equivalently reimported earlier revision. An equivalent reimport is a
+        brand-new line that would only become eligible through its OWN later
+        (not-yet-implemented) confirmed Qdrant upsert; it never retrofits proof
+        onto the past. A crash between the document line and its intent leaves an
+        orphan document with no intent (ineligible), not a corrupt store.
+
+        The supplied complete manifest is compared to an independent
+        regeneration under the lease. The generation receipt digest is only a
+        caller claim, structurally validated, never independently verified here;
+        neither the intent nor this comparison proves a Qdrant write occurred.
+        In-process mutation of the chunker is OUTSIDE the threat model: any code
+        holding the chunker (or able to monkeypatch chunking) can forge the
+        manifest itself. The guarantee is that a production ``LockedTokenChunker``
+        derives both its chunking and its recorded profile from the same pinned,
+        digest-verified bytes at construction; callers must not share a mutable
+        handle across a trust boundary.
         """
+        validated = _validated_document(document)
+        if validated.state != _STATE_ACTIVE:
+            # An intent-bearing original ingest, like `register`, never creates
+            # an inactive line; masking stays the sole path to `inactive`.
+            raise ValueError(
+                "register_with_ingestion_intent cannot create a non-active "
+                "canonical document; use mark_inactive"
+            )
+        if type(chunker) is not LockedTokenChunker:
+            raise ValueError("ingestion intent requires a production locked token chunker")
+        profile = chunker.verified_profile_snapshot
+        if type(profile) is not VerifiedTokenizerProfile:
+            raise ValueError("ingestion intent requires a verified tokenizer profile")
+        profile_record = {
+            "repo_id": profile.repo_id, "revision": profile.revision,
+            "tokenizer_sha256": profile.tokenizer_sha256,
+            "tokenizers_version": profile.tokenizers_version,
+            "max_passage_tokens": profile.max_passage_tokens,
+            "overlap_tokens": profile.overlap_tokens,
+        }
         with self.write_guard():
             if self._broken is not None:
                 raise CanonicalStoreError(self._broken)
@@ -1071,77 +1106,78 @@ class CanonicalDocumentRegistry:
                     raise CanonicalStoreError("canonical store unavailable") from None
                 try:
                     try:
-                        file_fd, token = _open_tracked_private_file(dir_fd, write=True, create=False)
+                        file_fd, token = _open_tracked_private_file(
+                            dir_fd, write=True, create=not bool(self._documents)
+                        )
                     except (OSError, ValueError):
                         raise CanonicalStoreError("canonical store unavailable") from None
                     try:
                         fcntl.flock(file_fd, fcntl.LOCK_EX)
                         fresh = self._fresh_verified(file_fd, dir_fd)
                         self._documents = fresh
-                        if type(document) is not Document or fresh.get(document.document_id) != document:
-                            raise ValueError("intent document is not the fresh canonical revision")
-                        # An intent can follow ONLY the exact original document line,
-                        # not a prior event, other document, or a second attempt.
-                        with os.fdopen(file_fd, "rb", closefd=False) as handle:
-                            handle.seek(0)
-                            lines = [line for line in handle.read().splitlines() if line.strip()]
-                        if not lines or len(lines) != self._records:
-                            raise CanonicalStoreError("canonical history changed during intent append")
-                        try:
-                            last = json.loads(lines[-1], object_pairs_hook=_unique_json_keys)
-                            if _document_from_record(last) != document:
-                                raise ValueError("intent must immediately follow its document line")
-                        except ValueError as exc:
-                            raise ValueError("intent must immediately follow its document line") from exc
-                        if (lines[-1] != json.dumps(
-                                _record_from_document(document), sort_keys=True,
-                                separators=(",", ":"), ensure_ascii=True,
-                                allow_nan=False,
-                        ).encode("ascii")):
-                            raise ValueError("intent requires the exact fresh canonical document line")
-                        if type(chunker) is not LockedTokenChunker:
-                            raise ValueError("intent requires a production locked token chunker")
-                        profile = chunker.verified_profile_snapshot
-                        if type(profile) is not VerifiedTokenizerProfile:
-                            raise ValueError("intent requires a verified tokenizer profile")
-                        generated = chunker(document)
+                        # Authority/version/owner rules FIRST: a wrong owner is a
+                        # 403 (PermissionError), a version regress a 400, both
+                        # before any chunking or mutation.
+                        self._check_against_previous(validated, fresh)
+                        generated = chunker(validated)
                         supplied = list(chunks)
                         if not generated or supplied != generated:
-                            raise ValueError("intent requires the complete freshly generated chunk manifest")
+                            raise ValueError(
+                                "ingestion intent requires the complete freshly generated chunk manifest"
+                            )
                         points = [
                             {"id": point["id"], "payload": point["payload"]}
                             for point in (chunk_to_point(chunk, [1.0]) for chunk in generated)
                         ]
+                        # Serialize the document line and compute its index/digest
+                        # BEFORE writing anything, so the intent can bind it and
+                        # any structural rejection (e.g. invalid generation) leaves
+                        # the store untouched.
+                        doc_line = json.dumps(
+                            _record_from_document(validated), sort_keys=True,
+                            separators=(",", ":"), allow_nan=False, ensure_ascii=True,
+                        )
+                        if _document_from_record(json.loads(doc_line)) != validated:
+                            raise ValueError("canonical record does not round-trip")
+                        doc_bytes = doc_line.encode("ascii") + b"\n"
+                        doc_record_index = self._records + 1
+                        doc_digest = hashlib.sha256(doc_bytes).hexdigest()
                         event = {
                             "event_version": 1, "kind": "ingestion_intent",
-                            "document_id": document.document_id, "tenant_id": document.tenant_id,
-                            "owner_id": document.owner_id, "doc_version": document.doc_version,
-                            "acl_version": document.acl_version,
-                            "document_record_index": self._records,
-                            "document_line_sha256": hashlib.sha256(lines[-1] + b"\n").hexdigest(),
-                            "profile": {
-                                "repo_id": profile.repo_id, "revision": profile.revision,
-                                "tokenizer_sha256": profile.tokenizer_sha256,
-                                "tokenizers_version": profile.tokenizers_version,
-                                "max_passage_tokens": profile.max_passage_tokens,
-                                "overlap_tokens": profile.overlap_tokens,
-                            },
+                            "document_id": validated.document_id, "tenant_id": validated.tenant_id,
+                            "owner_id": validated.owner_id, "doc_version": validated.doc_version,
+                            "acl_version": validated.acl_version,
+                            "document_record_index": doc_record_index,
+                            "document_line_sha256": doc_digest,
+                            "profile": profile_record,
                             "generation": dict(generation), "points": points,
                         }
-                        line = json.dumps(event, sort_keys=True, separators=(",", ":"),
-                                          allow_nan=False, ensure_ascii=True)
-                        validate_event(
-                            json.loads(line, object_pairs_hook=_unique_json_keys),
-                            document=document, document_index=self._records,
-                            document_digest=event["document_line_sha256"],
+                        intent_line = json.dumps(
+                            event, sort_keys=True, separators=(",", ":"),
+                            allow_nan=False, ensure_ascii=True,
                         )
-                        record_bytes = line.encode("ascii") + b"\n"
+                        validate_event(
+                            json.loads(intent_line, object_pairs_hook=_unique_json_keys),
+                            document=validated, document_index=doc_record_index,
+                            document_digest=doc_digest,
+                        )
+                        intent_bytes = intent_line.encode("ascii") + b"\n"
+                        published = {**fresh, validated.document_id: validated}
+                        # 1) Original document line (anchor-before-append).
+                        self._append_anchored_line(file_fd, dir_fd, doc_bytes, published)
+                        self._documents = published
+                        if validated.state == _STATE_ACTIVE:
+                            self._last_active = {
+                                **self._last_active, validated.document_id: validated
+                            }
+                        # 2) Intent bound to the line THIS call just wrote; it must
+                        # replay as the immediate successor of that document line.
                         intent_index = self._records + 1
-                        self._append_anchored_line(file_fd, dir_fd, record_bytes, fresh)
+                        self._append_anchored_line(file_fd, dir_fd, intent_bytes, published)
                         return IngestionIntentReference(
-                            document_record_index=event["document_record_index"],
+                            document_record_index=doc_record_index,
                             intent_record_index=intent_index,
-                            intent_line_sha256=hashlib.sha256(record_bytes).hexdigest(),
+                            intent_line_sha256=hashlib.sha256(intent_bytes).hexdigest(),
                         )
                     finally:
                         _close_tracked_private_file(token)

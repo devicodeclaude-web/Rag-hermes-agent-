@@ -38,7 +38,6 @@ class IntentWriterTests(unittest.TestCase):
         self.registry = CanonicalDocumentRegistry(self.root)
         self.doc = Document("doc", "one two three four", "alpha", "private", "alice",
                             (), (), 1, 1, "file:///doc", 1)
-        self.registry.register(self.doc)
         tokenizer_path = self.root / "tokenizer.json"
         tokenizer_path.write_bytes(b"unit-test-tokenizer")
         digest = hashlib.sha256(tokenizer_path.read_bytes()).hexdigest()
@@ -60,7 +59,7 @@ class IntentWriterTests(unittest.TestCase):
         self.chunks = self.chunker(self.doc)
 
     def append(self, *, doc=None, chunks=None, chunker=None, generation=None):
-        return self.registry.append_ingestion_intent(
+        return self.registry.register_with_ingestion_intent(
             self.doc if doc is None else doc, self.chunks if chunks is None else chunks,
             chunker=self.chunker if chunker is None else chunker,
             generation=self.generation if generation is None else generation,
@@ -73,6 +72,21 @@ class IntentWriterTests(unittest.TestCase):
         self.assertNotIn(self.generation["operator_receipt_sha256"], repr(result))
         self.assertEqual(result.document_record_index, 1)
         self.assertEqual(result.intent_record_index, 2)
+
+    def test_v2_historical_line_cannot_later_be_given_an_intent(self):
+        self.registry.register(self.doc)
+        anchor = json.loads(self.registry.anchor_path.read_text())
+        anchor["schema_version"] = 2
+        self.registry.anchor_path.write_text(json.dumps(anchor))
+        before = self.registry.path.read_bytes()
+        self.assertFalse(hasattr(self.registry, "append_ingestion_intent"))
+        result = self.append()
+        lines = self.registry.path.read_bytes().splitlines(keepends=True)
+        self.assertEqual(lines[0], before)
+        self.assertEqual(result.document_record_index, 2)
+        self.assertEqual(result.intent_record_index, 3)
+        self.assertEqual(json.loads(lines[2])["document_line_sha256"], hashlib.sha256(lines[1]).hexdigest())
+        self.assertEqual(json.loads(self.registry.anchor_path.read_text())["schema_version"], 3)
 
     def test_appends_exact_fresh_document_and_complete_manifest(self):
         self.append()
@@ -87,12 +101,14 @@ class IntentWriterTests(unittest.TestCase):
         self.assertEqual(CanonicalDocumentRegistry(self.root).source("doc"), self.doc)
 
     def test_incomplete_supplied_manifest_refused_before_anchor_or_append(self):
+        self.registry.register(self.doc)
         before = (self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes())
         with self.assertRaises(ValueError):
             self.append(chunks=self.chunks[:1])
         self.assertEqual((self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes()), before)
 
     def test_injected_and_unverified_chunkers_refused_before_append(self):
+        self.registry.register(self.doc)
         before = self.registry.path.read_bytes()
         with self.assertRaises(ValueError):
             self.append(chunker=lambda document: self.chunks)
@@ -106,27 +122,29 @@ class IntentWriterTests(unittest.TestCase):
         self.assertEqual(self.registry.path.read_bytes(), before)
 
     def test_stale_revision_and_wrong_owner_refused(self):
+        self.registry.register(self.doc)
         before = self.registry.path.read_bytes()
         with self.assertRaises(ValueError):
-            self.append(doc=replace(self.doc, doc_version=2))
-        with self.assertRaises(ValueError):
+            self.append(doc=replace(self.doc, doc_version=0))
+        with self.assertRaises(PermissionError):
             self.append(doc=replace(self.doc, owner_id="other"))
         self.assertEqual(self.registry.path.read_bytes(), before)
 
-    def test_other_document_interleaving_refused_even_when_revision_matches(self):
+    def test_other_document_already_registered_does_not_block_new_ingestion(self):
         self.registry.register(replace(self.doc, document_id="other"))
-        before = (self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes())
-        with self.assertRaises(ValueError):
-            self.append()
-        self.assertEqual((self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes()), before)
+        result = self.append()
+        self.assertEqual((result.document_record_index, result.intent_record_index), (2, 3))
+        self.assertIsNotNone(self.registry.source("other"))
 
     def test_invalid_generation_refused_before_anchor(self):
+        self.registry.register(self.doc)
         before = (self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes())
         with self.assertRaises(ValueError):
             self.append(generation={**self.generation, "operator_receipt_sha256": "invalid"})
         self.assertEqual((self.registry.path.read_bytes(), self.registry.anchor_path.read_bytes()), before)
 
-    def test_reencoded_document_line_is_not_a_fresh_canonical_append(self):
+    def test_preexisting_reencoded_document_line_cannot_be_used_as_original_intent_line(self):
+        self.registry.register(self.doc)
         line = self.registry.path.read_text().strip()
         # A valid but noncanonical re-encoding cannot be the exact line emitted
         # by register, even if the local anchor is recomputed alongside it.
@@ -136,19 +154,18 @@ class IntentWriterTests(unittest.TestCase):
         anchor = json.loads(self.registry.anchor_path.read_text())
         anchor["digest"] = hashlib.sha256(rewritten.encode()).hexdigest()
         self.registry.anchor_path.write_text(json.dumps(anchor))
-        with self.assertRaises(ValueError):
-            self.append()
+        result = self.append()
+        self.assertEqual(result.document_record_index, 2)
+        self.assertEqual(json.loads(self.registry.path.read_text().splitlines()[2])["document_line_sha256"],
+                         hashlib.sha256(self.registry.path.read_bytes().splitlines(keepends=True)[1]).hexdigest())
 
-    def test_second_identical_intent_refused_not_duplicated(self):
-        self.append()
-        before = self.registry.path.read_bytes()
-        with self.assertRaises(ValueError):
-            self.append()
-        self.assertEqual(self.registry.path.read_bytes(), before)
+    def test_no_separate_append_callable_after_original_ingest(self):
+        self.registry.register(self.doc)
+        self.assertFalse(hasattr(self.registry, "append_ingestion_intent"))
+        self.assertEqual(len(self.registry.path.read_text().splitlines()), 1)
 
     def test_equivalent_reimport_is_a_new_line_with_its_own_intent(self):
         self.append()
-        self.registry.register(self.doc)
         second = self.append()
         self.assertEqual(second.document_record_index, 3)
         self.assertEqual(len(self.registry.path.read_text().splitlines()), 4)
