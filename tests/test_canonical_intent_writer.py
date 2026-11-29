@@ -9,7 +9,10 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from rag_hermes.canonical_registry import CanonicalDocumentRegistry, CanonicalStoreError
+from rag_hermes.canonical_registry import (
+    CanonicalDocumentRegistry, CanonicalStoreError,
+    verify_anchor_recovery_candidate,
+)
 from rag_hermes.ingestion import Document
 from rag_hermes.token_chunking_profile import LockedTokenChunker
 
@@ -86,7 +89,8 @@ class IntentWriterTests(unittest.TestCase):
         self.assertEqual(result.document_record_index, 2)
         self.assertEqual(result.intent_record_index, 3)
         self.assertEqual(json.loads(lines[2])["document_line_sha256"], hashlib.sha256(lines[1]).hexdigest())
-        self.assertEqual(json.loads(self.registry.anchor_path.read_text())["schema_version"], 3)
+        # The new line is pending_ingestion, so its anchor is bumped to v4.
+        self.assertEqual(json.loads(self.registry.anchor_path.read_text())["schema_version"], 4)
 
     def test_appends_exact_fresh_document_and_complete_manifest(self):
         self.append()
@@ -98,7 +102,9 @@ class IntentWriterTests(unittest.TestCase):
         self.assertEqual(event["document_line_sha256"], hashlib.sha256((lines[0] + "\n").encode()).hexdigest())
         self.assertEqual(len(event["points"]), len(self.chunks))
         self.assertEqual(json.loads(self.registry.anchor_path.read_text())["records"], 2)
-        self.assertEqual(CanonicalDocumentRegistry(self.root).source("doc"), self.doc)
+        # An intent-only write (no confirmation) persists the document line as
+        # pending_ingestion: it is quarantined/invisible until confirmed.
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
 
     def test_incomplete_supplied_manifest_refused_before_anchor_or_append(self):
         self.registry.register(self.doc)
@@ -169,7 +175,9 @@ class IntentWriterTests(unittest.TestCase):
         second = self.append()
         self.assertEqual(second.document_record_index, 3)
         self.assertEqual(len(self.registry.path.read_text().splitlines()), 4)
-        self.assertEqual(CanonicalDocumentRegistry(self.root).source("doc"), self.doc)
+        # Both reimports are intent-only (unconfirmed): the latest line is
+        # pending, so the document stays quarantined/invisible.
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
 
     def test_error_after_anchor_before_append_refuses_restart(self):
         real_fdopen = __import__("os").fdopen
@@ -184,3 +192,99 @@ class IntentWriterTests(unittest.TestCase):
             CanonicalDocumentRegistry(self.root)
         with self.assertRaises(CanonicalStoreError):
             self.registry.source("doc")
+
+    # --- Quarantaine durable d'ingestion originale (issue #71) ---
+
+    def test_intent_only_writer_quarantines_until_confirmed(self):
+        result = self.append()
+        self.assertEqual(result.intent_record_index, 2)
+        # No confirmation: the line stays pending and invisible, including a
+        # pre-opened reader and a fresh process (durable, replayed quarantine).
+        for registry in (self.registry, CanonicalDocumentRegistry(self.root)):
+            self.assertIsNone(registry.source("doc"))
+            self.assertIsNone(registry.authority.policy_for("doc"))
+        first = json.loads(self.registry.path.read_text().splitlines()[0])
+        self.assertEqual(first["state"], "pending_ingestion")
+
+    def test_crash_after_pending_line_before_intent_leaves_invisible_orphan(self):
+        real = self.registry._append_anchored_line
+        calls = {"n": 0}
+
+        def crash_before_intent(*args, **kwargs):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise RuntimeError("simulated crash before the intent line")
+            return real(*args, **kwargs)
+
+        with patch.object(self.registry, "_append_anchored_line", crash_before_intent):
+            with self.assertRaises(RuntimeError):
+                self.append()
+        # Only the pending document line reached disk, with its own anchor.
+        self.assertEqual(len(self.registry.path.read_text().splitlines()), 1)
+        fresh = CanonicalDocumentRegistry(self.root)
+        self.assertIsNone(fresh.source("doc"))
+        self.assertIsNone(fresh.authority.policy_for("doc"))
+
+    def test_identical_reimport_quarantines_a_previously_active_document(self):
+        self.registry.register(self.doc)
+        self.assertEqual(self.registry.source("doc"), self.doc)
+        # A byte-identical reimport through the original-ingestion path writes
+        # a fresh pending line: the previously active document is re-quarantined
+        # until its OWN confirmation.
+        self.append()
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
+
+    def test_register_cannot_unquarantine_a_pending_document(self):
+        self.append()  # pending orphan
+        self.assertIsNone(self.registry.source("doc"))
+        with self.assertRaises(ValueError):
+            self.registry.register(self.doc)
+        # The store is unchanged and the document stays quarantined.
+        self.assertEqual(len(self.registry.path.read_text().splitlines()), 2)
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
+
+    def test_pending_document_makes_last_active_manifest_fail_closed(self):
+        self.append()  # pending orphan
+        # The audit/reconciliation gate must fail closed on a pending document:
+        # never declare concordance, never treat its points as tombstoned.
+        with self.assertRaises(CanonicalStoreError):
+            self.registry.last_active_manifest()
+        with self.assertRaises(CanonicalStoreError):
+            CanonicalDocumentRegistry(self.root).last_active_manifest()
+
+    def test_pending_history_requires_v4_anchor_and_refuses_v3(self):
+        self.append()  # [pending-doc, intent]
+        anchor = json.loads(self.registry.anchor_path.read_text())
+        self.assertEqual(anchor["schema_version"], 4)
+        # Downgrading the anchor to v3 over a pending prefix is refused.
+        anchor["schema_version"] = 3
+        self.registry.anchor_path.write_text(json.dumps(anchor))
+        with self.assertRaises(CanonicalStoreError):
+            CanonicalDocumentRegistry(self.root)
+
+    def test_ahead_anchor_recovery_accepts_a_pending_candidate_line(self):
+        self.append()  # [pending-doc, intent]
+        pending_line = self.registry.path.read_bytes().splitlines(keepends=True)[0]
+        record = json.loads(pending_line)
+        self.assertEqual(record["state"], "pending_ingestion")
+        # Simulate a crash that published the anchor for the pending document
+        # line (records=1) but lost the line itself: the anchor is one record
+        # ahead and the pending candidate must fill it under a v4 anchor.
+        running = hashlib.sha256()
+        running.update(pending_line)
+        anchor = {
+            "schema_version": 4, "records": 1, "digest": running.hexdigest(),
+            "documents": {record["document_id"]: {
+                "doc_version": record["doc_version"],
+                "acl_version": record["acl_version"], "state": record["state"],
+            }},
+        }
+        self.registry.path.write_bytes(b"")
+        self.registry.anchor_path.write_text(json.dumps(anchor))
+        verify_anchor_recovery_candidate(self.root, pending_line)
+        # A v3 anchor cannot attest a pending candidate (v3-on-v4-prefix).
+        anchor["schema_version"] = 3
+        anchor["documents"][record["document_id"]]["state"] = "active"
+        self.registry.anchor_path.write_text(json.dumps(anchor))
+        with self.assertRaises(CanonicalStoreError):
+            verify_anchor_recovery_candidate(self.root, pending_line)

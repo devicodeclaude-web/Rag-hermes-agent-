@@ -144,7 +144,7 @@ def validate_event(event: Any, *, document: Document, document_index: int,
         if not _exact_int(event["intent_record_index"], 1) or not _hex(event["intent_line_sha256"], 64):
             raise ValueError("canonical confirmation intent reference is invalid")
         return kind
-    if document.state != "active":
+    if document.state not in ("active", "pending_ingestion"):
         raise ValueError("inactive canonical document cannot declare ingestion intent")
     profile = event["profile"]
     if type(profile) is not dict or set(profile) != _PROFILE_KEYS:

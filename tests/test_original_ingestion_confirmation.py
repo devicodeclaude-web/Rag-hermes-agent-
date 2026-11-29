@@ -147,7 +147,10 @@ class OriginalIngestionConfirmationTests(unittest.TestCase):
                 self.ingest()
         self.assertEqual(len(self.client.stored_points), len(self.chunks))
         self.assertEqual(len(self.registry.path.read_text().splitlines()), 2)
-        self.assertEqual(CanonicalDocumentRegistry(self.root).source("doc"), self.doc)
+        # Unconfirmed ingestion (even one whose upsert fully applied before the
+        # ambiguous timeout) stays quarantined: the canonical line is pending,
+        # so readers see None until the confirmation replays.
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
 
     def test_stale_vector_under_same_id_and_payload_is_not_confirmed(self):
         from rag_hermes.original_ingestion import OriginalIngestionUncertain
@@ -167,6 +170,38 @@ class OriginalIngestionConfirmationTests(unittest.TestCase):
             with self.assertRaises(OriginalIngestionUncertain):
                 self.ingest()
         self.assertEqual(len(self.registry.path.read_text().splitlines()), 2)
+
+    def test_successful_confirmation_projects_pending_line_to_active(self):
+        self.prepare()
+        reader = CanonicalDocumentRegistry(self.root)
+        self.ingest()
+        # The document line persisted on disk is pending; only the adjacent
+        # confirmation projects it to active for the writer, a pre-opened
+        # reader, and a fresh process.
+        lines = self.registry.path.read_text().splitlines()
+        self.assertEqual(json.loads(lines[0])["state"], "pending_ingestion")
+        for registry in (self.registry, reader, CanonicalDocumentRegistry(self.root)):
+            self.assertEqual(registry.source(self.doc.document_id), self.doc)
+            self.assertIsNotNone(registry.authority.policy_for(self.doc.document_id))
+
+    def test_partial_upsert_quarantines_readers_even_after_restart(self):
+        from rag_hermes.original_ingestion import OriginalIngestionUncertain
+        self.prepare()
+        reader = CanonicalDocumentRegistry(self.root)
+        original = self.client.upsert
+
+        def partial_upsert(*args, **kwargs):
+            result = original(*args, **kwargs)
+            self.client.stored_points.pop(next(iter(self.client.stored_points)))
+            return result
+
+        with patch.object(self.client, "upsert", partial_upsert):
+            with self.assertRaises(OriginalIngestionUncertain):
+                self.ingest()
+        self.assertEqual(len(self.registry.path.read_text().splitlines()), 2)
+        for registry in (self.registry, reader, CanonicalDocumentRegistry(self.root)):
+            self.assertIsNone(registry.source(self.doc.document_id))
+            self.assertIsNone(registry.authority.policy_for(self.doc.document_id))
 
     def test_absent_point_does_not_produce_confirmation(self):
         from rag_hermes.original_ingestion import OriginalIngestionUncertain
