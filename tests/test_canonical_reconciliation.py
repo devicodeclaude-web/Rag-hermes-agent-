@@ -845,3 +845,55 @@ class DivergenceRenderingTests(unittest.TestCase):
         lines = render_divergence_report(plan, max_entries=10)
         self.assertLess(len(lines), 40)
         self.assertIn("490", "\n".join(lines))
+
+
+class PendingIngestionAuditFailsClosedTests(unittest.TestCase):
+    """La quarantaine `pending_ingestion` doit faire ÉCHOUER FERMÉ l'audit.
+
+    Une ingestion non confirmée a pu poser une partie de ses points Qdrant ;
+    l'audit de concordance ne doit donc JAMAIS déclarer propre ni traiter ces
+    points comme des tombstones. `last_active_manifest()` lève
+    `CanonicalStoreError` sur tout pending ; ce test épingle que l'ENTRÉE
+    `audit_canonical_copy_index` hérite de ce refus AVANT toute lecture Qdrant.
+    """
+
+    def _pending_store(self):
+        # Construit un magasin dont l'historique ancré contient une ligne
+        # pending (écrivain intention-seule, sans confirmation), via la fixture
+        # de chunker verrouillé déjà éprouvée.
+        from tests import test_canonical_intent_writer as intent_writer_tests
+        writer = intent_writer_tests.IntentWriterTests()
+        writer.setUp()
+        self.addCleanup(writer.doCleanups)
+        writer.append()  # pending + intention, aucune confirmation
+        self.assertIsNone(
+            CanonicalDocumentRegistry(writer.root).source("doc"),
+            "précondition : le document pending doit être invisible",
+        )
+        anchor_digest = hashlib.sha256(writer.registry.anchor_path.read_bytes()).hexdigest()
+        return writer.root, anchor_digest
+
+    def test_audit_fails_closed_on_pending_before_any_qdrant_read(self):
+        store, anchor_digest = self._pending_store()
+        client = _PagedAuditClient([])
+        with self.assertRaises(CanonicalStoreError) as ctx:
+            audit_canonical_copy_index(
+                store, anchor_sha256=anchor_digest, client=client,
+                collection="chunks", chunker=chunk_document, page_size=1,
+            )
+        self.assertIn("pending-ingestion", str(ctx.exception))
+        # Échec AVANT tout appel distant : on n'audite pas un index dont la
+        # source canonique est en quarantaine.
+        self.assertEqual(client.calls, [])
+
+    def test_reconciliation_plan_fails_closed_on_pending(self):
+        store, anchor_digest = self._pending_store()
+        client = _PagedAuditClient([])
+        with self.assertRaises(CanonicalStoreError) as ctx:
+            plan_canonical_index_reconciliation(
+                store, anchor_sha256=anchor_digest, client=client,
+                collection="chunks", chunker=chunk_document, page_size=1,
+            )
+        self.assertIn("pending-ingestion", str(ctx.exception))
+        self.assertEqual(client.calls, [])
+
