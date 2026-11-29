@@ -7,13 +7,16 @@ from __future__ import annotations
 
 from functools import partial
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
 
-from rag_hermes.collection_generation import observe_collection_generation
+from rag_hermes.collection_generation import (
+    match_operator_generation_receipt, observe_collection_generation,
+)
 from rag_hermes.canonical_reconciliation import audit_canonical_copy_index
 from rag_hermes.half_failure_preflight import (
     HalfFailureVerdict, REASON_MISSING_POINTS, scan_and_classify_half_failure,
@@ -96,6 +99,38 @@ class QdrantAuthIntegrationTests(unittest.TestCase):
         self.assertDenied(writer.delete_collection, collection)
         self.assertDenied(writer.create_collection,
                           "forbidden_" + uuid.uuid4().hex[:12], vector_size=4)
+
+    def test_receipt_matcher_real_qdrant_scoped_reader_refuses_recreated_generation(self) -> None:
+        collection = "hermes_receipt_" + uuid.uuid4().hex[:12]
+        generation = str(uuid.uuid4())
+        self.admin.create_collection(collection, vector_size=4, generation_uuid=generation)
+        self.addCleanup(self._drop, collection)
+        reader = QdrantRestClient(
+            self.admin.base_url,
+            api_key=_jwt(os.environ["QDRANT_AUTH_ADMIN_KEY"], collection, "r"),
+        )
+        receipt = json.dumps({
+            "receipt_version": 1, "qdrant_origin": reader.base_url,
+            "collection": collection, "generation_uuid": generation,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        # Fixture digest: a real approval must be retained independently by
+        # the operator at provisioning; this test proves only the matching path.
+        digest = hashlib.sha256(receipt).hexdigest()
+        intent = {"qdrant_origin": reader.base_url, "collection": collection,
+                  "generation_uuid": generation, "operator_receipt_sha256": digest}
+        self.assertEqual(
+            match_operator_generation_receipt(
+                reader, receipt, approved_sha256=digest, intent_generation=intent,
+            ).generation, generation,
+        )
+        self.assertDenied(reader.delete_collection, collection)
+        self.admin.delete_collection(collection)
+        self.admin.create_collection(collection, vector_size=4,
+                                     generation_uuid=str(uuid.uuid4()))
+        with self.assertRaisesRegex(ValueError, "generation mismatch"):
+            match_operator_generation_receipt(
+                reader, receipt, approved_sha256=digest, intent_generation=intent,
+            )
 
     def test_read_identity_cannot_mutate_points(self) -> None:
         self.assertIsInstance(self.reader.get_collection(self.collection), dict)

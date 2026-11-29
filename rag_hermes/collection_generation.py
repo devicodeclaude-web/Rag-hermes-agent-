@@ -7,8 +7,12 @@ external operator evidence under the documented lifecycle exclusion.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import hmac
+import json
 from typing import Any
 from uuid import UUID
+from .qdrant_rest import _validate_qdrant_endpoint
 
 
 @dataclass(frozen=True)
@@ -58,3 +62,60 @@ def require_matching_generation(
     if observed != original:
         raise ValueError("collection generation mismatch")
     return observed
+
+
+def match_operator_generation_receipt(
+    client: Any, receipt_bytes: bytes, *, approved_sha256: str,
+    intent_generation: dict[str, Any],
+) -> CollectionGenerationObservation:
+    """Match a separately approved provision-time receipt to intent and Qdrant.
+
+    The caller MUST obtain ``approved_sha256`` from operator custody independent
+    of the canonical JSONL and Qdrant. This function cannot establish when or
+    by whom either input was produced, nor freeze the collection lifecycle.
+    It does no writes and never promotes an intent into confirmed ingestion.
+    """
+    if type(receipt_bytes) is not bytes or type(approved_sha256) is not str:
+        raise ValueError("independently approved collection receipt is required")
+    if not 0 < len(receipt_bytes) <= 4096:
+        raise ValueError("invalid operator collection receipt")
+    digest = hashlib.sha256(receipt_bytes).hexdigest()
+    if not hmac.compare_digest(digest, approved_sha256):
+        raise ValueError("independently approved collection receipt differs")
+    def unique_pairs(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("duplicate receipt key")
+            result[key] = value
+        return result
+    try:
+        receipt = json.loads(receipt_bytes, object_pairs_hook=unique_pairs)
+    except (UnicodeDecodeError, ValueError, TypeError):
+        raise ValueError("invalid operator collection receipt") from None
+    if (type(receipt) is not dict or set(receipt) != {
+        "receipt_version", "qdrant_origin", "collection", "generation_uuid",
+    } or type(receipt["receipt_version"]) is not int or receipt["receipt_version"] != 1):
+        raise ValueError("invalid operator collection receipt")
+    expected = {"qdrant_origin": "endpoint", "collection": "collection",
+                "generation_uuid": "generation"}
+    if (type(intent_generation) is not dict
+            or set(intent_generation) != set(expected) | {"operator_receipt_sha256"}
+            or intent_generation["operator_receipt_sha256"] != approved_sha256
+            or any(type(receipt[key]) is not str or type(intent_generation[key]) is not str
+                   or receipt[key] != intent_generation[key] for key in expected)):
+        raise ValueError("operator collection receipt differs from original intent")
+    try:
+        if _validate_qdrant_endpoint(receipt["qdrant_origin"], "") != receipt["qdrant_origin"]:
+            raise ValueError("origin normalization")
+        collection = receipt["collection"]
+        if not collection or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in collection):
+            raise ValueError("invalid collection")
+        generation = receipt["generation_uuid"]
+        if str(UUID(generation)) != generation or UUID(generation).version != 4:
+            raise ValueError("noncanonical generation")
+    except (ValueError, AttributeError, TypeError):
+        raise ValueError("invalid operator collection receipt") from None
+    return require_matching_generation(client, CollectionGenerationObservation(
+        receipt["qdrant_origin"], receipt["collection"], receipt["generation_uuid"],
+    ))
