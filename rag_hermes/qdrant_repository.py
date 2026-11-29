@@ -418,7 +418,7 @@ class QdrantChunkRepository:
                 )
             if not expected_payloads:
                 raise ValueError("canonical chunk manifest is empty")
-        ids = self._assert_document_owner(snapshot)
+        ids = self._assert_document_owner(snapshot, expected_payloads=expected_payloads)
         if expected_payloads is not None and ids != expected_payloads.keys():
             raise ValueError("indexed ids differ from canonical chunk manifest")
         if not ids:
@@ -527,7 +527,10 @@ class QdrantChunkRepository:
         if seen != set(ordered):
             raise RuntimeError("tombstone write did not apply cleanly; reconciliation required")
 
-    def _assert_document_owner(self, snapshot: _DocumentSnapshot) -> set[str | int]:
+    def _assert_document_owner(
+        self, snapshot: _DocumentSnapshot, *,
+        expected_payloads: dict[str, dict[str, Any]] | None = None,
+    ) -> set[str | int]:
         # A short page is not proof of completion: only Qdrant's terminal
         # cursor is. Repeated/malformed cursors or a budget overrun fail closed.
         query_filter = {
@@ -576,6 +579,18 @@ class QdrantChunkRepository:
                     or payload["owner_id"] != snapshot.owner_id
                 ):
                     raise PermissionError("only the existing document owner can replace it")
+                if expected_payloads is not None:
+                    try:
+                        matches = (
+                            point_id in expected_payloads
+                            and json.dumps(payload, sort_keys=True, allow_nan=False)
+                            == json.dumps(expected_payloads[point_id], sort_keys=True,
+                                          allow_nan=False)
+                        )
+                    except (TypeError, ValueError):
+                        matches = False
+                    if not matches:
+                        raise ValueError("indexed scroll payload differs from canonical chunk manifest")
             if next_offset is None:
                 return seen_ids
             if (
@@ -922,6 +937,20 @@ class QdrantChunkRepository:
         ):
             raise RuntimeError("Qdrant delete did not complete")
         return QdrantReplaceResult(snapshot.document_id, len(materialized))
+
+    def _ingest_original_under_lease(
+        self, document: Document, chunks: list[Chunk],
+    ) -> None:
+        """Reuse the replacement core under the coordinator's existing lease."""
+        snapshot = _snapshot_document(document)
+        self._assert_document_lease_held(snapshot)
+        self._replace_document_locked(snapshot, chunks)
+        # A second terminal scan catches absent/extra points after the upsert.
+        # Compare scroll payloads as well as retrieve payloads: neither read
+        # alone is a Qdrant transaction or a historical receipt.
+        self._scan_and_verify_tombstone_candidates(
+            snapshot, document, chunker=lambda _: chunks,
+        )
 
 
     @staticmethod

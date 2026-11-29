@@ -46,6 +46,9 @@ from typing import Any, Callable, Iterable, Mapping
 
 from .acl_authority import AclPolicy, CanonicalAclAuthority
 from .ingestion import Document
+from .ingestion_events import IngestionIntentReference, validate_event
+from .qdrant_store import chunk_to_point
+from .token_chunking_profile import LockedTokenChunker, VerifiedTokenizerProfile
 from .retrieval import CanonicalAclSearch
 
 _STORE_FILENAME = "canonical_documents.jsonl"
@@ -100,19 +103,86 @@ _RECORD_KEYS = frozenset(_TEXT_FIELDS + _LIST_FIELDS + _INT_FIELDS)
 # Suppression logique réversible (issue #71, Découpage A).
 _STATE_ACTIVE = "active"
 _STATE_INACTIVE = "inactive"
+# Quarantaine durable d'une ingestion originale non confirmée (issue #71,
+# demi-échec registre/Qdrant). Une ligne documentaire écrite `pending_ingestion`
+# est INVISIBLE à toute lecture jusqu'à ce qu'une confirmation ADJACENTE et
+# valide (reçu simulé + relecture + scroll terminal + génération finale) la
+# projette vers `active` au rejeu. Un `register` ordinaire ne peut JAMAIS la
+# sortir de quarantaine : seule la confirmation le peut.
+_STATE_PENDING = "pending_ingestion"
+# États qu'une ancre moderne pré-pending (v2/v3) peut attester : jamais pending.
 _VALID_STATES = frozenset({_STATE_ACTIVE, _STATE_INACTIVE})
+# Tous les états qu'une LIGNE documentaire (objet/record) peut légitimement
+# porter. `register`/`mark_inactive` refusent `pending`, mais l'écrivain
+# d'ingestion originale le persiste, donc la relecture doit l'accepter.
+_DOCUMENT_STATES = frozenset({_STATE_ACTIVE, _STATE_INACTIVE, _STATE_PENDING})
 # Jeu de clés d'un enregistrement MODERNE : les 11 clés legacy + `state`. Un
 # enregistrement legacy (sans `state`) se relit comme actif, mais toute NOUVELLE
 # écriture émet toujours `state` (y compris `active`) : une clé perdue par un
 # bug ne doit jamais se relire silencieusement comme `active`.
 _MODERN_RECORD_KEYS = _RECORD_KEYS | {"state"}
-# Version du schéma d'ancre moderne. Une ancre legacy (sans `schema_version`)
+# Versions du schéma d'ancre moderne. Une ancre legacy (sans `schema_version`)
 # reste vérifiable mais ne peut attester QUE des historiques entièrement legacy.
-_ANCHOR_SCHEMA_VERSION = 2
+# v2 = documents modernes (active/inactive) ; v3 = événements d'ingestion ;
+# v4 = historique contenant au moins une ligne `pending_ingestion`. Une marque
+# `pending` EXIGE v4 : une ancre v2/v3 recalculée sur un préfixe pending est
+# refusée (`anchor_schema < history_is_modern`).
+_ANCHOR_SCHEMA_VERSION = 3
+_ANCHOR_SCHEMA_VERSION_PENDING = 4
+_ANCHOR_SCHEMA_VERSIONS = (2, 3, 4)
 
 
 class CanonicalStoreError(RuntimeError):
     """The canonical storage is unavailable or rolled back, not a client error."""
+
+
+class CanonicalReadLeaseUnavailable(RuntimeError):
+    """Dry-run cannot hold the existing canonical lease without mutation.
+
+    A caller must report a blocked, non-opposable diagnostic. In particular,
+    absence and contention never create a replacement lock or permit a read
+    that would claim to exclude cooperating writers.
+    """
+
+
+@contextmanager
+def canonical_read_lease_no_create(store_dir: str | Path):
+    """Hold the writers' canonical transaction lock SHARED and O_RDONLY.
+
+    Same inode/name as ``CanonicalDocumentRegistry.write_guard``; no directory,
+    journal, anchor or lock file is ever created. Keep this context *continuously*
+    around a fresh registry read and the document lease/scan/re-read. This
+    single-host advisory flock does not exclude non-cooperating writers.
+    """
+    root = Path(store_dir)
+    if not root.is_absolute():
+        raise ValueError("canonical store directory must be an absolute path")
+    try:
+        dir_fd = _open_private_dir(root)
+    except (OSError, ValueError):
+        raise CanonicalReadLeaseUnavailable("canonical lease directory unavailable") from None
+    try:
+        try:
+            file_fd, token = _open_tracked_private_file(
+                dir_fd, write=False, create=False, name=_TRANSACTION_LOCK_FILENAME,
+            )
+        except (OSError, ValueError):
+            raise CanonicalReadLeaseUnavailable("canonical transaction lock unavailable") from None
+        try:
+            try:
+                if os.fstat(file_fd).st_nlink != 1:
+                    raise CanonicalReadLeaseUnavailable("canonical lock inode is ambiguous")
+            except OSError:
+                raise CanonicalReadLeaseUnavailable("canonical lock inode unavailable") from None
+            try:
+                fcntl.flock(file_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                raise CanonicalReadLeaseUnavailable("canonical transaction lock contended") from None
+            yield
+        finally:
+            _close_tracked_private_file(token)
+    finally:
+        os.close(dir_fd)
 
 
 def _file_identity(fd: int) -> tuple[int, int, int, int, int]:
@@ -217,17 +287,18 @@ def _close_tracked_private_file(token: int) -> None:
 
 
 def _anchor_from_documents(
-    documents: Mapping[str, Document], *, records: int, digest: str
+    documents: Mapping[str, Document], *, records: int, digest: str,
+    schema_version: int = _ANCHOR_SCHEMA_VERSION,
 ) -> dict[str, Any]:
     """Ancre MODERNE : versionnée, et chaque marque porte l'état du document.
 
     L'état devient un fait de sécurité de première classe de l'ancre, en plus
     du compte de lignes, du digest de préfixe et des versions. Un `inactive`
     ancré ne peut donc pas être « déschuchoté » par un retour en arrière du
-    seul JSONL.
+    seul JSONL. Une marque `pending_ingestion` exige `schema_version == 4`.
     """
     return {
-        "schema_version": _ANCHOR_SCHEMA_VERSION,
+        "schema_version": schema_version,
         "records": records,
         "digest": digest,
         "documents": {
@@ -243,7 +314,7 @@ def _anchor_from_documents(
 
 def _validated_anchor(
     payload: Any,
-) -> tuple[int, str, dict[str, tuple[int, int, str]], bool]:
+) -> tuple[int, str, dict[str, tuple[int, int, str]], int]:
     """Relire l'ancre aussi strictement que le registre : aucune coercition.
 
     Deux formats, sans réinterprétation de l'un vers l'autre :
@@ -254,18 +325,19 @@ def _validated_anchor(
       remonté interdit à ``_check_against_anchor`` d'attester un historique
       moderne avec elle.
     - MODERNE : clés exactes ``{schema_version, records, digest, documents}``
-      avec ``schema_version == 2`` (int exact, pas ``bool``), chaque marque
+      avec ``schema_version == 2`` ou ``3`` (int exact, pas ``bool``), chaque marque
       ``{doc_version, acl_version, state}`` avec ``state`` dans le jeu autorisé.
 
     Un format MIXTE (legacy avec un ``state`` dans une marque, ou moderne sans
     ``state``) est refusé, jamais deviné.
 
-    Retourne ``(records, digest, marks, is_legacy_format)`` où ``marks`` associe
+    Retourne ``(records, digest, marks, schema_version)`` (0 pour legacy) où ``marks`` associe
     chaque ``document_id`` à ``(doc_version, acl_version, state)``.
     """
     if type(payload) is not dict:
         raise ValueError("canonical anchor must be a JSON object")
     keys = set(payload)
+    valid_states = _VALID_STATES
     if keys == {"records", "digest", "documents"}:
         is_legacy = True
         mark_keys = {"doc_version", "acl_version"}
@@ -274,8 +346,12 @@ def _validated_anchor(
         mark_keys = {"doc_version", "acl_version", "state"}
         version = payload["schema_version"]
         # `type(x) is int` exclut bool, que isinstance() accepterait.
-        if type(version) is not int or version != _ANCHOR_SCHEMA_VERSION:
+        if type(version) is not int or version not in _ANCHOR_SCHEMA_VERSIONS:
             raise ValueError("canonical anchor schema_version is unsupported")
+        # Une marque `pending_ingestion` n'est attestable qu'en v4 : une ancre
+        # v2/v3 porteuse d'un `pending` est refusée, jamais réinterprétée.
+        if version == _ANCHOR_SCHEMA_VERSION_PENDING:
+            valid_states = _DOCUMENT_STATES
     else:
         raise ValueError(
             "canonical anchor must carry a legacy or versioned key set"
@@ -307,10 +383,10 @@ def _validated_anchor(
             state = _STATE_ACTIVE
         else:
             state = mark["state"]
-            if type(state) is not str or state not in _VALID_STATES:
+            if type(state) is not str or state not in valid_states:
                 raise ValueError("canonical anchor state is unknown")
         marks[document_id] = (mark["doc_version"], mark["acl_version"], state)
-    return records, digest, marks, is_legacy
+    return records, digest, marks, 0 if is_legacy else payload["schema_version"]
 
 
 def _check_exact_str(value: object, field: str) -> str:
@@ -360,8 +436,10 @@ def _validated_document(document: Any) -> Document:
     # `register` (chemin d'import) : retirer l'une SEULE échoue encore fermé via
     # l'autre, donc ce mutant « survit » sans être un trou de confidentialité.
     # Annoté plutôt qu'épinglé par un test vacant.
-    if type(document.state) is not str or document.state not in _VALID_STATES:
-        raise ValueError("canonical document state must be 'active' or 'inactive'")
+    if type(document.state) is not str or document.state not in _DOCUMENT_STATES:
+        raise ValueError(
+            "canonical document state must be 'active', 'inactive' or 'pending_ingestion'"
+        )
     return document
 
 
@@ -390,6 +468,16 @@ def _record_is_modern(record: Mapping[str, Any]) -> bool:
     return "state" in record
 
 
+def _unique_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Reject ambiguous JSON objects, including inside nested event payloads."""
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate canonical JSON key")
+        result[key] = value
+    return result
+
+
 def _document_from_record(record: Any) -> Document:
     """Relecture STRICTE : aucune coercition (`int()`/`tuple()`) n'est tolérée.
 
@@ -408,8 +496,10 @@ def _document_from_record(record: Any) -> Document:
         state = record["state"]
         # Défense en profondeur redondante avec `_validated_document` (appelé
         # juste après) : dominée, donc annotée au lieu d'un test vacant.
-        if type(state) is not str or state not in _VALID_STATES:
-            raise ValueError("canonical record state must be 'active' or 'inactive'")
+        if type(state) is not str or state not in _DOCUMENT_STATES:
+            raise ValueError(
+                "canonical record state must be 'active', 'inactive' or 'pending_ingestion'"
+            )
     else:
         missing = sorted(_MODERN_RECORD_KEYS - keys)
         extra = sorted(keys - _MODERN_RECORD_KEYS)
@@ -499,6 +589,12 @@ class CanonicalDocumentRegistry:
         self._last_active: dict[str, Document] = {}
         self._records = 0
         self._running = hashlib.sha256()
+        # Niveau de schéma du dernier historique relu (0 legacy, 2 doc moderne,
+        # 3 événements, 4 contient une ligne `pending_ingestion`). Il décide le
+        # `schema_version` des ancres écrites : une fois une ligne pending dans
+        # l'historique, toute ancre ultérieure reste >= v4, même si la
+        # projection courante est entièrement active (ligne de confirmation).
+        self._history_schema = 0
         self._broken: str | None = None
         self._signature: tuple[int, int, int, int, int] | None = None
         self._anchor_signature: tuple[int, int, int, int, int] | None = None
@@ -541,13 +637,13 @@ class CanonicalDocumentRegistry:
 
     def _read_anchor(
         self, dir_fd: int
-    ) -> tuple[int, str, dict[str, tuple[int, int, str]], bool] | None:
+    ) -> tuple[int, str, dict[str, tuple[int, int, str]], int] | None:
         return self._read_anchor_file(dir_fd)
 
     @staticmethod
     def _read_anchor_file(
         dir_fd: int
-    ) -> tuple[int, str, dict[str, tuple[int, int, str]], bool] | None:
+    ) -> tuple[int, str, dict[str, tuple[int, int, str]], int] | None:
         """Lire le repère persisté hors du JSONL, ou `None` s'il n'existe pas.
 
         Le descripteur de répertoire DÉJÀ validé par l'appelant est réutilisé :
@@ -570,7 +666,7 @@ class CanonicalDocumentRegistry:
                     payload = handle.read().decode("utf-8")
             finally:
                 os.close(file_fd)
-            return _validated_anchor(json.loads(payload))
+            return _validated_anchor(json.loads(payload, object_pairs_hook=_unique_json_keys))
         except (OSError, ValueError, UnicodeError) as exc:
             raise CanonicalStoreError("canonical anchor is unusable") from exc
 
@@ -722,17 +818,18 @@ class CanonicalDocumentRegistry:
             self._records = records
             self._running = running
             self._last_active = last_active
+            self._history_schema = history_is_modern
             return fresh
         except (OSError, ValueError, UnicodeError, PermissionError):
             raise CanonicalStoreError("canonical store history is invalid") from None
 
     @staticmethod
     def _check_against_anchor(
-        anchor: tuple[int, str, dict[str, tuple[int, int, str]], bool] | None,
+        anchor: tuple[int, str, dict[str, tuple[int, int, str]], int] | None,
         fresh: Mapping[str, Document],
         records: int,
         prefix_digest: str | None,
-        history_is_modern: bool,
+        history_is_modern: int,
     ) -> None:
         """Repère PERSISTÉ : couvre le redémarrage, que le cache ne voit pas.
 
@@ -758,12 +855,12 @@ class CanonicalDocumentRegistry:
             if records:
                 raise CanonicalStoreError("canonical anchor required for nonempty history")
             return
-        anchored_records, anchored_digest, marks, is_legacy = anchor
-        if is_legacy and history_is_modern:
-            # Une ancre legacy (sans état) ne peut PAS attester un historique
-            # moderne : la refuser explicitement, ne jamais deviner `active`.
+        anchored_records, anchored_digest, marks, anchor_schema = anchor
+        if anchor_schema < history_is_modern:
+            # Legacy cannot attest state; v2 cannot attest event lines, even
+            # if its digest and count were recomputed to cover those bytes.
             raise CanonicalStoreError(
-                "legacy canonical anchor cannot attest a modern history"
+                "canonical anchor schema cannot attest this history"
             )
         # L'ancre est publiée AVANT l'append, donc le fichier n'est jamais
         # légitimement en avance : l'égalité STRICTE est la bonne borne. Un
@@ -795,7 +892,7 @@ class CanonicalDocumentRegistry:
     @staticmethod
     def _read_documents(
         file_fd: int, *, digest_at: int = 0
-    ) -> tuple[dict[str, Document], int, str | None, Any, bool, dict[str, Document]]:
+    ) -> tuple[dict[str, Document], int, str | None, Any, int, dict[str, Document]]:
         # Relire depuis le descripteur vérifié, sans publier de demi-rejeu si
         # une ligne est corrompue ou si un invariant de version est violé.
         with os.fdopen(file_fd, "rb", closefd=False) as handle:
@@ -806,13 +903,71 @@ class CanonicalDocumentRegistry:
         records = 0
         running = hashlib.sha256()
         prefix_digest: str | None = running.hexdigest() if digest_at == 0 else None
-        history_is_modern = False
+        history_is_modern = 0
         modern_documents: set[str] = set()
+        # Intent must immediately follow its ORIGINAL document line. A later
+        # identical reimport cannot make an old confirmation contemporary.
+        last_document: tuple[str, int, str] | None = None
+        document_lines: dict[str, tuple[int, str]] = {}
+        intents: dict[int, tuple[int, str, str]] = {}
+        confirmed: set[int] = set()
+        # sha256 des lignes documentaires écrites `pending_ingestion` et pas
+        # encore projetées. SEULE une confirmation adjacente valide liée à
+        # cette ligne pending la projette vers `active` : aucun ajout
+        # documentaire ordinaire ne peut le faire.
+        pending_digests: set[str] = set()
         for number, line in enumerate(payload.splitlines(), 1):
             if not line.strip():
                 continue
             try:
-                parsed = json.loads(line)
+                parsed = json.loads(line, object_pairs_hook=_unique_json_keys)
+                if type(parsed) is dict and "event_version" in parsed:
+                    document_id = parsed.get("document_id")
+                    if type(document_id) is not str or document_id not in documents:
+                        raise ValueError("orphan canonical ingestion event")
+                    doc_index, doc_digest = document_lines[document_id]
+                    event_kind = validate_event(
+                        parsed, document=documents[document_id],
+                        document_index=doc_index, document_digest=doc_digest,
+                    )
+                    if event_kind == "ingestion_intent":
+                        if last_document != (document_id, doc_index, doc_digest):
+                            raise ValueError("ingestion intent must immediately follow its document")
+                        intents[records + 1] = (
+                            doc_index, hashlib.sha256((line + "\n").encode("utf-8")).hexdigest(), document_id
+                        )
+                    else:
+                        intent_index = parsed["intent_record_index"]
+                        if (intent_index != records or intent_index not in intents
+                                or intent_index in confirmed
+                                or intents[intent_index] != (
+                                    doc_index, parsed["intent_line_sha256"], document_id
+                                )):
+                            raise ValueError("orphan, duplicate or obsolete ingestion confirmation")
+                        confirmed.add(intent_index)
+                        # Projection de quarantaine : une confirmation liée à
+                        # une ligne documentaire PENDING la projette vers
+                        # `active` (et met à jour last_active). Une confirmation
+                        # liée à une ligne déjà active (flux hérité, ligne
+                        # écrite active) est un no-op d'état. C'est le SEUL
+                        # chemin qui transforme pending → active.
+                        if doc_digest in pending_digests:
+                            current = documents[document_id]
+                            promoted = replace(current, state=_STATE_ACTIVE)
+                            CanonicalDocumentRegistry._check_against_previous(
+                                promoted, {document_id: current},
+                                allow_pending_promotion=True,
+                            )
+                            documents[document_id] = promoted
+                            last_active[document_id] = promoted
+                            pending_digests.discard(doc_digest)
+                    last_document = None
+                    history_is_modern = max(history_is_modern, 3)
+                    running.update(line.encode("utf-8") + b"\n")
+                    records += 1
+                    if records == digest_at:
+                        prefix_digest = running.hexdigest()
+                    continue
                 is_modern = type(parsed) is dict and _record_is_modern(parsed)
                 document = _document_from_record(parsed)
                 # Monotonie de schéma : une ligne 11-clés (legacy) APRÈS une
@@ -830,11 +985,23 @@ class CanonicalDocumentRegistry:
                     f"invalid canonical document record at line {number}: {exc}"
                 ) from exc
             documents[document.document_id] = document
+            document_lines[document.document_id] = (
+                records + 1, hashlib.sha256((line + "\n").encode("utf-8")).hexdigest()
+            )
+            last_document = (document.document_id, *document_lines[document.document_id])
             if document.state == _STATE_ACTIVE:
                 last_active[document.document_id] = document
+            elif document.state == _STATE_PENDING:
+                # Ligne en quarantaine : invisible et jamais dans last_active
+                # tant que sa confirmation adjacente ne l'a pas projetée.
+                pending_digests.add(document_lines[document.document_id][1])
             if is_modern:
                 modern_documents.add(document.document_id)
-                history_is_modern = True
+                history_is_modern = max(history_is_modern, 2)
+                if document.state == _STATE_PENDING:
+                    history_is_modern = max(
+                        history_is_modern, _ANCHOR_SCHEMA_VERSION_PENDING
+                    )
             # Les lignes blanches ne comptent pas et n'entrent pas dans
             # l'empreinte : un bourrage ne doit pas casser la vérification,
             # seule la suite des ENREGISTREMENTS est liée.
@@ -846,7 +1013,8 @@ class CanonicalDocumentRegistry:
 
     @staticmethod
     def _check_against_previous(
-        document: Document, documents: Mapping[str, Document]
+        document: Document, documents: Mapping[str, Document],
+        *, allow_pending_promotion: bool = False,
     ) -> None:
         previous = documents.get(document.document_id)
         if previous is None:
@@ -878,16 +1046,38 @@ class CanonicalDocumentRegistry:
             for field in ("visibility", "allowed_groups", "allowed_users", "classification")
         ):
             raise ValueError("canonical ACL change requires an incremented acl_version")
-        # Machine à états de la suppression logique réversible (issue #71).
-        # Valable aux DEUX usages de cette garde : rejeu de records consécutifs
-        # ET comparaison de l'état rejoué à l'état déjà observé. On interdit la
-        # seule transition dangereuse (réactivation = recul de révocation) et on
-        # exige un bump d'`acl_version` pour masquer. `inactive → inactive`
-        # (états égaux) est TOLÉRÉ ici : le document reste caché, c'est sûr ; le
-        # refus d'un second masquage est une règle d'API portée par
-        # `_mark_inactive_in_transaction`, pas un invariant d'intégrité.
+        # Machine à états de la suppression logique réversible ET de la
+        # quarantaine d'ingestion (issue #71). Valable aux DEUX usages de cette
+        # garde : rejeu de records consécutifs ET comparaison de l'état rejoué
+        # à l'état déjà observé.
+        #
+        # Transitions INTERDITES :
+        #   inactive → active : réactivation = recul de révocation.
+        #   inactive → pending : ré-ingérer un document révoqué le ferait
+        #     renaître `active` via la confirmation, contournant l'interdit
+        #     ci-dessus.
+        #   pending → active SANS `allow_pending_promotion` : seule la
+        #     confirmation adjacente (chemin de projection au rejeu) peut
+        #     sortir une ligne de quarantaine. Un `register` ordinaire (même
+        #     réimport identique) ne le peut jamais.
+        # Transitions AUTORISÉES (sûres, fermées) : active → pending (réimport
+        # qui re-quarantaine), pending → pending (nouvelle tentative), et le
+        # masquage active → inactive (avec bump d'`acl_version`).
         if previous.state == _STATE_INACTIVE and document.state == _STATE_ACTIVE:
             raise ValueError("cannot reactivate an inactive canonical document")
+        if previous.state == _STATE_INACTIVE and document.state == _STATE_PENDING:
+            raise ValueError(
+                "cannot re-ingest an inactive canonical document into pending"
+            )
+        if (
+            previous.state == _STATE_PENDING
+            and document.state == _STATE_ACTIVE
+            and not allow_pending_promotion
+        ):
+            raise ValueError(
+                "a pending canonical document only becomes active via its "
+                "ingestion confirmation"
+            )
         if (
             previous.state == _STATE_ACTIVE
             and document.state == _STATE_INACTIVE
@@ -903,9 +1093,12 @@ class CanonicalDocumentRegistry:
         with self._lock:
             self._load()
             document = self._documents.get(document_id)
-            # Un document `inactive` (suppression logique) est INVISIBLE à toute
+            # Un document `inactive` (suppression logique) OU `pending_ingestion`
+            # (quarantaine d'ingestion non confirmée) est INVISIBLE à toute
             # lecture V1 : `policy_for` (qui délègue ici), la génération et les
             # citations le voient comme inconnu → abstention, jamais son texte.
+            # Un pending reste caché même après redémarrage (rejeu du JSONL),
+            # jusqu'à ce que sa confirmation adjacente le projette vers active.
             if document is None or document.state != _STATE_ACTIVE:
                 return None
             return document
@@ -928,9 +1121,22 @@ class CanonicalDocumentRegistry:
 
         Ce n'est pas un instantané Qdrant ni une autorisation de mutation :
         les points réellement présents ne sont pas lus ici.
+
+        ÉCHEC FERMÉ sur toute ligne `pending_ingestion` : une ingestion non
+        confirmée a pu poser une partie des points Qdrant, donc ni l'audit ni
+        la réconciliation ne doivent déclarer de concordance globale ni traiter
+        ces points comme des tombstones. L'opérateur doit réconcilier d'abord.
         """
         with self._lock:
             self._load()
+            if any(
+                document.state == _STATE_PENDING
+                for document in self._documents.values()
+            ):
+                raise CanonicalStoreError(
+                    "canonical store has a pending-ingestion document; "
+                    "reconcile Qdrant before auditing"
+                )
             manifest = dict(self._last_active)
             tombstoned = frozenset(
                 document_id
@@ -981,6 +1187,12 @@ class CanonicalDocumentRegistry:
                 # PermissionError → 403 côté HTTP, comme le refus de changement
                 # de propriétaire ; ce n'est pas une erreur de saisie (400).
                 raise PermissionError("canonical owner_id mismatch")
+            if current.state == _STATE_PENDING:
+                # Un document en quarantaine d'ingestion n'est ni visible ni
+                # confirmé : le masquer laisserait/créerait un état `pending`
+                # masqué incohérent. On refuse fermé — l'opérateur réconcilie
+                # d'abord. `mark_inactive` ne produit ni ne laisse jamais pending.
+                raise ValueError("cannot mark a pending canonical document inactive")
             if current.state != _STATE_ACTIVE:
                 # Second masquage refusé explicitement (règle d'API, pas un
                 # no-op silencieux) ; l'intégrité tolère deux lignes inactives.
@@ -995,6 +1207,254 @@ class CanonicalDocumentRegistry:
 
         with self.write_guard():
             return self._write_in_transaction(_build_masked, create=False)
+
+    def register_with_ingestion_intent(
+        self, document: Any, chunks: Iterable[Any], *,
+        chunker: LockedTokenChunker, generation: Mapping[str, Any],
+    ) -> IngestionIntentReference:
+        return self._register_original_ingestion(
+            document, chunks, chunker=chunker, generation=generation,
+            confirm_original=None,
+        )
+
+    def _register_original_ingestion(
+        self, document: Any, chunks: Iterable[Any], *,
+        chunker: LockedTokenChunker, generation: Mapping[str, Any],
+        confirm_original: Callable[[Document, list[Any]], None] | None,
+    ) -> IngestionIntentReference:
+        """Write a NEW canonical document line AND its ingestion intent in ONE
+        guarded original-ingest transaction.
+
+        The intent therefore binds the exact document line that THIS operation
+        writes — never a pre-existing historical line, a legacy row, or an
+        equivalently reimported earlier revision. An equivalent reimport is a
+        brand-new line; only the private original-ingestion coordinator can
+        append a confirmation immediately after ITS intent and verified Qdrant
+        write. It never retrofits proof onto the past. A crash between the lines leaves an
+        orphan document with no intent (ineligible), not a corrupt store.
+
+        The supplied complete manifest is compared to an independent
+        regeneration under the lease. The generation receipt digest is only a
+        caller claim, structurally validated, never independently verified here;
+        neither the intent nor this comparison proves a Qdrant write occurred.
+        In-process mutation of the chunker is OUTSIDE the threat model: any code
+        holding the chunker (or able to monkeypatch chunking) can forge the
+        manifest itself. The guarantee is that a production ``LockedTokenChunker``
+        derives both its chunking and its recorded profile from the same pinned,
+        digest-verified bytes at construction; callers must not share a mutable
+        handle across a trust boundary.
+        """
+        validated = _validated_document(document)
+        if validated.state != _STATE_ACTIVE:
+            # An intent-bearing original ingest, like `register`, never creates
+            # an inactive line; masking stays the sole path to `inactive`.
+            raise ValueError(
+                "register_with_ingestion_intent cannot create a non-active "
+                "canonical document; use mark_inactive"
+            )
+        if type(chunker) is not LockedTokenChunker:
+            raise ValueError("ingestion intent requires a production locked token chunker")
+        profile = chunker.verified_profile_snapshot
+        if type(profile) is not VerifiedTokenizerProfile:
+            raise ValueError("ingestion intent requires a verified tokenizer profile")
+        profile_record = {
+            "repo_id": profile.repo_id, "revision": profile.revision,
+            "tokenizer_sha256": profile.tokenizer_sha256,
+            "tokenizers_version": profile.tokenizers_version,
+            "max_passage_tokens": profile.max_passage_tokens,
+            "overlap_tokens": profile.overlap_tokens,
+        }
+        with self.write_guard():
+            if self._broken is not None:
+                raise CanonicalStoreError(self._broken)
+            with self._lock:
+                try:
+                    dir_fd = _open_private_dir(self._store_dir)
+                except (OSError, ValueError):
+                    raise CanonicalStoreError("canonical store unavailable") from None
+                try:
+                    try:
+                        file_fd, token = _open_tracked_private_file(
+                            dir_fd, write=True, create=not bool(self._documents)
+                        )
+                    except (OSError, ValueError):
+                        raise CanonicalStoreError("canonical store unavailable") from None
+                    try:
+                        fcntl.flock(file_fd, fcntl.LOCK_EX)
+                        fresh = self._fresh_verified(file_fd, dir_fd)
+                        self._documents = fresh
+                        # The canonical line is persisted `pending_ingestion`
+                        # BEFORE any Qdrant write: a crash/partial upsert then
+                        # leaves an INVISIBLE orphan, never a readable document
+                        # whose points are half-indexed. Chunks/payloads are
+                        # still built from the ACTIVE document object (same
+                        # points): only the canonical line carries `pending`.
+                        pending_document = replace(validated, state=_STATE_PENDING)
+                        # Authority/version/owner rules FIRST on the state we
+                        # are about to write: a wrong owner is a 403
+                        # (PermissionError), a version regress a 400; re-ingesting
+                        # an inactive document is refused (inactive → pending).
+                        self._check_against_previous(pending_document, fresh)
+                        generated = chunker(validated)
+                        supplied = list(chunks)
+                        if not generated or supplied != generated:
+                            raise ValueError(
+                                "ingestion intent requires the complete freshly generated chunk manifest"
+                            )
+                        points = [
+                            {"id": point["id"], "payload": point["payload"]}
+                            for point in (chunk_to_point(chunk, [1.0]) for chunk in generated)
+                        ]
+                        # Serialize the PENDING document line and compute its
+                        # index/digest BEFORE writing anything, so the intent can
+                        # bind it and any structural rejection (e.g. invalid
+                        # generation) leaves the store untouched.
+                        doc_line = json.dumps(
+                            _record_from_document(pending_document), sort_keys=True,
+                            separators=(",", ":"), allow_nan=False, ensure_ascii=True,
+                        )
+                        if _document_from_record(json.loads(doc_line)) != pending_document:
+                            raise ValueError("canonical record does not round-trip")
+                        doc_bytes = doc_line.encode("ascii") + b"\n"
+                        doc_record_index = self._records + 1
+                        doc_digest = hashlib.sha256(doc_bytes).hexdigest()
+                        event = {
+                            "event_version": 1, "kind": "ingestion_intent",
+                            "document_id": validated.document_id, "tenant_id": validated.tenant_id,
+                            "owner_id": validated.owner_id, "doc_version": validated.doc_version,
+                            "acl_version": validated.acl_version,
+                            "document_record_index": doc_record_index,
+                            "document_line_sha256": doc_digest,
+                            "profile": profile_record,
+                            "generation": dict(generation), "points": points,
+                        }
+                        intent_line = json.dumps(
+                            event, sort_keys=True, separators=(",", ":"),
+                            allow_nan=False, ensure_ascii=True,
+                        )
+                        validate_event(
+                            json.loads(intent_line, object_pairs_hook=_unique_json_keys),
+                            document=validated, document_index=doc_record_index,
+                            document_digest=doc_digest,
+                        )
+                        intent_bytes = intent_line.encode("ascii") + b"\n"
+                        # Pending projection for the doc + intent anchors: the
+                        # marks record `pending` (schema v4) and last_active is
+                        # NOT touched while the line is quarantined.
+                        published_pending = {
+                            **fresh, validated.document_id: pending_document
+                        }
+                        # 1) Original document line (anchor-before-append), pending.
+                        self._append_anchored_line(file_fd, dir_fd, doc_bytes, published_pending)
+                        self._documents = published_pending
+                        # 2) Intent bound to the line THIS call just wrote; it must
+                        # replay as the immediate successor of that document line.
+                        intent_index = self._records + 1
+                        self._append_anchored_line(file_fd, dir_fd, intent_bytes, published_pending)
+                        reference = IngestionIntentReference(
+                            document_record_index=doc_record_index,
+                            intent_record_index=intent_index,
+                            intent_line_sha256=hashlib.sha256(intent_bytes).hexdigest(),
+                        )
+                        if confirm_original is not None:
+                            # This callback is private to the opt-in ORIGINAL
+                            # ingest coordinator. Both canonical and document
+                            # leases remain held; no public retroactive append.
+                            # It performs the Qdrant upsert + readback + terminal
+                            # scroll + final generation check; a failure raises
+                            # and leaves the line quarantined (no confirmation).
+                            confirm_original(validated, generated)
+                            confirmation = {
+                                key: event[key] for key in (
+                                    "event_version", "document_id", "tenant_id",
+                                    "owner_id", "doc_version", "acl_version",
+                                    "document_record_index", "document_line_sha256",
+                                )
+                            }
+                            confirmation.update(
+                                kind="ingestion_confirmed",
+                                intent_record_index=intent_index,
+                                intent_line_sha256=reference.intent_line_sha256,
+                            )
+                            validate_event(
+                                confirmation, document=validated,
+                                document_index=doc_record_index,
+                                document_digest=doc_digest,
+                            )
+                            confirmed_bytes = (json.dumps(
+                                confirmation, sort_keys=True, separators=(",", ":"),
+                                allow_nan=False, ensure_ascii=True,
+                            ) + "\n").encode("ascii")
+                            # The confirmation's anchor publishes the ACTIVE
+                            # projection; the history still carries a pending
+                            # line, so the anchor stays schema v4.
+                            published_active = {
+                                **fresh, validated.document_id: validated
+                            }
+                            self._append_anchored_line(file_fd, dir_fd, confirmed_bytes, published_active)
+                            self._documents = published_active
+                            self._last_active = {
+                                **self._last_active, validated.document_id: validated
+                            }
+                        return reference
+                    finally:
+                        _close_tracked_private_file(token)
+                finally:
+                    os.close(dir_fd)
+
+    def _append_anchored_line(
+        self, file_fd: int, dir_fd: int, record_bytes: bytes,
+        documents: Mapping[str, Document],
+    ) -> None:
+        """Shared anchor-before-append durability and failure quarantine.
+
+        The anchor's `schema_version` is v4 as soon as the history carries a
+        pending line (`self._history_schema >= 4`) OR the projected marks
+        contain one, so the ACTIVE projection written on a confirmation line
+        still anchors at v4 over a history whose bytes hold a pending line.
+        """
+        running = self._running.copy()
+        running.update(record_bytes)
+        has_pending = (
+            self._history_schema >= _ANCHOR_SCHEMA_VERSION_PENDING
+            or any(
+                document.state == _STATE_PENDING for document in documents.values()
+            )
+        )
+        schema = (
+            _ANCHOR_SCHEMA_VERSION_PENDING if has_pending else _ANCHOR_SCHEMA_VERSION
+        )
+        self._write_anchor(dir_fd, _anchor_from_documents(
+            documents, records=self._records + 1, digest=running.hexdigest(),
+            schema_version=schema,
+        ))
+        try:
+            with os.fdopen(file_fd, "ab", closefd=False) as handle:
+                handle.write(record_bytes)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.fsync(dir_fd)
+        except OSError as exc:
+            self._signature = None
+            try:
+                fresh = self._fresh_verified(file_fd, dir_fd)
+            except CanonicalStoreError:
+                self._broken = "canonical store anchor is ahead of its history"
+                raise CanonicalStoreError(self._broken) from exc
+            self._documents = fresh
+            self._signature = _file_identity(file_fd)
+            self._anchor_signature = self._anchor_identity(dir_fd)
+            raise CanonicalStoreError("canonical record durability is not confirmed") from exc
+        self._records += 1
+        self._running = running
+        if has_pending:
+            # Once a pending line is in the history the schema stays >= v4,
+            # even if the next line's projection is entirely active.
+            self._history_schema = max(
+                self._history_schema, _ANCHOR_SCHEMA_VERSION_PENDING
+            )
+        self._signature = _file_identity(file_fd)
+        self._anchor_signature = self._anchor_identity(dir_fd)
 
     def _write_in_transaction(
         self,
@@ -1051,67 +1511,13 @@ class CanonicalDocumentRegistry:
                         raise ValueError("canonical record does not round-trip")
                     self._check_against_previous(validated, fresh)
                     published = {**fresh, validated.document_id: validated}
-                    # L'ancre est publiée AVANT l'append : elle ne doit jamais
-                    # décrire un état plus ancien que le fichier. Son empreinte
-                    # couvre le préfixe relu PLUS la ligne qui va être écrite.
-                    record_bytes = line.encode("ascii") + b"\n"
-                    running = self._running.copy()
-                    running.update(record_bytes)
-                    # A `rename(anchor)` followed by a failing directory fsync
-                    # can change the anchor while leaving the JSONL signature
-                    # unchanged. `_load()` compares BOTH file identities, even
-                    # in another live registry, before reusing an ACL cache.
-                    self._write_anchor(
-                        dir_fd,
-                        _anchor_from_documents(
-                            published,
-                            records=self._records + 1,
-                            digest=running.hexdigest(),
-                        ),
-                    )
-                    try:
-                        with os.fdopen(file_fd, "ab", closefd=False) as handle:
-                            handle.write(record_bytes)
-                            handle.flush()
-                            os.fsync(handle.fileno())
-                        os.fsync(dir_fd)
-                    except OSError as exc:
-                        # Deux cas très différents sous le même `OSError` : soit
-                        # rien n'a été écrit (l'ancre est en avance, le magasin
-                        # est incohérent), soit la ligne EST là et seule la
-                        # barrière de durabilité a échoué. Le verrou exclusif
-                        # est toujours tenu : on relit pour trancher, au lieu de
-                        # condamner un magasin sain. Dans les DEUX cas on LÈVE :
-                        # aucun succès (de masquage ou d'import) n'est annoncé,
-                        # et la lecture reste refusée fermée.
-                        self._signature = None
-                        try:
-                            fresh = self._fresh_verified(file_fd, dir_fd)
-                        except CanonicalStoreError:
-                            self._broken = (
-                                "canonical store anchor is ahead of its history"
-                            )
-                            raise CanonicalStoreError(self._broken) from exc
-                        self._documents = fresh
-                        self._signature = _file_identity(file_fd)
-                        self._anchor_signature = self._anchor_identity(dir_fd)
-                        raise CanonicalStoreError(
-                            "canonical record durability is not confirmed"
-                        ) from exc
+                    self._append_anchored_line(file_fd, dir_fd, line.encode("ascii") + b"\n", published)
                     self._documents = published
-                    # Maintenir le dernier-actif publié en mémoire, puisque le
-                    # cache est réutilisé sans relecture tant que la signature
-                    # ne change pas : un append actif devient le dernier-actif
-                    # de son document ; un masquage conserve l'actif précédent
-                    # (déjà capturé par `_fresh_verified`).
+                    # The read cache still needs its last-active projection.
                     if validated.state == _STATE_ACTIVE:
                         self._last_active = {
                             **self._last_active, validated.document_id: validated
                         }
-                    self._records += 1
-                    self._running = running
-                    self._signature = _file_identity(file_fd)
-                    self._anchor_signature = self._anchor_identity(dir_fd)
                 finally:
                     _close_tracked_private_file(lease_token)
             finally:
@@ -1208,16 +1614,31 @@ def _verified_anchor_snapshot(store_dir: str | Path, candidate: bytes):
                             anchor_bytes = handle.read()
                     finally:
                         os.close(anchor_fd)
-                    anchor = _validated_anchor(json.loads(anchor_bytes.decode("utf-8")))
+                    anchor = _validated_anchor(json.loads(
+                        anchor_bytes.decode("utf-8"), object_pairs_hook=_unique_json_keys
+                    ))
                     if anchor[0] == 0:
                         raise CanonicalStoreError("nonempty canonical anchor required")
                     with os.fdopen(file_fd, "rb", closefd=False) as handle:
                         existing = handle.read()
                     if existing and not existing.endswith(b"\n"):
                         raise CanonicalStoreError("canonical history has a partial trailing line")
-                    documents, count, _, running, _, _ = CanonicalDocumentRegistry._read_documents(
+                    documents, count, _, running, history_schema, _ = CanonicalDocumentRegistry._read_documents(
                         file_fd
                     )
+                    # A pending candidate needs schema v4, not merely v2: use
+                    # the candidate's OWN state, not just "is it modern".
+                    candidate_schema = 0
+                    if candidate_is_modern:
+                        candidate_schema = (
+                            _ANCHOR_SCHEMA_VERSION_PENDING
+                            if document.state == _STATE_PENDING
+                            else 2
+                        )
+                    if max(history_schema, candidate_schema) > anchor[3]:
+                        raise CanonicalStoreError(
+                            "recovery anchor schema cannot attest this history"
+                        )
                     if count + 1 != anchor[0]:
                         raise CanonicalStoreError("anchor is not exactly one record ahead")
                     CanonicalDocumentRegistry._check_against_previous(document, documents)
@@ -1437,6 +1858,14 @@ def bootstrap_canonical_anchor(store_dir: str | Path, attestation: object) -> No
             if records == 0:
                 raise CanonicalStoreError(
                     "empty canonical store needs no anchor migration"
+                )
+            if history_is_modern >= 3:
+                # The old operator attestation describes only document marks.
+                # It has no independently attested ingestion-event history, and
+                # a `pending_ingestion` line (history_is_modern == 4) is even
+                # less attestable: both refuse a legacy bootstrap.
+                raise CanonicalStoreError(
+                    "legacy anchor bootstrap cannot attest ingestion events"
                 )
             # Historique MODERNE (au moins un état documentaire) : l'attestation
             # doit attester l'ÉTAT de chaque document ET un digest liant les

@@ -7,19 +7,27 @@ from __future__ import annotations
 
 from functools import partial
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 import uuid
 
+from rag_hermes.collection_generation import (
+    match_operator_generation_receipt, observe_collection_generation,
+)
 from rag_hermes.canonical_reconciliation import audit_canonical_copy_index
+from rag_hermes.half_failure_preflight import (
+    HalfFailureVerdict, REASON_MISSING_POINTS, scan_and_classify_half_failure,
+)
 from rag_hermes.canonical_registry import CanonicalDocumentRegistry
 from rag_hermes.canonical_tombstone import CanonicalTombstoneCoordinator
 from rag_hermes.index_integrity import audit_qdrant_index
 from rag_hermes.ingestion import Document, chunk_document
 from rag_hermes.qdrant_identity import mint_collection_token
 from rag_hermes.qdrant_repository import QdrantChunkRepository
+from rag_hermes.qdrant_provision import QdrantProvisionError, provision_new_generation_collection
 from rag_hermes.qdrant_rest import QdrantAuditClient, QdrantRestClient
 from rag_hermes.qdrant_service_clients import QdrantRepositoryClients
 from rag_hermes.qdrant_store import chunk_to_point
@@ -63,6 +71,97 @@ class QdrantAuthIntegrationTests(unittest.TestCase):
     def assertDenied(self, call, *args, **kwargs) -> None:
         with self.assertRaisesRegex(RuntimeError, "Qdrant HTTP 40[13]"):
             call(*args, **kwargs)
+
+    def test_scoped_writer_observes_only_an_operator_provisioned_physical_generation(self) -> None:
+        collection = "hermes_gen_" + uuid.uuid4().hex[:12]
+        generation = str(uuid.uuid4())
+        self.admin.create_collection(collection, vector_size=4, generation_uuid=generation)
+        self.addCleanup(self._drop, collection)
+        writer = QdrantRestClient(
+            self.admin.base_url,
+            api_key=_jwt(os.environ["QDRANT_AUTH_ADMIN_KEY"], collection, "prw"),
+        )
+        observation = observe_collection_generation(writer, collection)
+        self.assertEqual(
+            (observation.endpoint, observation.collection, observation.generation),
+            (writer.base_url, collection, generation),
+        )
+        # A real alias resolves with GET /collections/{alias}, but must never
+        # be accepted as a physical lock/repair target.
+        alias = "hermes_alias_" + uuid.uuid4().hex[:12]
+        self.admin._request("POST", "/collections/aliases", {
+            "actions": [{"create_alias": {
+                "collection_name": collection, "alias_name": alias,
+            }}],
+        })
+        with self.assertRaisesRegex(ValueError, "physical collection"):
+            observe_collection_generation(writer, alias)
+        # A prw JWT cannot provision or replace the physical generation.
+        self.assertDenied(writer.delete_collection, collection)
+        self.assertDenied(writer.create_collection,
+                          "forbidden_" + uuid.uuid4().hex[:12], vector_size=4)
+
+    def test_receipt_matcher_real_qdrant_scoped_reader_refuses_recreated_generation(self) -> None:
+        collection = "hermes_receipt_" + uuid.uuid4().hex[:12]
+        generation = str(uuid.uuid4())
+        self.admin.create_collection(collection, vector_size=4, generation_uuid=generation)
+        self.addCleanup(self._drop, collection)
+        reader = QdrantRestClient(
+            self.admin.base_url,
+            api_key=_jwt(os.environ["QDRANT_AUTH_ADMIN_KEY"], collection, "r"),
+        )
+        receipt = json.dumps({
+            "receipt_version": 1, "qdrant_origin": reader.base_url,
+            "collection": collection, "generation_uuid": generation,
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        # Fixture digest: a real approval must be retained independently by
+        # the operator at provisioning; this test proves only the matching path.
+        digest = hashlib.sha256(receipt).hexdigest()
+        intent = {"qdrant_origin": reader.base_url, "collection": collection,
+                  "generation_uuid": generation, "operator_receipt_sha256": digest}
+        self.assertEqual(
+            match_operator_generation_receipt(
+                reader, receipt, approved_sha256=digest, intent_generation=intent,
+            ).generation, generation,
+        )
+        self.assertDenied(reader.delete_collection, collection)
+        self.admin.delete_collection(collection)
+        self.admin.create_collection(collection, vector_size=4,
+                                     generation_uuid=str(uuid.uuid4()))
+        with self.assertRaisesRegex(ValueError, "generation mismatch"):
+            match_operator_generation_receipt(
+                reader, receipt, approved_sha256=digest, intent_generation=intent,
+            )
+
+    def test_opt_in_provisioner_emits_candidate_for_new_real_collection_only(self) -> None:
+        collection = "hermes_new_gen_" + uuid.uuid4().hex[:12]
+        self.addCleanup(self._drop, collection)
+        specification = json.loads(Path("qdrant/payload-indexes.json").read_text())
+        candidate = provision_new_generation_collection(
+            self.admin, collection=collection, vector_size=4,
+            specification=specification,
+        )
+        receipt = json.loads(candidate.receipt_bytes)
+        self.assertEqual(receipt["collection"], collection)
+        reader = QdrantRestClient(
+            self.admin.base_url,
+            api_key=_jwt(os.environ["QDRANT_AUTH_ADMIN_KEY"], collection, "r"),
+        )
+        # The digest is derived locally in this test; it does not establish
+        # independent operator custody of the candidate.
+        intent = {"qdrant_origin": reader.base_url, "collection": collection,
+                  "generation_uuid": receipt["generation_uuid"],
+                  "operator_receipt_sha256": candidate.receipt_sha256}
+        self.assertEqual(match_operator_generation_receipt(
+            reader, candidate.receipt_bytes,
+            approved_sha256=candidate.receipt_sha256, intent_generation=intent,
+        ).generation, receipt["generation_uuid"])
+        self.assertDenied(reader.delete_collection, collection)
+        with self.assertRaisesRegex(QdrantProvisionError, "existing collection"):
+            provision_new_generation_collection(
+                self.admin, collection=collection, vector_size=4,
+                specification=specification,
+            )
 
     def test_read_identity_cannot_mutate_points(self) -> None:
         self.assertIsInstance(self.reader.get_collection(self.collection), dict)
@@ -144,6 +243,42 @@ class QdrantAuthIntegrationTests(unittest.TestCase):
         self.assertIs(self.admin.retrieve_points(
             self.other, [points[1]["id"]], with_vector=False,
         )[0]["payload"]["tombstone"], False)
+
+    def test_half_failure_scan_real_qdrant_readonly_clean_repairable_partial_and_missing(self) -> None:
+        """Exercise both Qdrant read paths with a scoped `r` JWT, not a fake."""
+        doc = Document(
+            document_id="preflight-scan", content="alpha beta gamma",
+            tenant_id="alpha", visibility="private", owner_id="alice",
+            allowed_groups=(), allowed_users=(), classification=1,
+            doc_version=1, source_uri="local://preflight-scan",
+        )
+        chunks = chunk_document(doc, max_tokens=1, overlap_tokens=0)
+        points = [chunk_to_point(c, [1.0, 0.0, 0.0, 0.0]) for c in chunks]
+        self.assertGreaterEqual(len(points), 2)
+        expected = {p["id"]: p["payload"] for p in points}
+        ids = [p["id"] for p in points]
+        self.clients.upsert(self.collection, points)
+
+        def observe():
+            before = self.reader.retrieve_points(self.collection, ids, with_vector=False)
+            verdict = scan_and_classify_half_failure(
+                self.reader, self.collection, expected,
+                tenant_id="alpha", document_id=doc.document_id,
+                page_size=1, surplus_budget=0,
+            )
+            after = self.reader.retrieve_points(self.collection, ids, with_vector=False)
+            self.assertEqual(before, after)  # diagnostic never writes
+            return verdict
+
+        self.assertEqual(observe().verdict, HalfFailureVerdict.REPAIRABLE)
+        self.writer.mark_points_tombstoned(self.collection, [ids[0]])
+        self.assertEqual(observe().verdict, HalfFailureVerdict.REPAIRABLE)
+        self.writer.mark_points_tombstoned(self.collection, ids[1:])
+        self.assertEqual(observe().verdict, HalfFailureVerdict.CLEAN)
+        self.admin.delete_points(self.collection, {"must": [{"has_id": [ids[0]]}]})
+        missing = observe()
+        self.assertEqual(missing.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(missing.reason, REASON_MISSING_POINTS)
 
     def test_canonical_first_mask_over_scoped_clients_on_real_qdrant(self) -> None:
         masked_doc = Document(
