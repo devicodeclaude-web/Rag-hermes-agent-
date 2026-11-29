@@ -1,8 +1,14 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+import hashlib
+import json
 from typing import Any, Protocol
+import uuid
 
+from .collection_generation import CollectionHealthUnavailable, observe_collection_generation
 from .qdrant_preflight import REQUIRED_PAYLOAD_INDEXES, verify_collection_ready
+from .qdrant_rest import _validate_qdrant_endpoint
 
 
 class QdrantProvisionError(RuntimeError):
@@ -14,7 +20,7 @@ class ProvisioningClient(Protocol):
 
     def create_collection(
         self, collection: str, *, vector_size: int, distance: str = "Cosine",
-        sparse: bool = False,
+        sparse: bool = False, generation_uuid: str | None = None,
     ) -> dict[str, Any]: ...
 
     def create_payload_index(
@@ -25,6 +31,17 @@ class ProvisioningClient(Protocol):
     ) -> dict[str, Any]: ...
 
     def get_collection(self, collection: str) -> dict[str, Any]: ...
+
+
+@dataclass(frozen=True)
+class ProvisionedGenerationCandidate:
+    """Bytes to archive and approve OUTSIDE Qdrant and the canonical store.
+
+    A returned candidate is not a receipt in independent operator custody.
+    A caller that loses these bytes must not recreate them from today's Qdrant.
+    """
+    receipt_bytes: bytes = field(repr=False)
+    receipt_sha256: str = field(repr=False)
 
 
 def _validated_indexes(specification: dict[str, Any]) -> list[dict[str, Any]]:
@@ -110,6 +127,8 @@ def provision_collection(
     vector_size: int,
     specification: dict[str, Any],
     sparse: bool = False,
+    _require_existing: bool = False,
+    _require_index_completion: bool = False,
 ) -> dict[str, Any]:
     """Create an absent Qdrant collection and its declared payload indexes."""
     collection = collection.strip()
@@ -122,7 +141,10 @@ def provision_collection(
 
     indexes = _validated_indexes(specification)
 
-    created_collection = not client.collection_exists(collection)
+    existing = client.collection_exists(collection)
+    if _require_existing and not existing:
+        raise QdrantProvisionError("collection disappeared after generation creation")
+    created_collection = not existing
     if created_collection:
         if sparse:
             client.create_collection(collection, vector_size=vector_size, sparse=True)
@@ -211,7 +233,12 @@ def provision_collection(
         field_name = index["field_name"]
         if field_name in existing_schema:
             continue
-        client.create_payload_index(collection, field_name, index["field_schema"])
+        reply = client.create_payload_index(collection, field_name, index["field_schema"])
+        if _require_index_completion:
+            result = reply.get("result") if type(reply) is dict else None
+            if (type(reply) is not dict or reply.get("status") != "ok"
+                    or type(result) is not dict or result.get("status") != "completed"):
+                raise QdrantProvisionError("payload index completion is unconfirmed")
         created_indexes.append(field_name)
 
     verify_collection_ready(client, collection, require_sparse=sparse)
@@ -221,3 +248,67 @@ def provision_collection(
         "indexes_created": created_indexes,
         "ready": True,
     }
+
+
+def provision_new_generation_collection(
+    client: ProvisioningClient, *, collection: str, vector_size: int,
+    specification: dict[str, Any], sparse: bool = False,
+) -> ProvisionedGenerationCandidate:
+    """Opt-in NEW collection creation; return a provision-time receipt candidate.
+
+    Never retrofit a legacy/existing collection. Creation/indexing may have
+    happened even if the call fails: no rollback, no candidate, manual review.
+    A separate operator must durably retain and approve the returned bytes/hash
+    outside both Qdrant and the canonical registry before any later use.
+    """
+    if (type(collection) is not str or not collection or len(collection) > 256
+            or collection != collection.strip()
+            or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in collection)):
+        raise ValueError("physical collection name is required")
+    if type(vector_size) is not int or vector_size < 1 or type(sparse) is not bool:
+        raise ValueError("valid vector size and sparse flag are required")
+    _validated_indexes(specification)
+    origin = getattr(client, "base_url", None)
+    try:
+        if type(origin) is not str or _validate_qdrant_endpoint(origin, "") != origin:
+            raise ValueError("invalid endpoint")
+    except ValueError:
+        raise QdrantProvisionError("operator Qdrant origin is not validated") from None
+    generation = str(uuid.uuid4())
+    receipt_bytes = json.dumps({
+        "receipt_version": 1, "qdrant_origin": origin,
+        "collection": collection, "generation_uuid": generation,
+    }, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
+    if len(receipt_bytes) > 4096:
+        raise QdrantProvisionError("operator receipt exceeds verifier limit")
+    if client.collection_exists(collection):
+        raise QdrantProvisionError("existing collection cannot receive a new generation receipt")
+    response = client.create_collection(
+        collection, vector_size=vector_size, sparse=sparse, generation_uuid=generation,
+    )
+    if type(response) is not dict or response.get("status") != "ok" or response.get("result") is not True:
+        raise QdrantProvisionError("collection creation outcome is unconfirmed; inspect before retry")
+    before_index = observe_collection_generation(client, collection)
+    if (before_index.endpoint, before_index.collection, before_index.generation) != (
+        origin, collection, generation,
+    ):
+        raise QdrantProvisionError("provisioned collection generation is unconfirmed")
+    provision_collection(
+        client, collection=collection, vector_size=vector_size,
+        specification=specification, sparse=sparse, _require_existing=True,
+        _require_index_completion=True,
+    )
+    health = client.get_collection(collection)
+    if (type(health) is not dict or health.get("status") != "green"
+            or health.get("optimizer_status") != "ok"):
+        raise QdrantProvisionError("provisioned collection health is unconfirmed")
+    try:
+        observed = observe_collection_generation(client, collection, require_healthy=True)
+    except CollectionHealthUnavailable:
+        raise QdrantProvisionError("provisioned collection health is unconfirmed") from None
+    if (observed.endpoint, observed.collection, observed.generation) != (origin, collection, generation):
+        raise QdrantProvisionError("provisioned collection generation is unconfirmed")
+    return ProvisionedGenerationCandidate(
+        receipt_bytes=receipt_bytes,
+        receipt_sha256=hashlib.sha256(receipt_bytes).hexdigest(),
+    )

@@ -22,8 +22,16 @@ class CollectionGenerationObservation:
     generation: str
 
 
-def observe_collection_generation(client: Any, collection: str) -> CollectionGenerationObservation:
+class CollectionHealthUnavailable(ValueError):
+    """A provision-time identity read did not also confirm collection health."""
+
+
+def observe_collection_generation(
+    client: Any, collection: str, *, require_healthy: bool = False,
+) -> CollectionGenerationObservation:
     """Refuse aliases and missing/ill-typed metadata before any indexed write."""
+    if type(require_healthy) is not bool:
+        raise ValueError("require_healthy must be a boolean")
     if type(collection) is not str or not collection:
         raise ValueError("physical collection name required")
     endpoint = getattr(client, "base_url", None)
@@ -33,6 +41,9 @@ def observe_collection_generation(client: Any, collection: str) -> CollectionGen
     if type(names) is not tuple or collection not in names:
         raise ValueError("physical collection is not in Qdrant's collection list")
     info = client.get_collection(collection)
+    if require_healthy and (type(info) is not dict or info.get("status") != "green"
+                            or info.get("optimizer_status") != "ok"):
+        raise CollectionHealthUnavailable("collection health is unconfirmed")
     config = info.get("config") if type(info) is dict else None
     metadata = config.get("metadata") if type(config) is dict else None
     generation = metadata.get("hermes_generation_uuid") if type(metadata) is dict else None

@@ -27,6 +27,7 @@ from rag_hermes.index_integrity import audit_qdrant_index
 from rag_hermes.ingestion import Document, chunk_document
 from rag_hermes.qdrant_identity import mint_collection_token
 from rag_hermes.qdrant_repository import QdrantChunkRepository
+from rag_hermes.qdrant_provision import QdrantProvisionError, provision_new_generation_collection
 from rag_hermes.qdrant_rest import QdrantAuditClient, QdrantRestClient
 from rag_hermes.qdrant_service_clients import QdrantRepositoryClients
 from rag_hermes.qdrant_store import chunk_to_point
@@ -130,6 +131,36 @@ class QdrantAuthIntegrationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "generation mismatch"):
             match_operator_generation_receipt(
                 reader, receipt, approved_sha256=digest, intent_generation=intent,
+            )
+
+    def test_opt_in_provisioner_emits_candidate_for_new_real_collection_only(self) -> None:
+        collection = "hermes_new_gen_" + uuid.uuid4().hex[:12]
+        self.addCleanup(self._drop, collection)
+        specification = json.loads(Path("qdrant/payload-indexes.json").read_text())
+        candidate = provision_new_generation_collection(
+            self.admin, collection=collection, vector_size=4,
+            specification=specification,
+        )
+        receipt = json.loads(candidate.receipt_bytes)
+        self.assertEqual(receipt["collection"], collection)
+        reader = QdrantRestClient(
+            self.admin.base_url,
+            api_key=_jwt(os.environ["QDRANT_AUTH_ADMIN_KEY"], collection, "r"),
+        )
+        # The digest is derived locally in this test; it does not establish
+        # independent operator custody of the candidate.
+        intent = {"qdrant_origin": reader.base_url, "collection": collection,
+                  "generation_uuid": receipt["generation_uuid"],
+                  "operator_receipt_sha256": candidate.receipt_sha256}
+        self.assertEqual(match_operator_generation_receipt(
+            reader, candidate.receipt_bytes,
+            approved_sha256=candidate.receipt_sha256, intent_generation=intent,
+        ).generation, receipt["generation_uuid"])
+        self.assertDenied(reader.delete_collection, collection)
+        with self.assertRaisesRegex(QdrantProvisionError, "existing collection"):
+            provision_new_generation_collection(
+                self.admin, collection=collection, vector_size=4,
+                specification=specification,
             )
 
     def test_read_identity_cannot_mutate_points(self) -> None:
