@@ -21,6 +21,7 @@ class GenerationClient(StatefulFakeClient):
         self.collection_status = "green"
         self.optimizer_status = "ok"
         self.degrade_on_second_list = False
+        self.replace_generation_on_second_list = False
         self.list_count = 0
 
     def create_collection(self, collection, *, vector_size, distance="Cosine",
@@ -37,6 +38,8 @@ class GenerationClient(StatefulFakeClient):
         self.list_count += 1
         if self.degrade_on_second_list and self.list_count == 2:
             self.collection_status = "yellow"
+        if self.replace_generation_on_second_list and self.list_count == 2:
+            self.reported_generation = "d9ae70d3-d293-48f1-98a0-a6a394a4b5d3"
         return ("physical",) if self.exists else ()
 
     def create_payload_index(self, collection, field_name, field_schema):
@@ -151,6 +154,16 @@ class GenerationProvisionTests(unittest.TestCase):
     def test_health_changed_on_final_identity_observation_refuses_candidate(self):
         self.client.degrade_on_second_list = True
         with self.assertRaisesRegex(QdrantProvisionError, "health is unconfirmed"):
+            provision_new_generation_collection(
+                self.client, collection="physical", vector_size=4,
+                specification=SPECIFICATION,
+            )
+        self.assertEqual(self.client.list_count, 2)
+        self.assertTrue(self.client.exists)
+
+    def test_generation_changed_on_final_identity_observation_refuses_candidate(self):
+        self.client.replace_generation_on_second_list = True
+        with self.assertRaisesRegex(QdrantProvisionError, "generation is unconfirmed"):
             provision_new_generation_collection(
                 self.client, collection="physical", vector_size=4,
                 specification=SPECIFICATION,
