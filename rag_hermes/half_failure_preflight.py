@@ -11,20 +11,27 @@ manifest and the points observed for that document, whether the divergence is:
 - ``bloqué``    : anything else (missing/unexpected/duplicate ids, any non-
   ``tombstone`` payload difference, a non-strict-bool tombstone, empty manifest).
 
-Pure and side-effect free: no leases, no network, no registry. The lease/scan
-layer collects ``observed`` under shared canonical→document leases and sets
-opposability; a ``réparable`` verdict is a point-in-time observation, never a
-durable authorization — the repair primitive must re-verify under EXCLUSIVE
-leases. Reason codes are stable ASCII identifiers safe for logs; no document
-text, ACL value, payload or secret ever appears in this result.
+The classifier itself is pure and side-effect free. This module also supplies
+no-create shared lease and bounded scan primitives; they do not establish
+historical ingestion eligibility or authorize a write. A `réparable` shape is
+only a point-in-time observation; any eventual repair must re-verify under
+EXCLUSIVE leases. Reason codes are stable ASCII identifiers safe for logs; no
+document text, ACL value, payload or secret ever appears in this result.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass, replace
 from enum import Enum
+import os
+from pathlib import Path
 from typing import Any, Mapping
 
+from .canonical_registry import canonical_read_lease_no_create
 from .canonical_reconciliation import CanonicalIndexDivergence, _canonical_json
+from .qdrant_write_lock import (
+    DocumentLeaseUnavailable, DocumentWriteLockTimeout, document_read_lease,
+)
 
 
 class HalfFailureVerdict(str, Enum):
@@ -47,15 +54,67 @@ REASON_LEASE_UNAVAILABLE = "blocked_lease_unavailable_non_opposable"
 _MISSING = object()
 
 
+class _HalfFailureLease:
+    """Process-bound proof of two *currently held* cooperating shared leases.
+
+    Local scope only: not proof against direct Qdrant writes, other hosts, or
+    historical ingestion. ``fork`` closes inherited descriptors, so an inherited
+    token must become invalid even if the caller remains inside ``with``.
+    """
+    __slots__ = ("pid", "collection", "tenant_id", "document_id", "active")
+
+    def __init__(self, collection: str, tenant_id: str, document_id: str):
+        self.pid = os.getpid()
+        self.collection = collection
+        self.tenant_id = tenant_id
+        self.document_id = document_id
+        self.active = True
+
+    def valid_for(self, collection: str, tenant_id: str, document_id: str) -> bool:
+        return (self.active and self.pid == os.getpid()
+                and self.collection == collection and self.tenant_id == tenant_id
+                and self.document_id == document_id)
+
+
+@contextmanager
+def half_failure_read_leases(
+    store_dir: str | Path, lock_dir: str | Path,
+    collection: str, tenant_id: str, document_id: str,
+):
+    """Hold both existing shared leases, strictly canonical -> document.
+
+    No lock or directory is created. If either lock is absent, the caller must
+    map its dedicated unavailable error to a blocked, non-opposable diagnosis.
+    Both leases remain held without a gap across the caller's entire body.
+    This does not exclude direct Qdrant writers or other hosts.
+    """
+    with canonical_read_lease_no_create(store_dir):
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(document_read_lease(
+                    lock_dir, collection, tenant_id, document_id, timeout=0,
+                ))
+            except DocumentWriteLockTimeout:
+                raise DocumentLeaseUnavailable("document read lease contended") from None
+            lease = _HalfFailureLease(collection, tenant_id, document_id)
+            try:
+                yield lease
+            finally:
+                lease.active = False
+
+
 @dataclass(frozen=True)
 class HalfFailureClassification:
     """Verdict + stable reason + opposability + a redacted divergence detail.
 
-    ``opposable`` is False only when the observation could not be made under the
-    required shared leases (set by the lease/scan layer), meaning the result is
-    an explicitly non-authoritative diagnostic. ``divergence`` carries ONLY point
-    ids and payload FIELD NAMES, with its own redacted repr/report; this result's
-    scalars (verdict, reason code, opposable) are themselves log-safe.
+    ``opposable`` is True only for a complete scan whose scoped, process-bound
+    canonical→document lease token remained valid before and after reading.
+    Raw/pure classification is ALWAYS non-opposable; a missing, contended,
+    expired or fork-inherited lease cannot assert protection. Even True is only
+    single-host cooperative, point-in-time observation: no historical-ingestion
+    eligibility and no exclusion of direct/remote Qdrant writers. ``divergence``
+    carries ONLY point ids and payload FIELD NAMES, with its own redacted
+    repr/report; scalars are log-safe.
     """
 
     verdict: HalfFailureVerdict
@@ -75,8 +134,6 @@ def _non_opposable(reason: str = REASON_LEASE_UNAVAILABLE) -> HalfFailureClassif
 def classify_half_failure_divergence(
     expected: Mapping[str, Mapping[str, Any]],
     observed: Mapping[str, Mapping[str, Any]],
-    *,
-    opposable: bool = True,
 ) -> HalfFailureClassification:
     """Classify a canonically-inactive document's index divergence, fail closed.
 
@@ -143,7 +200,7 @@ def classify_half_failure_divergence(
         verdict, reason = HalfFailureVerdict.CLEAN, REASON_CLEAN
 
     return HalfFailureClassification(
-        verdict=verdict, reason=reason, opposable=bool(opposable), divergence=divergence,
+        verdict=verdict, reason=reason, opposable=False, divergence=divergence,
     )
 
 
@@ -191,6 +248,7 @@ def _scan_observed_points(
                 raise _HalfFailureScanError("retrieve_points returned an inconsistent point")
             observed[point_id] = payload
 
+    retrieved_ids = set(observed)
     query_filter = {"must": [
         {"key": "tenant_id", "match": {"value": tenant_id}},
         {"key": "document_id", "match": {"value": document_id}},
@@ -198,6 +256,7 @@ def _scan_observed_points(
     offset: str | int | None = None
     seen_offsets: set[str | int] = set()
     scanned = 0
+    filtered_ids: set[str] = set()
     budget = len(expected_ids) + surplus_budget
     while True:
         page, next_offset = scroll(collection, query_filter=query_filter, limit=page_size, offset=offset)
@@ -216,11 +275,27 @@ def _scan_observed_points(
                     or type(payload) is not dict):
                 raise _HalfFailureScanError("scroll returned an invalid point")
             point_id = str(raw_id)
-            # Keep the authoritative by-id payload; a filtered duplicate only
-            # confirms membership. Extras (not expected) become observed and
-            # the classifier reports them as unexpected.
+            if point_id in filtered_ids:
+                raise _HalfFailureScanError("duplicate id in filtered scroll")
+            filtered_ids.add(point_id)
+            # Two independent Qdrant reads must agree on document membership.
+            # A by-id point moved to another document is still retained for
+            # strict payload-divergence reporting, never silently filtered.
+            if (type(payload.get("tenant_id")) is not str or payload["tenant_id"] != tenant_id
+                    or type(payload.get("document_id")) is not str or payload["document_id"] != document_id):
+                raise _HalfFailureScanError("filtered point does not match requested document")
+            if point_id in expected_ids and point_id not in retrieved_ids:
+                raise _HalfFailureScanError("expected id found only by filtered scroll")
+            if point_id in observed and _canonical_json(observed[point_id]) != _canonical_json(payload):
+                raise _HalfFailureScanError("by-id and filtered payloads disagree")
             observed.setdefault(point_id, payload)
         if next_offset is None:
+            for point_id in expected_ids & observed.keys():
+                payload = observed[point_id]
+                if (type(payload.get("tenant_id")) is str and payload["tenant_id"] == tenant_id
+                        and type(payload.get("document_id")) is str and payload["document_id"] == document_id
+                        and point_id not in filtered_ids):
+                    raise _HalfFailureScanError("by-id point absent from filtered scroll")
             return observed
         if (type(next_offset) not in (str, int) or not page or next_offset in seen_offsets):
             raise _HalfFailureScanError("invalid or repeated scroll cursor")
@@ -231,7 +306,7 @@ def _scan_observed_points(
 def scan_and_classify_half_failure(
     client: Any, collection: str, expected_payloads: Mapping[str, Mapping[str, Any]],
     *, tenant_id: str, document_id: str, page_size: int = 100,
-    surplus_budget: int = 1000, opposable: bool = True,
+    surplus_budget: int = 1000, lease: _HalfFailureLease | None = None,
 ) -> HalfFailureClassification:
     """Scan Qdrant (bounded, no mutation) and classify, failing closed.
 
@@ -246,18 +321,27 @@ def scan_and_classify_half_failure(
         raise ValueError("page_size must be a bounded positive int")
     if type(surplus_budget) is not int or not 0 <= surplus_budget <= 100_000:
         raise ValueError("surplus_budget must be a bounded non-negative int")
+    if lease is not None and (type(lease) is not _HalfFailureLease
+                              or not lease.valid_for(collection, tenant_id, document_id)):
+        return _non_opposable()
     try:
         observed = _scan_observed_points(
             client, collection, expected_ids=set(expected_payloads),
             tenant_id=tenant_id, document_id=document_id,
             page_size=page_size, surplus_budget=surplus_budget,
         )
-    except (_HalfFailureScanError, TimeoutError, ConnectionError, OSError):
+        # Classification shares the fail-closed boundary with the scan.
+        result = classify_half_failure_divergence(expected_payloads, observed)
+        if lease is not None and not lease.valid_for(collection, tenant_id, document_id):
+            return _non_opposable()
+        if lease is not None and result.verdict is not HalfFailureVerdict.BLOCKED:
+            return replace(result, opposable=True)
+        return result
+    except (_HalfFailureScanError, TimeoutError, ConnectionError, OSError, RuntimeError, ValueError):
         # Explicitly out-of-threat for a dry run: a timed-out or partial scan
         # proves nothing. Fail closed and do not claim the index is unchanged.
         return HalfFailureClassification(
             verdict=HalfFailureVerdict.BLOCKED, reason=REASON_SCAN_INCOMPLETE,
-            opposable=bool(opposable), divergence=CanonicalIndexDivergence(
+            opposable=False, divergence=CanonicalIndexDivergence(
                 len(expected_payloads), 0, (), (), ()),
         )
-    return classify_half_failure_divergence(expected_payloads, observed, opposable=opposable)

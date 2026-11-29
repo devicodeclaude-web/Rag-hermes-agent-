@@ -7,16 +7,27 @@ non-authoritative (non opposable) diagnostic instead.
 """
 from __future__ import annotations
 
+import multiprocessing
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from rag_hermes.qdrant_write_lock import (
+    _lock_filename,
     DocumentLeaseUnavailable,
     DocumentWriteLockTimeout,
     document_read_lease,
     document_write_lock,
 )
+
+
+def _try_fifo_read(directory: str) -> None:
+    try:
+        with document_read_lease(directory, "chunks", "alpha", "doc", timeout=0):
+            raise AssertionError("a FIFO cannot be a lease")
+    except OSError:
+        return  # rejected without blocking
 
 
 class DocumentReadLeaseTests(unittest.TestCase):
@@ -54,6 +65,22 @@ class DocumentReadLeaseTests(unittest.TestCase):
             pass
         self.assertEqual(self._listing(), listing)
         self.assertEqual((self.root / listing[0]).read_bytes(), before)
+
+    def test_existing_fifo_lock_is_rejected_without_blocking(self):
+        self.root.mkdir(mode=0o700)
+        path = self.root / _lock_filename(self.collection, self.tenant, self.document)
+        os.mkfifo(path, mode=0o600)
+        worker = multiprocessing.get_context("spawn").Process(target=_try_fifo_read, args=(str(self.root),))
+        worker.start()
+        try:
+            worker.join(timeout=3)
+            self.assertFalse(worker.is_alive(), "O_RDONLY on FIFO blocked before flock timeout")
+            self.assertEqual(worker.exitcode, 0)
+        finally:
+            if worker.is_alive():
+                worker.kill()
+                worker.join(timeout=3)
+        self.assertTrue(path.is_fifo())
 
     def test_two_shared_leases_are_compatible(self):
         with document_write_lock(self.root, self.collection, self.tenant, self.document, timeout=5):

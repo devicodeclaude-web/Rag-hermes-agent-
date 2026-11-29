@@ -118,6 +118,55 @@ class CanonicalStoreError(RuntimeError):
     """The canonical storage is unavailable or rolled back, not a client error."""
 
 
+class CanonicalReadLeaseUnavailable(RuntimeError):
+    """Dry-run cannot hold the existing canonical lease without mutation.
+
+    A caller must report a blocked, non-opposable diagnostic. In particular,
+    absence and contention never create a replacement lock or permit a read
+    that would claim to exclude cooperating writers.
+    """
+
+
+@contextmanager
+def canonical_read_lease_no_create(store_dir: str | Path):
+    """Hold the writers' canonical transaction lock SHARED and O_RDONLY.
+
+    Same inode/name as ``CanonicalDocumentRegistry.write_guard``; no directory,
+    journal, anchor or lock file is ever created. Keep this context *continuously*
+    around a fresh registry read and the document lease/scan/re-read. This
+    single-host advisory flock does not exclude non-cooperating writers.
+    """
+    root = Path(store_dir)
+    if not root.is_absolute():
+        raise ValueError("canonical store directory must be an absolute path")
+    try:
+        dir_fd = _open_private_dir(root)
+    except (OSError, ValueError):
+        raise CanonicalReadLeaseUnavailable("canonical lease directory unavailable") from None
+    try:
+        try:
+            file_fd, token = _open_tracked_private_file(
+                dir_fd, write=False, create=False, name=_TRANSACTION_LOCK_FILENAME,
+            )
+        except (OSError, ValueError):
+            raise CanonicalReadLeaseUnavailable("canonical transaction lock unavailable") from None
+        try:
+            try:
+                if os.fstat(file_fd).st_nlink != 1:
+                    raise CanonicalReadLeaseUnavailable("canonical lock inode is ambiguous")
+            except OSError:
+                raise CanonicalReadLeaseUnavailable("canonical lock inode unavailable") from None
+            try:
+                fcntl.flock(file_fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except OSError:
+                raise CanonicalReadLeaseUnavailable("canonical transaction lock contended") from None
+            yield
+        finally:
+            _close_tracked_private_file(token)
+    finally:
+        os.close(dir_fd)
+
+
 def _file_identity(fd: int) -> tuple[int, int, int, int, int]:
     info = os.fstat(fd)
     return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)

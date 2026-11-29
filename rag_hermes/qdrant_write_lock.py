@@ -78,7 +78,8 @@ def _open_tracked_lock_file_readonly(root_fd: int, filename: str) -> tuple[int, 
     with _ACTIVE_FDS_LOCK:
         try:
             fd = os.open(
-                filename, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW, dir_fd=root_fd,
+                filename, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC | os.O_NOFOLLOW,
+                dir_fd=root_fd,
             )
         except FileNotFoundError as exc:
             raise DocumentLeaseUnavailable(
@@ -296,6 +297,8 @@ def document_read_lease(
             or stat.S_IMODE(locked.st_mode) & 0o077
         ):
             raise OSError("document lock file is not private and regular")
+        current = fcntl.fcntl(fd, fcntl.F_GETFL)
+        fcntl.fcntl(fd, fcntl.F_SETFL, current & ~os.O_NONBLOCK)
         deadline = time.monotonic() + timeout
         while True:
             try:

@@ -15,6 +15,9 @@ import uuid
 
 from rag_hermes.collection_generation import observe_collection_generation
 from rag_hermes.canonical_reconciliation import audit_canonical_copy_index
+from rag_hermes.half_failure_preflight import (
+    HalfFailureVerdict, REASON_MISSING_POINTS, scan_and_classify_half_failure,
+)
 from rag_hermes.canonical_registry import CanonicalDocumentRegistry
 from rag_hermes.canonical_tombstone import CanonicalTombstoneCoordinator
 from rag_hermes.index_integrity import audit_qdrant_index
@@ -174,6 +177,42 @@ class QdrantAuthIntegrationTests(unittest.TestCase):
         self.assertIs(self.admin.retrieve_points(
             self.other, [points[1]["id"]], with_vector=False,
         )[0]["payload"]["tombstone"], False)
+
+    def test_half_failure_scan_real_qdrant_readonly_clean_repairable_partial_and_missing(self) -> None:
+        """Exercise both Qdrant read paths with a scoped `r` JWT, not a fake."""
+        doc = Document(
+            document_id="preflight-scan", content="alpha beta gamma",
+            tenant_id="alpha", visibility="private", owner_id="alice",
+            allowed_groups=(), allowed_users=(), classification=1,
+            doc_version=1, source_uri="local://preflight-scan",
+        )
+        chunks = chunk_document(doc, max_tokens=1, overlap_tokens=0)
+        points = [chunk_to_point(c, [1.0, 0.0, 0.0, 0.0]) for c in chunks]
+        self.assertGreaterEqual(len(points), 2)
+        expected = {p["id"]: p["payload"] for p in points}
+        ids = [p["id"] for p in points]
+        self.clients.upsert(self.collection, points)
+
+        def observe():
+            before = self.reader.retrieve_points(self.collection, ids, with_vector=False)
+            verdict = scan_and_classify_half_failure(
+                self.reader, self.collection, expected,
+                tenant_id="alpha", document_id=doc.document_id,
+                page_size=1, surplus_budget=0,
+            )
+            after = self.reader.retrieve_points(self.collection, ids, with_vector=False)
+            self.assertEqual(before, after)  # diagnostic never writes
+            return verdict
+
+        self.assertEqual(observe().verdict, HalfFailureVerdict.REPAIRABLE)
+        self.writer.mark_points_tombstoned(self.collection, [ids[0]])
+        self.assertEqual(observe().verdict, HalfFailureVerdict.REPAIRABLE)
+        self.writer.mark_points_tombstoned(self.collection, ids[1:])
+        self.assertEqual(observe().verdict, HalfFailureVerdict.CLEAN)
+        self.admin.delete_points(self.collection, {"must": [{"has_id": [ids[0]]}]})
+        missing = observe()
+        self.assertEqual(missing.verdict, HalfFailureVerdict.BLOCKED)
+        self.assertEqual(missing.reason, REASON_MISSING_POINTS)
 
     def test_canonical_first_mask_over_scoped_clients_on_real_qdrant(self) -> None:
         masked_doc = Document(
