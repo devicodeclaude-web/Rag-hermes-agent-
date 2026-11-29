@@ -1103,15 +1103,25 @@ class CanonicalDocumentRegistry:
         self, document: Any, chunks: Iterable[Any], *,
         chunker: LockedTokenChunker, generation: Mapping[str, Any],
     ) -> IngestionIntentReference:
+        return self._register_original_ingestion(
+            document, chunks, chunker=chunker, generation=generation,
+            confirm_original=None,
+        )
+
+    def _register_original_ingestion(
+        self, document: Any, chunks: Iterable[Any], *,
+        chunker: LockedTokenChunker, generation: Mapping[str, Any],
+        confirm_original: Callable[[Document, list[Any]], None] | None,
+    ) -> IngestionIntentReference:
         """Write a NEW canonical document line AND its ingestion intent in ONE
         guarded original-ingest transaction.
 
         The intent therefore binds the exact document line that THIS operation
         writes — never a pre-existing historical line, a legacy row, or an
         equivalently reimported earlier revision. An equivalent reimport is a
-        brand-new line that would only become eligible through its OWN later
-        (not-yet-implemented) confirmed Qdrant upsert; it never retrofits proof
-        onto the past. A crash between the document line and its intent leaves an
+        brand-new line; only the private original-ingestion coordinator can
+        append a confirmation immediately after ITS intent and verified Qdrant
+        write. It never retrofits proof onto the past. A crash between the lines leaves an
         orphan document with no intent (ineligible), not a corrupt store.
 
         The supplied complete manifest is compared to an independent
@@ -1223,11 +1233,39 @@ class CanonicalDocumentRegistry:
                         # replay as the immediate successor of that document line.
                         intent_index = self._records + 1
                         self._append_anchored_line(file_fd, dir_fd, intent_bytes, published)
-                        return IngestionIntentReference(
+                        reference = IngestionIntentReference(
                             document_record_index=doc_record_index,
                             intent_record_index=intent_index,
                             intent_line_sha256=hashlib.sha256(intent_bytes).hexdigest(),
                         )
+                        if confirm_original is not None:
+                            # This callback is private to the opt-in ORIGINAL
+                            # ingest coordinator. Both canonical and document
+                            # leases remain held; no public retroactive append.
+                            confirm_original(validated, generated)
+                            confirmation = {
+                                key: event[key] for key in (
+                                    "event_version", "document_id", "tenant_id",
+                                    "owner_id", "doc_version", "acl_version",
+                                    "document_record_index", "document_line_sha256",
+                                )
+                            }
+                            confirmation.update(
+                                kind="ingestion_confirmed",
+                                intent_record_index=intent_index,
+                                intent_line_sha256=reference.intent_line_sha256,
+                            )
+                            validate_event(
+                                confirmation, document=validated,
+                                document_index=doc_record_index,
+                                document_digest=doc_digest,
+                            )
+                            confirmed_bytes = (json.dumps(
+                                confirmation, sort_keys=True, separators=(",", ":"),
+                                allow_nan=False, ensure_ascii=True,
+                            ) + "\n").encode("ascii")
+                            self._append_anchored_line(file_fd, dir_fd, confirmed_bytes, published)
+                        return reference
                     finally:
                         _close_tracked_private_file(token)
                 finally:

@@ -1,8 +1,8 @@
 """Schema and replay for future ingestion evidence in canonical JSONL.
 
-A guarded intent-only canonical writer exists. These locally stored events are
-NOT an independent operator generation receipt, proof of a past Qdrant write,
-or permission to repair an index. No confirmation writer exists.
+A guarded intent writer and a private opt-in original-ingestion confirmation
+writer exist. These locally stored events are NOT an independent operator
+generation receipt, proof of external custody, or permission to repair an index.
 """
 from __future__ import annotations
 
