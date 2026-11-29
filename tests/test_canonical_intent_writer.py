@@ -288,3 +288,20 @@ class IntentWriterTests(unittest.TestCase):
         self.registry.anchor_path.write_text(json.dumps(anchor))
         with self.assertRaises(CanonicalStoreError):
             verify_anchor_recovery_candidate(self.root, pending_line)
+
+    def test_inactive_document_cannot_be_reingested_into_pending(self):
+        # Garde porteuse : ré-ingérer un document RÉVOQUÉ (inactive) le ferait
+        # renaître `active` via la confirmation (inactive → pending → active),
+        # contournant l'interdit de réactivation. L'acl_version non régressant
+        # (2 == 2 après mark_inactive) isole bien la transition inactive→pending
+        # au lieu de buter sur le contrôle de version.
+        self.registry.register(self.doc)
+        self.registry.mark_inactive("doc", owner_id="alice")
+        self.assertIsNone(self.registry.source("doc"))
+        before = self.registry.path.read_bytes()
+        with self.assertRaises(ValueError):
+            self.append(doc=replace(self.doc, state="active", acl_version=2))
+        # Aucune ligne pending écrite ; le document reste révoqué et invisible.
+        self.assertEqual(self.registry.path.read_bytes(), before)
+        self.assertIsNone(CanonicalDocumentRegistry(self.root).source("doc"))
+
