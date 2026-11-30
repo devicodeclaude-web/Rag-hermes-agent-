@@ -121,6 +121,31 @@ class QdrantRepositoryIntegrationTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repository.apply_document_tombstone(document, chunker=chunker)
 
+    def test_half_failure_repair_marks_only_remaining_ids_on_real_qdrant(self) -> None:
+        # Index-only primitive: this fixture is NOT an approved historical
+        # ingestion or an operator receipt, and cannot authorize production.
+        document = self._document("repair-partial", "alpha", "alice", "alpha beta")
+        other = self._document("repair-other", "beta", "bob", "other")
+        chunker = partial(chunk_document, max_tokens=1, overlap_tokens=0)
+        points = [chunk_to_point(c, _fixed_vector(c.text)) for c in chunker(document)]
+        other_point = chunk_to_point(chunk_document(other)[0], _fixed_vector(other.content))
+        self.assertEqual(len(points), 2)
+        expected = {p["id"]: p["payload"] for p in points}
+        self.assertEqual(self.client.upsert(
+            self.collection, [*points, other_point],
+        )["result"]["status"], "completed")
+        self.client.mark_points_tombstoned(self.collection, [points[0]["id"]])
+        with self.repository._document_write_lease("alpha", document.document_id):
+            self.assertEqual(self.repository._repair_masked_points_locked(document, expected), 1)
+        observed = self.client.retrieve_points(self.collection, [p["id"] for p in points])
+        self.assertEqual(len(observed), 2)
+        self.assertTrue(all(p["payload"]["tombstone"] is True for p in observed))
+        self.assertIs(self.client.retrieve_points(
+            self.collection, [other_point["id"]],
+        )[0]["payload"]["tombstone"], False)
+        with self.repository._document_write_lease("alpha", document.document_id):
+            self.assertEqual(self.repository._repair_masked_points_locked(document, expected), 0)
+
     def test_tombstone_preflight_accepts_current_document_on_real_qdrant(self) -> None:
         document = self._document("mask-valid", "alpha", "alice", "Passage valide.")
         point = chunk_to_point(chunk_document(document)[0], _fixed_vector(document.content))

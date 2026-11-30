@@ -346,6 +346,28 @@ class QdrantChunkRepository:
         self._assert_points_tombstoned(ordered, verified)
         return len(ordered)
 
+    def _repair_masked_points_locked(
+        self, last_active: Document, expected_payloads: dict[str, dict[str, Any]],
+    ) -> int:
+        """Private index-only step; NOT canonical or receipt eligibility.
+
+        The future orchestrator must hold the exclusive canonical guard first,
+        prove a confirmed original ingestion and an independently approved
+        generation receipt, confirm live `inactive` and the unchanged physical
+        generation, and keep this repository's document lease throughout.
+        This method does not create a path from a dry-run result to a write.
+        """
+        if type(last_active) is not Document or last_active.state != "active":
+            raise ValueError("last-active canonical document required")
+        snapshot = _snapshot_document(last_active)
+        self._assert_document_lease_held(snapshot)
+        from .half_failure_repair import _repair_masked_points_under_lease
+        return _repair_masked_points_under_lease(
+            self._client, self._collection, expected_payloads,
+            tenant_id=snapshot.tenant_id, document_id=snapshot.document_id,
+            owner_id=snapshot.owner_id,
+        )
+
     def inspect_canonical_tombstone_candidates(
         self, document: Document, *, chunker: Callable[[Document], Iterable[Chunk]],
     ) -> tuple[str, ...]:

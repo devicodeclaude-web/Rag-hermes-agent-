@@ -84,6 +84,25 @@ La nouvelle fonction opt-in `provision_new_generation_collection` ne reçoit qu'
 
 ## Tranches techniques — à implémenter après décision
 
+**Tranche interne d'écriture monotone (non activée).**
+`QdrantChunkRepository._repair_masked_points_locked` reprend le double scan
+borné par ID et filtre documentaire, refuse tout manque/surplus/écart de payload,
+ne marque `tombstone:true` que sur les IDs existants encore strictement `false`,
+puis refait un double scan complet. Un index déjà entièrement marqué ne déclenche
+aucune écriture. Une panne après tentative de marquage est classée **indéterminée**
+(pas de retry aveugle). Ce composant privé exige le bail documentaire exclusif
+du dépôt et n'est appelé ni par le service ni par HTTP. Les tests CPU emploient
+un faux Qdrant ; un test ciblé local sur Qdrant 1.19.0 non authentifié couvre
+le marquage partiel et la préservation d'un autre locataire, mais ne prouve pas
+le routage d'un JWT `prw` ni l'éligibilité historique. Il ne consulte
+pas le registre canonique, la confirmation originale, le reçu opérateur ni la
+génération physique ; **il n'autorise donc aucune réparation en exploitation**.
+Avant de le raccorder, il faut le prévol historique complet sous les deux baux,
+le reçu réellement approuvé et conservé hors de l'hôte, les contrôles de
+génération avant/après, la validation Qdrant authentifiée, la contre-revue
+indépendante et l'accord du propriétaire. Les documents historiques non attestés
+restent non réparables automatiquement.
+
 1. **Attestations historiques, sans activation.** Versionner le schéma append-only et son ancre ; lier à chaque événement d'ingestion l'identité canonique, la révision, le profil exact du chunker (algorithme, paramètres, révision et empreinte des octets originaux, runtime), le manifeste des IDs/payloads attendus et le reçu de génération Qdrant. Enregistrer une intention **avant** Qdrant et une confirmation seulement après retour `completed` et relecture des points. Ne pas permettre à `register` ou à un réimport de fabriquer une confirmation rétroactive ; une confirmation manquante rend le document inéligible. Définir le statut des révisions dont l'append canonique a réussi mais l'upsert non. Tests RED→GREEN sur profil distinct mais chunks identiques, manque de reçu, intention sans confirmation, panne ancre/append, révision non indexée et résurrection d'un ancien reçu après changement de génération. CI verte sur chaque tranche.
 2. **Prévol et diagnostic sans mutation.** Entrée interne strictement bornée : document canonique `inactive`, tenant/propriétaire exacts, révision canonique, profil et reçu d'ingestion original, collection physique et génération correspondante. Dry-run : lecture et résultat structuré **non opposable**, sans création de verrou, écriture de journal ou autre mutation persistante ; `create=False` pour tous les descripteurs locaux. Rejeter scans incomplets, curseurs répétés, budget dépassé, IDs dupliqués, payload de type ambigu, points manquants/supplémentaires, collection alias/inconnue. Le diagnostic seul n'autorise jamais l'écriture. Tests RED→GREEN vérifiant aussi l'absence d'ouverture `O_CREAT` et de mutation Qdrant.
 3. **Primitive monotone.** Sous le bail documentaire existant, déterminer exactement les IDs déjà attestés ; comparer les payloads attendus champ par champ en ignorant **uniquement** `tombstone`. Accepter `false` ou `true` booléens exacts ; refus d'une autre divergence. Un lot déjà tout `true` et conforme est un succès sans écriture. Un lot partiel n'écrit que les IDs `false` existants, via l'identité Qdrant d'écriture `prw` et le marquage par IDs (jamais upsert, filtre large, suppression ni `false`). Exiger statut de mutation terminé, relecture confirmante complète et génération de collection inchangée ; en cas de timeout à issue inconnue, classer « indéterminé » et ne pas déclarer un échec sans effet. Tests RED→GREEN : panne Qdrant, partiel, doublon, rejeu, réponse fausse, relecture échouée.
