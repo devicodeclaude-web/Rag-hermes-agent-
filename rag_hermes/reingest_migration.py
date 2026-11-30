@@ -43,32 +43,37 @@ def migrate_documents(
         raise ValueError("no trusted documents to reingest")
 
     # Phase 1 — validate the ENTIRE batch before touching Qdrant or canonical
-    # state: a bad or duplicated entry must not leave a half-migrated
-    # generation. Dedupe on (tenant_id, document_id); the per-document active
-    # check below covers same-id collisions across tenants.
-    seen: set[tuple[str, str]] = set()
+    # state: a bad entry, a duplicate, or an already-active document must not
+    # leave a half-migrated generation. The canonical authority keys by
+    # document_id alone, so dedupe and the already-active check both use it
+    # (two tenants sharing a document_id are a duplicate here).
+    #
+    # The already-active check is ADVISORY on a cooperative single host and
+    # covers only ACTIVE documents: a line left `pending_ingestion` by a prior
+    # run that stopped on OriginalIngestionUncertain reads as absent here, and
+    # the coordinator (holding the canonical+document leases, appending a new
+    # line, never a retroactive confirmation) is what actually handles it. It
+    # is not a concurrency guarantee.
+    seen: set[str] = set()
     for document in batch:
         if type(document) is not Document:
             raise ValueError("each migration entry must be an exact Document")
-        key = (document.tenant_id, document.document_id)
-        if key in seen:
-            raise ValueError("duplicate (tenant, document) in migration batch")
-        seen.add(key)
-
-    # Phase 2 — drive the coordinator per document. The live-registry check is
-    # ADVISORY on a cooperative single host (the coordinator holds the
-    # canonical+document leases during the write itself); it only spares the
-    # operator an obvious duplicate line, it is not a concurrency guarantee.
-    results: list[IngestionIntentReference] = []
-    for document in batch:
+        if document.document_id in seen:
+            raise ValueError("duplicate document_id in migration batch")
+        seen.add(document.document_id)
         if registry.source(document.document_id) is not None:
             raise ValueError(
                 "document already active in the canonical registry; a reingest "
                 "would append a duplicate line — reconcile before migrating"
             )
+
+    # Phase 2 — drive the coordinator per document. A failure here is inherently
+    # per-document (each document is its own atomic canonical line); an
+    # OriginalIngestionUncertain propagates unchanged, stopping the batch with
+    # no retry and leaving later documents untouched.
+    results: list[IngestionIntentReference] = []
+    for document in batch:
         chunks = chunker(document)
-        # An OriginalIngestionUncertain here propagates unchanged: the batch
-        # stops, no retry, later documents are never ingested.
         results.append(coordinator.ingest(
             document, chunks, generation=generation,
             receipt_bytes=receipt_bytes, approved_sha256=approved_sha256,

@@ -119,6 +119,27 @@ class ReingestMigrationTests(unittest.TestCase):
         self.assertFalse(self.registry.path.exists())
         self.assertEqual(self.client.upserted, [])
 
+    def test_batch_with_an_already_active_document_refuses_before_any_write(self):
+        # A fresh document ordered BEFORE an already-active one must not be
+        # written: the active check belongs to the pre-write validation phase.
+        self.registry.register(self.doc)
+        doc2 = self.second_document()
+        with self.assertRaisesRegex(ValueError, "already active"):
+            self.migrate([doc2, self.doc])
+        reader = CanonicalDocumentRegistry(self.root)
+        self.assertIsNone(reader.source("doc2"))
+        self.assertEqual(self.client.upserted, [])
+
+    def test_same_document_id_across_tenants_refused_before_any_write(self):
+        # The canonical authority keys by document_id alone, so two tenants
+        # sharing a document_id are a duplicate, caught before any write.
+        other = Document("doc", "alt content here", "beta", "private", "bob",
+                         (), (), 1, 1, "file:///doc-beta", 1)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            self.migrate([self.doc, other])
+        self.assertFalse(self.registry.path.exists())
+        self.assertEqual(self.client.upserted, [])
+
 
 @unittest.skipUnless(os.environ.get("QDRANT_INTEGRATION_URL"),
                      "Qdrant integration URL absent")

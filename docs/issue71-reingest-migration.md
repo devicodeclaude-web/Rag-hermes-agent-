@@ -6,16 +6,16 @@ Cette tranche câble `OriginalIngestionCoordinator` à un **driver de migration*
 
 Pilote le coordinateur sur un lot de `Document` fournis par l'opérateur :
 
-1. Valide le **lot entier avant toute écriture** : type exact `Document`, aucun doublon `(tenant_id, document_id)`. Un lot invalide ne laisse aucune génération à moitié migrée.
-2. Pour chaque document : refuse un **re-import silencieux** d'un document déjà actif dans le registre canonique (sinon une ré-exécution ajouterait une ligne dupliquée), puis découpe avec le chunker épinglé et appelle `coordinator.ingest`.
-3. **Échec fermé** : un `OriginalIngestionUncertain` sur un document (état Qdrant ambigu) **arrête immédiatement** le lot, sans retry, et laisse les documents suivants intacts pour réconciliation manuelle.
+1. **Phase 1 — validation du lot entier avant toute écriture** : type exact `Document`, aucun doublon `document_id`, et refus d'un **re-import silencieux** d'un document déjà **actif** dans le registre canonique (sinon une ré-exécution ajouterait une ligne dupliquée). L'autorité canonique indexe par `document_id` seul : deux tenants partageant un `document_id` sont donc un doublon. Si un seul document du lot échoue ces contrôles, **aucune** écriture n'a lieu (tout-ou-rien pour ces conditions pré-vérifiables).
+2. **Phase 2 — par document** : découpe avec le chunker épinglé et appelle `coordinator.ingest`.
+3. **Échec fermé** : un `OriginalIngestionUncertain` sur un document (état Qdrant ambigu) **arrête immédiatement** le lot, sans retry, et laisse les documents suivants intacts pour réconciliation manuelle. Un échec en Phase 2 est **par document** (chaque document est sa propre ligne canonique atomique) : les documents déjà confirmés avant lui restent actifs.
 
 Toute la sécurité canonique/documentaire/Qdrant (prévol de génération, bail canonique → bail documentaire, intention `pending_ingestion`, confirmation après upsert `completed` + relecture payload/vecteur + scan terminal) vit dans le coordinateur, le registre et le dépôt appelés — déjà testés. Le driver n'ajoute que l'orchestration.
 
 ## Limites (par conception)
 
 - Le driver **n'établit ni** l'authenticité des documents de confiance **ni** la garde indépendante du reçu de génération : la source documentaire doit être indépendante de l'index (jamais reconstruite depuis les payloads Qdrant), et le couple reçu/SHA-256 doit provenir d'une custody opérateur hors de cet hôte. Ce sont des obligations opérateur.
-- La vérification de « document déjà actif » est **consultative** sur un hôte coopératif mono-processus : le coordinateur tient les baux canonique+documentaire pendant l'écriture elle-même, mais le pré-contrôle du driver n'est pas une garantie de concurrence.
+- Le contrôle « document déjà actif » est **consultatif** sur un hôte coopératif mono-processus (la vraie exclusion vient des baux tenus par le coordinateur pendant l'écriture) **et ne couvre que l'état `active`** : une ligne laissée `pending_ingestion` par un run précédent arrêté sur `OriginalIngestionUncertain` est lue comme absente ici. Re-passer un tel document crée une **nouvelle** ligne (jamais de confirmation rétroactive) dont le coordinateur, sous verrou, gère réellement l'état pending ; un re-run naïf du lot complet reste de toute façon bloqué sur les documents redevenus actifs. La réconciliation d'un état incertain reste une décision opérateur.
 - **Aucun** raccordement au service, endpoint HTTP, alias, échange de collection ni activation de bascule. L'entrée CLI (lecture d'un fichier de documents de confiance privé, reçu depuis un fichier privé, SHA/clé admin depuis l'environnement, embedder réel) et la réconciliation G0/G1 restent des tranches suivantes.
 
 ## Tests
