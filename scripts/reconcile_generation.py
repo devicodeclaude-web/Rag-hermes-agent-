@@ -110,7 +110,14 @@ def main(
             audit_canonical_copy_index(args.store_dir, **common)
             concordant = True
         except (ValueError, CanonicalStoreError):
-            # The gate refused: an enumerated divergence, not a clean pass.
+            # The gate refused. Only treat it as an ENUMERATED divergence when
+            # the plan (read just before) also saw divergences. If the plan was
+            # clean yet the audit refused, the two reads disagree — a copy
+            # changed/moved mid-read, an anchor digest that shifted between the
+            # reads, or a malformed/looping scroll page — an AMBIGUOUS state,
+            # not a repairable enumeration: re-raise so it surfaces as exit 2.
+            if plan.is_clean:
+                raise
             concordant = False
     except Exception:
         # Never surface the audit key, anchor digest, remote body, document

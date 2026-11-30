@@ -116,6 +116,53 @@ class ReconcileCliTests(unittest.TestCase):
                                      extra_env={"RAG_CANONICAL_ANCHOR_SHA256": "a" * 64})
         self.assertEqual(code, 2)
 
+    def test_divergent_payload_reports_field_name_not_value(self):
+        # Same point id, perturbed payload field -> a DIVERGENT point. The
+        # report must name the field ("section") but never print its value.
+        sentinel = "DIVERGENT-SENTINEL-VALUE"
+        perturbed = {**self.all_points[0],
+                     "payload": {**self.all_points[0]["payload"], "section": sentinel}}
+        code, output = self.run_main([perturbed, *self.all_points[1:]])
+        self.assertEqual(code, 3)
+        self.assertIn("divergents", output)
+        self.assertIn("section", output)
+        self.assertNotIn(sentinel, output)
+
+    def test_clean_plan_but_audit_refuses_is_ambiguous_exit_two(self):
+        # The plan reads a clean index; the audit then reads a surplus point.
+        # The two reads disagree -> ambiguous, must be exit 2, not a divergence
+        # (exit 3) with an all-zero stale plan.
+        class RacingAuditClient:
+            base_url = "http://127.0.0.1:6333"
+
+            def __init__(self, first, second):
+                self._first, self._second, self._scans = list(first), list(second), 0
+
+            def scroll_page(self, collection, *, limit=100, offset=None):
+                if offset is None:
+                    self._scans += 1
+                points = self._first if self._scans == 1 else self._second
+                start = 0 if offset is None else int(offset)
+                page = points[start:start + limit]
+                nxt = start + limit
+                return page, (str(nxt) if nxt < len(points) else None)
+
+        stranger = {**self.all_points[0], "id": "00000000-0000-4000-8000-000000000000"}
+        chunker = self.chunker
+
+        def builder(**kwargs):
+            return RacingAuditClient(self.all_points, self.all_points + [stranger]), chunker
+
+        env = {"RAG_CANONICAL_ANCHOR_SHA256": self.anchor_sha,
+               "RAG_QDRANT_AUDIT_API_KEY": ""}
+        argv = ["--url", "http://127.0.0.1:6333", "--collection", "gen_v2",
+                "--store-dir", str(self.root)]
+        out = io.StringIO()
+        with patch.dict(os.environ, env, clear=False), redirect_stdout(out):
+            code = main(argv, build_context=builder)
+        self.assertEqual(code, 2)
+        self.assertNotIn("\"concordant\"", out.getvalue())
+
 
 @unittest.skipUnless(os.environ.get("QDRANT_INTEGRATION_URL"),
                      "Qdrant integration URL absent")
