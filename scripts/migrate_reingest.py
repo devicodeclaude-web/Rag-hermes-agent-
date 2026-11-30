@@ -178,7 +178,12 @@ def main(
     build_coordinator: Callable[..., Any] = build_production_coordinator,
 ) -> int:
     parser = argparse.ArgumentParser(
-        description="Réingestion opt-in hors-ligne vers une génération neuve (jamais une activation)")
+        description="Réingestion opt-in hors-ligne vers une génération neuve (jamais une activation)",
+        epilog="Secrets lus de l'environnement, jamais d'un argument : "
+               "RAG_QDRANT_OPERATOR_RECEIPT_SHA256 (SHA-256 approuvé, requis) et "
+               "RAG_QDRANT_ADMIN_API_KEY (clé admin Qdrant ; vide = Qdrant NON "
+               "authentifié / local uniquement — un cluster authentifié échouera "
+               "fermé à l'écriture).")
     parser.add_argument("--url", required=True)
     parser.add_argument("--collection", required=True)
     parser.add_argument("--generation-uuid", required=True)
