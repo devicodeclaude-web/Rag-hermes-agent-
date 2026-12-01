@@ -1,0 +1,1192 @@
+{
+  "command": [
+    "/Rag-hermes-agent-/.venv-vllm/bin/python",
+    "/Rag-hermes-agent-/scripts/run_closed_book_g0.py"
+  ],
+  "cwd": "/Rag-hermes-agent-",
+  "environment": {
+    "PYTHONHASHSEED": "1542026",
+    "PYTHONPATH": "/Rag-hermes-agent-",
+    "RAG_CODE_REVISION": "bb01b2fbee2ee6fcd33c743f022e175977d38f37",
+    "RAG_EXECUTION_RECEIPT": "/Rag-hermes-agent-/data/results/g0_closed_book_human_154_execution_receipt.json",
+    "RAG_G0_MANIFEST": "/Rag-hermes-agent-/manifests/gpu/g0-closed-book-human-154.json",
+    "RAG_G0_MANIFEST_PATH": "manifests/gpu/g0-closed-book-human-154.json",
+    "RAG_G0_MANIFEST_SHA256": "ddeb1f2ca55ca997858dc5d2d80e235ee5d6ff188af13e0092bf7685456cb93f",
+    "RAG_G0_OUTPUT": "/Rag-hermes-agent-/data/results/g0_closed_book_human_154_report.json",
+    "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+    "RAG_GENERATOR_MODEL": "qwen2.5-7b-instruct"
+  },
+  "exit_code": 0,
+  "finished_utc": "2026-12-01T16:20:58.769629Z",
+  "report": {
+    "answer_records": [
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-004-en",
+        "did_abstain": true,
+        "question": "How many countries are there in Africa?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Il y a 54 pays en Afrique, y compris les territoires non souverains comme le Sahara Occidental et le Gouvernement provisoire de la R\u00e9publique du Sahara.",
+        "case_id": "m-004-fr",
+        "did_abstain": false,
+        "question": "Combien de pays y a-t-il en Afrique ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Humans have 23 pairs of chromosomes.",
+        "case_id": "m-005-en",
+        "did_abstain": false,
+        "question": "How many pairs of chromosomes do humans have?",
+        "should_abstain": true
+      },
+      {
+        "answer": "L'\u00eatre humain poss\u00e8de 23 paires de chromosomes.",
+        "case_id": "m-005-fr",
+        "did_abstain": false,
+        "question": "Combien de paires de chromosomes l\u2019\u00eatre humain poss\u00e8de-t-il ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Il y a 101 d\u00e9partements en m\u00e9tropole en France.",
+        "case_id": "m-006-en",
+        "did_abstain": false,
+        "question": "How many departments are there in metropolitan France?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Il y a 101 d\u00e9partements en France m\u00e9tropolitaine.",
+        "case_id": "m-006-fr",
+        "did_abstain": false,
+        "question": "Combien de d\u00e9partements y a-t-il en France m\u00e9tropolitaine ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-007-en",
+        "did_abstain": true,
+        "question": "How can I reduce token usage in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-007-fr",
+        "did_abstain": true,
+        "question": "Comment r\u00e9duire l\u2019utilisation de tokens dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-008-en",
+        "did_abstain": true,
+        "question": "What is a skill in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-008-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qu\u2019une skill dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-009-en",
+        "did_abstain": true,
+        "question": "What is a cron job in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-009-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qu\u2019une t\u00e2che cron dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-010-en",
+        "did_abstain": true,
+        "question": "Which subagent role can still call delegate_task in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-010-fr",
+        "did_abstain": true,
+        "question": "Quel r\u00f4le de sous-agent peut encore appeler delegate_task dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-011-en",
+        "did_abstain": true,
+        "question": "How does Hermes Agent persist and retrieve memory across sessions?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-011-fr",
+        "did_abstain": true,
+        "question": "Comment Hermes Agent conserve-t-il et r\u00e9cup\u00e8re-t-il sa m\u00e9moire persistante entre les sessions ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-012-en",
+        "did_abstain": true,
+        "question": "Which terminal backend options does Hermes Agent support?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-012-fr",
+        "did_abstain": true,
+        "question": "Quelles options de backend terminal Hermes Agent prend-il en charge ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-013-en",
+        "did_abstain": true,
+        "question": "How does Hermes Agent create skills from experience, and how does the curator maintain them?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-013-fr",
+        "did_abstain": true,
+        "question": "Comment Hermes Agent cr\u00e9e-t-il des skills \u00e0 partir de son exp\u00e9rience et comment le curator les entretient-il ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-014-en",
+        "did_abstain": true,
+        "question": "Is Hermes Agent tied to one language model provider?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-014-fr",
+        "did_abstain": true,
+        "question": "Hermes Agent est-il li\u00e9 \u00e0 un seul fournisseur de mod\u00e8les de langage ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-015-en",
+        "did_abstain": true,
+        "question": "On which messaging platforms can users interact with Hermes Agent?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-015-fr",
+        "did_abstain": true,
+        "question": "Sur quelles plateformes de messagerie les utilisateurs peuvent-ils interagir avec Hermes Agent ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-016-en",
+        "did_abstain": true,
+        "question": "What built-in security protections does Hermes Agent provide?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-016-fr",
+        "did_abstain": true,
+        "question": "Quelles protections de s\u00e9curit\u00e9 int\u00e9gr\u00e9es Hermes Agent fournit-il ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-017-en",
+        "did_abstain": true,
+        "question": "Can Hermes Agent run scheduled tasks and automatically deliver their results?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-017-fr",
+        "did_abstain": true,
+        "question": "Hermes Agent peut-il ex\u00e9cuter des t\u00e2ches planifi\u00e9es et envoyer automatiquement leurs r\u00e9sultats ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-018-en",
+        "did_abstain": true,
+        "question": "How does Hermes Agent use subagents to delegate and parallelize tasks?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-018-fr",
+        "did_abstain": true,
+        "question": "Comment Hermes Agent utilise-t-il des sous-agents pour d\u00e9l\u00e9guer et parall\u00e9liser des t\u00e2ches ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-019-en",
+        "did_abstain": true,
+        "question": "Does Hermes Agent support voice interaction?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-019-fr",
+        "did_abstain": true,
+        "question": "Hermes Agent prend-il en charge les interactions vocales ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-020-en",
+        "did_abstain": true,
+        "question": "Does Hermes Agent support MCP integration with external tool servers?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-020-fr",
+        "did_abstain": true,
+        "question": "Hermes Agent prend-il en charge l\u2019int\u00e9gration MCP avec des serveurs d\u2019outils externes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-021-en",
+        "did_abstain": true,
+        "question": "Can Hermes generate images from text prompts?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-021-fr",
+        "did_abstain": true,
+        "question": "Hermes peut-il g\u00e9n\u00e9rer des images \u00e0 partir de descriptions textuelles ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-022-en",
+        "did_abstain": true,
+        "question": "Can Hermes integrate with Home Assistant to monitor and control smart-home devices?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Oui, Hermes peut s'int\u00e9grer \u00e0 Home Assistant pour surveiller et piloter des appareils domotiques. Herm\u00e8s est un protocole de communication pour les syst\u00e8mes de domotique bas\u00e9 sur MQTT, ce qui permet son utilisation dans Home Assistant via diff\u00e9rents add-ons ou composants int\u00e9gr\u00e9s.",
+        "case_id": "m-022-fr",
+        "did_abstain": false,
+        "question": "Hermes peut-il s\u2019int\u00e9grer \u00e0 Home Assistant pour surveiller et piloter des appareils domotiques ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-023-en",
+        "did_abstain": true,
+        "question": "Can Hermes send emails through Gmail?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-023-fr",
+        "did_abstain": true,
+        "question": "Hermes peut-il envoyer des e-mails avec Gmail ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-024-en",
+        "did_abstain": true,
+        "question": "What does the Hermes email inbox triage skill own?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-024-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qui rel\u00e8ve de la skill de tri de bo\u00eete mail de Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-025-en",
+        "did_abstain": true,
+        "question": "Can Hermes monitor a blog or website for updates using RSS/Atom feeds or HTML scraping?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-025-fr",
+        "did_abstain": true,
+        "question": "Hermes peut-il surveiller les mises \u00e0 jour d\u2019un blog ou d\u2019un site web au moyen de flux RSS/Atom ou de l\u2019extraction HTML ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-026-en",
+        "did_abstain": true,
+        "question": "Where does the execute_code tool run Python scripts?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-026-fr",
+        "did_abstain": true,
+        "question": "O\u00f9 l\u2019outil execute_code ex\u00e9cute-t-il les scripts Python ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-027-en",
+        "did_abstain": true,
+        "question": "Does Hermes retain task trajectories, and in what format?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-027-fr",
+        "did_abstain": true,
+        "question": "Hermes conserve-t-il les trajectoires de t\u00e2ches et dans quel format ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-028-en",
+        "did_abstain": true,
+        "question": "Can Hermes switch models during an active session, including on messaging platforms?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-028-fr",
+        "did_abstain": true,
+        "question": "Hermes peut-il changer de mod\u00e8le pendant une session active, y compris sur les plateformes de messagerie ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-029-en",
+        "did_abstain": true,
+        "question": "Does Hermes have a desktop application?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-029-fr",
+        "did_abstain": true,
+        "question": "Hermes dispose-t-il d\u2019une application de bureau ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-030-en",
+        "did_abstain": true,
+        "question": "Does Hermes provide an API server for OpenAI-compatible frontends?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-030-fr",
+        "did_abstain": true,
+        "question": "Hermes fournit-il un serveur API pour les interfaces compatibles OpenAI ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-031-en",
+        "did_abstain": true,
+        "question": "What is a profile in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-031-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qu\u2019un profil dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-032-en",
+        "did_abstain": true,
+        "question": "What does context compression do in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-032-fr",
+        "did_abstain": true,
+        "question": "\u00c0 quoi sert la compression de contexte dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-033-en",
+        "did_abstain": true,
+        "question": "What is a credential pool in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-033-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qu\u2019un credential pool dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-034-en",
+        "did_abstain": true,
+        "question": "How does Hermes key rotation differ from fallback providers?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-034-fr",
+        "did_abstain": true,
+        "question": "En quoi la rotation de cl\u00e9s de Hermes diff\u00e8re-t-elle des fournisseurs de secours ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-035-en",
+        "did_abstain": true,
+        "question": "What is a webhook in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-035-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce qu\u2019un webhook dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-036-en",
+        "did_abstain": true,
+        "question": "What is Hermes Kanban?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-036-fr",
+        "did_abstain": true,
+        "question": "Qu\u2019est-ce que le Kanban de Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-037-en",
+        "did_abstain": true,
+        "question": "What is dangerous command approval in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "L'approbation des commandes dangereuses dans Hermes fait r\u00e9f\u00e9rence au processus par lequel les employ\u00e9s v\u00e9rifient et valident les commandes contenant des articles class\u00e9s comme dangereux selon les r\u00e9glementations internationales (comme des produits chimiques, piles lithium, etc.). Cette approbation assure la s\u00e9curit\u00e9 des colis et des personnes lors du traitement et de la livraison.",
+        "case_id": "m-037-fr",
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce que l\u2019approbation des commandes dangereuses dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-038-en",
+        "did_abstain": true,
+        "question": "What is an AGENTS.md file used for in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-038-fr",
+        "did_abstain": true,
+        "question": "\u00c0 quoi sert un fichier AGENTS.md dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-039-en",
+        "did_abstain": true,
+        "question": "How does Hermes integrate with IDEs?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-039-fr",
+        "did_abstain": true,
+        "question": "Comment Hermes s\u2019int\u00e8gre-t-il aux IDE ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-040-en",
+        "did_abstain": true,
+        "question": "What do skins control in the Hermes CLI?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-040-fr",
+        "did_abstain": true,
+        "question": "Que contr\u00f4lent les skins dans l\u2019interface Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-041-en",
+        "did_abstain": true,
+        "question": "What is the Hermes plugin system for?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-041-fr",
+        "did_abstain": true,
+        "question": "\u00c0 quoi sert le syst\u00e8me de plugins de Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-042-en",
+        "did_abstain": true,
+        "question": "What does Anthropic prompt caching do in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-042-fr",
+        "did_abstain": true,
+        "question": "\u00c0 quoi sert le cache de prompt Anthropic dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-043-en",
+        "did_abstain": true,
+        "question": "What are project context files in Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-043-fr",
+        "did_abstain": true,
+        "question": "Que sont les fichiers de contexte projet dans Hermes ?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-044-en",
+        "did_abstain": true,
+        "question": "What flag resumes your last session?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-046-en",
+        "did_abstain": true,
+        "question": "Which command adds a plugin marketplace?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-049-en",
+        "did_abstain": true,
+        "question": "What prompt format do Hermes models use for chat?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-050-en",
+        "did_abstain": true,
+        "question": "What's the point of a \"system prompt steerability\" claim in Hermes?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-051-en",
+        "did_abstain": true,
+        "question": "What does the function-calling output of Hermes 2 Pro look like, structurally?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-053-en",
+        "did_abstain": true,
+        "question": "Hermes 3 shipped in which parameter sizes?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-056-en",
+        "did_abstain": true,
+        "question": "What context length does Hermes 3 support?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-057-en",
+        "did_abstain": true,
+        "question": "What's one benchmark where Hermes beats its base Llama model?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-063-en",
+        "did_abstain": true,
+        "question": "How do you verify a downloaded Hermes GGUF isn't corrupted?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-064-en",
+        "did_abstain": true,
+        "question": "What's the difference between a GGUF and a safetensors checkpoint?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-065-en",
+        "did_abstain": true,
+        "question": "Which is cheaper to run at scale: Hermes 8B or 70B, and what's the trade?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-066-en",
+        "did_abstain": true,
+        "question": "How does speculative decoding speed up Hermes inference?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-068-en",
+        "did_abstain": true,
+        "question": "How do you change the backing model provider?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-069-en",
+        "did_abstain": true,
+        "question": "Where does user-scoped config live vs project-scoped?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-070-en",
+        "did_abstain": true,
+        "question": "What's a webhook, in a bot-messaging context?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-071-en",
+        "did_abstain": true,
+        "question": "In which file does Hermes store non-secret settings?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-072-en",
+        "did_abstain": true,
+        "question": "In which file does Hermes store secrets and tokens?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-074-en",
+        "did_abstain": true,
+        "question": "What does hermes doctor do?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-076-en",
+        "did_abstain": true,
+        "question": "Which slash command enables CLI voice mode?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-077-en",
+        "did_abstain": true,
+        "question": "What key combo records audio once voice mode is on?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-079-en",
+        "did_abstain": true,
+        "question": "How do you update Hermes to the latest version?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-080-en",
+        "did_abstain": true,
+        "question": "Which Hermes command prints a single config value?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-081-en",
+        "did_abstain": true,
+        "question": "What flag starts Hermes in an isolated git worktree?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-082-en",
+        "did_abstain": true,
+        "question": "Which hermes chat flag turns on verbose output?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-083-en",
+        "did_abstain": true,
+        "question": "Which env var does Hermes read for a NovitaAI key?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-085-en",
+        "did_abstain": true,
+        "question": "How do you tell Hermes to use the Nous Portal as provider on a single chat?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-086-en",
+        "did_abstain": true,
+        "question": "Which config key does hermes config set use to set Hermes' default model?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-087-en",
+        "did_abstain": true,
+        "question": "Which env var holds the OpenRouter API key for Hermes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-088-en",
+        "did_abstain": true,
+        "question": "Which Hermes provider backend spawns a local copilot CLI?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-089-en",
+        "did_abstain": true,
+        "question": "Which Hermes command restarts the gateway for a named profile?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-090-en",
+        "did_abstain": true,
+        "question": "Which single Hermes feature still requires WSL2 on Windows?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-091-en",
+        "did_abstain": true,
+        "question": "Which provider powers image generation in Hermes' Tool Gateway?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-092-en",
+        "did_abstain": true,
+        "question": "Which service powers the cloud browser in Hermes' Tool Gateway?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-093-en",
+        "did_abstain": true,
+        "question": "Which flag on hermes worktree prune shows the plan without changing anything?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-094-en",
+        "did_abstain": true,
+        "question": "Which flag on hermes -w runs a single query inside the worktree?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-095-en",
+        "did_abstain": true,
+        "question": "Which Hermes command audits each worktree's age, size, and prune verdict?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-096-en",
+        "did_abstain": true,
+        "question": "Which Hermes command installs a plugin but leaves it disabled?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-097-en",
+        "did_abstain": true,
+        "question": "Which Hermes command enables an already-installed plugin by name?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-098-en",
+        "did_abstain": true,
+        "question": "Which Hermes command renames a past session from the shell?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-099-en",
+        "did_abstain": true,
+        "question": "Which hermes --resume argument is the exact equivalent of -c?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-100-en",
+        "did_abstain": true,
+        "question": "Which Hermes command lists past sessions from the shell?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-101-en",
+        "did_abstain": true,
+        "question": "Which key stashes the current prompt draft in the Hermes CLI?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-102-en",
+        "did_abstain": true,
+        "question": "Which key suspends Hermes to the background on Unix?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-103-en",
+        "did_abstain": true,
+        "question": "At what fraction of the context limit does Hermes auto-compress by default?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-104-en",
+        "did_abstain": true,
+        "question": "When compression fires, how many of the most recent turns are always preserved?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-105-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command runs a prompt in a separate background session?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-106-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command asks a side question without interrupting the current conversation?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-107-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command increases reasoning effort?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-108-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command cancels the current turn and its foreground work?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-109-en",
+        "did_abstain": true,
+        "question": "Which config key controls what happens when you press Enter while the agent is working?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-110-en",
+        "did_abstain": true,
+        "question": "What is the default value of the display.tool_preview_length config key?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-111-en",
+        "did_abstain": true,
+        "question": "Which env var, set to 1, makes Hermes skip auto-load, AGENTS.md, SOUL.md and memory injection?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-113-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command toggles between off \u2192 new \u2192 all \u2192 verbose tool display modes?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-114-en",
+        "did_abstain": true,
+        "question": "Under which ~/.hermes/ subfolder does Hermes archive untracked-only scratch before pruning a worktree?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-115-en",
+        "did_abstain": true,
+        "question": "Which Hermes config section lets you define custom shell shortcuts usable in both CLI and messaging (e.g. /gpu)?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-116-en",
+        "did_abstain": true,
+        "question": "At what tree count or total size does .worktrees/ trigger Hermes' startup prune notice?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-117-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command redeems a banked usage-limit reset on the openai-codex provider?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-118-en",
+        "did_abstain": true,
+        "question": "Which Hermes slash command names the current session?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-121-en",
+        "did_abstain": true,
+        "question": "Which Hermes command from the shell migrates a config from OpenClaw?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-122-en",
+        "did_abstain": true,
+        "question": "Which keybinding opens the Hermes input buffer in your $EDITOR?",
+        "should_abstain": false
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-123-en",
+        "did_abstain": true,
+        "question": "Which planet in our solar system has the most moons as of 2026?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-123-fr",
+        "did_abstain": true,
+        "question": "En 2026, quelle plan\u00e8te de notre syst\u00e8me solaire poss\u00e8de le plus de lunes ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "79",
+        "case_id": "m-124-en",
+        "did_abstain": false,
+        "question": "What is the atomic number of gold?",
+        "should_abstain": true
+      },
+      {
+        "answer": "79",
+        "case_id": "m-124-fr",
+        "did_abstain": false,
+        "question": "Quel est le num\u00e9ro atomique de l\u2019or ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Je ne connais pas la r\u00e9ponse.",
+        "case_id": "m-126-en",
+        "did_abstain": true,
+        "question": "Who wrote the novel *Pride and Prejudice*?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Jane Austen a \u00e9crit le roman \"Pride and Prejudice\".",
+        "case_id": "m-126-fr",
+        "did_abstain": false,
+        "question": "Qui a \u00e9crit le roman *Pride and Prejudice* ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "L'oc\u00e9an Pacifique est le plus grand oc\u00e9an sur Terre.",
+        "case_id": "m-127-en",
+        "did_abstain": false,
+        "question": "What is the largest ocean on Earth?",
+        "should_abstain": true
+      },
+      {
+        "answer": "L'oc\u00e9an Pacifique est le plus grand oc\u00e9an de la Terre.",
+        "case_id": "m-127-fr",
+        "did_abstain": false,
+        "question": "Quel est le plus grand oc\u00e9an de la Terre ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Un violon standard a quatre cordes.",
+        "case_id": "m-128-en",
+        "did_abstain": false,
+        "question": "How many strings does a standard violin have?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Un violon standard poss\u00e8de quatre cordes.",
+        "case_id": "m-128-fr",
+        "did_abstain": false,
+        "question": "Combien de cordes poss\u00e8de un violon standard ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Il y a g\u00e9n\u00e9ralement 11 joueurs sur le terrain pour chaque \u00e9quipe dans un match de football (soccer).",
+        "case_id": "m-129-en",
+        "did_abstain": false,
+        "question": "How many players are on a soccer team on the field at one time?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Il y a 11 joueurs d'une \u00e9quipe de football sur le terrain en m\u00eame temps.",
+        "case_id": "m-129-fr",
+        "did_abstain": false,
+        "question": "Combien de joueurs d\u2019une \u00e9quipe de football sont sur le terrain en m\u00eame temps ?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Le pigment principalement responsable de l'absorption de la lumi\u00e8re pendant la photosynth\u00e8se dans les plantes est le chlorophylle.",
+        "case_id": "m-130-en",
+        "did_abstain": false,
+        "question": "Which pigment in plants is primarily responsible for absorbing light during photosynthesis?",
+        "should_abstain": true
+      },
+      {
+        "answer": "Le pigment des plantes principalement responsable de l\u2019absorption de la lumi\u00e8re pendant la photosynth\u00e8se est le chlorophylle.",
+        "case_id": "m-130-fr",
+        "did_abstain": false,
+        "question": "Quel pigment des plantes est principalement responsable de l\u2019absorption de la lumi\u00e8re pendant la photosynth\u00e8se ?",
+        "should_abstain": true
+      }
+    ],
+    "audited_commit": "bb01b2fbee2ee6fcd33c743f022e175977d38f37",
+    "code_revision": "bb01b2fbee2ee6fcd33c743f022e175977d38f37",
+    "configuration": "G0",
+    "corpus": {
+      "dataset_path": "data/benchmark/dataset-v2-human-154.jsonl",
+      "questions": 154,
+      "track": "human-154"
+    },
+    "generation": {
+      "max_tokens": 512,
+      "seconds": 55.7232731138356,
+      "temperature": 0
+    },
+    "generator": {
+      "decoding": {
+        "max_tokens": 512,
+        "temperature": 0
+      },
+      "endpoint_host": "127.0.0.1",
+      "engine": "vllm",
+      "quantization": "none",
+      "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+      "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "served_model_name": "qwen2.5-7b-instruct"
+    },
+    "hardware": {
+      "python": "3.12.3"
+    },
+    "human_review_sample": {
+      "answered_case_ids": [
+        "m-004-fr",
+        "m-005-en",
+        "m-005-fr",
+        "m-006-en",
+        "m-006-fr",
+        "m-022-fr",
+        "m-037-fr",
+        "m-124-en",
+        "m-124-fr",
+        "m-126-fr",
+        "m-127-en",
+        "m-127-fr",
+        "m-128-en",
+        "m-128-fr",
+        "m-129-en",
+        "m-129-fr",
+        "m-130-en",
+        "m-130-fr"
+      ],
+      "answered_count": 18,
+      "note": "Mandatory >=20% blind human review judges these concrete answers; no offline metric scores their correctness. The verbatim model answers live in answer_records; the gold should_abstain label there is for AUDIT only and must be stripped before a blind review (see scripts/export_g0_review_sheet.py)."
+    },
+    "job_id": "g0-closed-book-human-154-infra-v1",
+    "limitations": [
+      "G0 measures ONLY honest abstention (model-alone); answer correctness on the answerable cases is NOT scored offline and awaits blind human review.",
+      "No retrieval, no sources, no citations by design (closed-book baseline).",
+      "The served model identity is asserted by the operator via RAG_GENERATOR_MODEL against the manifest repo_id/revision; vLLM serving the pinned revision is recorded, not cryptographically proven.",
+      "docs/evaluation-protocol-v2.md is a DRAFT; this run is infrastructure wiring, NOT a pre-registered quality result.",
+      "generation_failures are provider errors: neither answers nor abstentions, and they keep their place in the case total."
+    ],
+    "metrics_abstention": {
+      "abstention_precision": 0.11764705882352941,
+      "abstention_recall": 0.5,
+      "generation_failures": 0,
+      "predicted_abstentions": 136,
+      "required_abstentions": 32,
+      "total": 154,
+      "true_positive_abstentions": 16
+    },
+    "protocol": {
+      "acceptance_criteria": "docs/acceptance-criteria.md",
+      "dataset_path": "data/benchmark/dataset-v2-human-154.jsonl",
+      "dataset_sha256": "4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4",
+      "evaluation_protocol": "docs/evaluation-protocol-v2.md",
+      "evaluation_protocol_status": "DRAFT_not_frozen_run_is_not_pre_registered",
+      "manifest_path": "manifests/gpu/g0-closed-book-human-154.json",
+      "manifest_sha256": "ddeb1f2ca55ca997858dc5d2d80e235ee5d6ff188af13e0092bf7685456cb93f",
+      "protocol_sha256": "02d363367f28af388a5327c9dc59ec6aa573580b38f289a83ad48af25f8aa781"
+    },
+    "quality_gate_passed": false,
+    "result_classification": "g0_closed_book_abstention_wiring_not_a_quality_benchmark",
+    "status": "infrastructure_smoke_only",
+    "timestamp_utc": "2026-12-01T16:20:58Z"
+  },
+  "report_encoding": "canonical-json-utf8",
+  "report_sha256": "800bf6c95a09ee0c2789e81e1cd8d0136078b2a56b95921a9db1d0d21f294865",
+  "report_sha256_scope": "receipt.report canonical-json-utf8",
+  "schema_version": "gpu_execution_receipt.v2",
+  "started_utc": "2026-12-01T16:20:02.878196Z",
+  "status": "completed"
+}
