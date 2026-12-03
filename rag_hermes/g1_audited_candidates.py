@@ -28,7 +28,7 @@ from .qdrant_identity import validate_audit_tokens
 from .qdrant_rest import QdrantAuditClient, QdrantRestClient
 from .qdrant_store import chunk_to_point
 from .redacted_repr import REDACTED, safe_count, safe_length
-from .answering import AnswerResponse, AnswerTrace, answer_from_evidence
+from .answering import AnswerResponse, AnswerTrace, Citation, answer_from_evidence
 from .generator import GenerationError
 from .evaluation import EvaluationReport
 from .evaluation_runner import (
@@ -41,6 +41,25 @@ from .evaluation_runner import (
 
 class G1ProvenanceError(ValueError):
     """A query/generator candidate diverged from the audited manifest."""
+
+
+@dataclass(frozen=True)
+class G1AnswerRecord:
+    """Per-case verbatim answer and citations captured during a bound campaign.
+
+    `status` mirrors the scorer's terminal status: `answered` / `abstained` for
+    cases the generator produced, `backend_error` for a case the campaign
+    recorded as a technical failure (no answer text, no citations). The answer
+    and citations are the material a blind human review needs; no offline metric
+    scores their correctness. This dataclass is NOT an attestation.
+    """
+
+    case_id: str
+    question: str
+    status: str
+    abstained: bool
+    answer: str | None
+    citations: tuple[Citation, ...]
 
 
 def _audited_points(report: object) -> str:
@@ -523,6 +542,52 @@ def run_bound_audited_g1_campaign(
     and publish no report: a query hit outside the audited manifest is not an ACL
     decision and must never be reduced to `acl_error`.
     """
+    report, _records = run_bound_audited_g1_campaign_with_records(
+        base_url=base_url, collection=collection, source_path=source_path,
+        expected_source_sha256=expected_source_sha256,
+        expected_manifest_sha256=expected_manifest_sha256, chunker=chunker,
+        embed_hybrid=embed_hybrid, reranker=reranker, tokenizer=tokenizer,
+        generator=generator, cases=cases, documents=documents, manifest=manifest,
+        context_for_case=context_for_case, k=k, audit_api_key=audit_api_key,
+        query_api_key=query_api_key, candidate_limit=candidate_limit,
+        top_k=top_k, max_length=max_length, batch_size=batch_size,
+    )
+    return report
+
+
+def run_bound_audited_g1_campaign_with_records(
+    *,
+    base_url: str,
+    collection: str,
+    source_path: Path,
+    expected_source_sha256: str,
+    expected_manifest_sha256: str,
+    chunker: Callable[[Document], list[Chunk]],
+    embed_hybrid: Callable[[str], tuple[list[float], dict[str, float]]],
+    reranker: object,
+    tokenizer: object,
+    generator: Callable[[str, tuple[Chunk, ...]], str],
+    cases: Sequence[Mapping[str, object]],
+    documents: Mapping[str, Mapping[str, object]],
+    manifest: Mapping[str, object],
+    context_for_case: ContextFn,
+    k: int,
+    audit_api_key: str = "",
+    query_api_key: str = "",
+    candidate_limit: int = 20,
+    top_k: int = 8,
+    max_length: int = 512,
+    batch_size: int = 1,
+) -> tuple[EvaluationReport, tuple[G1AnswerRecord, ...]]:
+    """Same bound campaign as `run_bound_audited_g1_campaign`, plus per-case records.
+
+    The verbatim answer and citations of every answered/abstained case are
+    captured for the mandatory blind human review and a future G1 receipt. A
+    `backend_error` case gets a record with no answer and no citations. Records
+    are ordered by the scorer's terminal-status order and only returned when the
+    campaign completed (the closing audit passed); any provenance/ACL/harness
+    divergence still aborts with no report and no records.
+    """
     if not callable(generator):
         raise ValueError("G1 answer generator must be callable")
     runtime = _build_audited_g1_runtime(
@@ -535,6 +600,8 @@ def run_bound_audited_g1_campaign(
         max_length=max_length, batch_size=batch_size,
         scoring_documents=documents,
     )
+    answered_records: dict[str, G1AnswerRecord] = {}
+    questions: dict[str, str] = {}
 
     def answer(
         question: str,
@@ -543,6 +610,8 @@ def run_bound_audited_g1_campaign(
     ) -> tuple[
         Sequence[RetrievedChunk], Sequence[RetrievedChunk], bool,
     ]:
+        case_id = str(_case["case_id"])
+        questions[case_id] = question
         try:
             candidates = runtime.stage.candidates(question, context=context)
         except CaseExecutionError as exc:
@@ -579,6 +648,13 @@ def run_bound_audited_g1_campaign(
             question, candidates, snapshots, trace,
             runtime.require_manifest_member,
         )
+        response = trace.response
+        answered_records[case_id] = G1AnswerRecord(
+            case_id=case_id, question=question,
+            status="abstained" if response.abstained else "answered",
+            abstained=response.abstained, answer=response.answer,
+            citations=tuple(response.citations),
+        )
         return (
             tuple(RetrievedChunk(chunk) for chunk in trace.retrieved_chunks),
             tuple(RetrievedChunk(chunk) for chunk in trace.cited_chunks),
@@ -587,7 +663,21 @@ def run_bound_audited_g1_campaign(
 
     if runtime.scoring_documents is None:
         raise RuntimeError("bound G1 campaign requires pinned scoring documents")
-    return run_audited_evaluation(
+    report = run_audited_evaluation(
         runtime.session, cases, runtime.scoring_documents, manifest, answer, k=k,
         context_for_case=context_for_case, authority=runtime.authority,
     )
+    # Reconcile per-case records with the scorer's terminal statuses: a case the
+    # closure recorded is answered/abstained; one it could not (backend_error)
+    # gets a record with no answer and no citations. acl_error cannot occur on
+    # this path (provenance/ACL divergences abort the whole run above).
+    records: list[G1AnswerRecord] = []
+    for case_id, status in report.terminal_statuses:
+        record = answered_records.get(case_id)
+        if record is None:
+            record = G1AnswerRecord(
+                case_id=case_id, question=questions.get(case_id, ""),
+                status=status, abstained=False, answer=None, citations=(),
+            )
+        records.append(record)
+    return report, tuple(records)

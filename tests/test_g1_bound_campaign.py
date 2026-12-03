@@ -14,6 +14,7 @@ from rag_hermes.evaluation_runner import CaseExecutionError
 from rag_hermes.g1_audited_candidates import (
     G1ProvenanceError,
     run_bound_audited_g1_campaign,
+    run_bound_audited_g1_campaign_with_records,
 )
 from rag_hermes.index_integrity import AuditedIndexSessionError, verify_index_snapshot
 from rag_hermes.ingestion import Document, chunk_document
@@ -120,6 +121,83 @@ class BoundAuditedG1CampaignTests(unittest.TestCase):
             ("rerank", 1, 512),
             ("audit", "audited_chunks", None),
         ])
+
+    def run_campaign_with_records(self, *, generator=None, cases=None):
+        def make_audit(url, *, api_key=""):
+            return self.audit
+
+        def make_query(url, *, api_key=""):
+            return self.query
+
+        selected_generator = (
+            (lambda question, evidence: "Installez avec pipx [S1].")
+            if generator is None else generator
+        )
+        with patch(
+            "rag_hermes.g1_audited_candidates.QdrantAuditClient",
+            side_effect=make_audit,
+        ), patch(
+            "rag_hermes.g1_audited_candidates.QdrantRestClient",
+            side_effect=make_query,
+        ):
+            return run_bound_audited_g1_campaign_with_records(
+                base_url="http://localhost:6333",
+                collection="audited_chunks",
+                source_path=self.path,
+                expected_source_sha256=self.source_sha,
+                expected_manifest_sha256=self.manifest_sha,
+                chunker=chunk_document,
+                embed_hybrid=lambda question: ([1.0, 0.0], {"7": 0.5}),
+                reranker=FakeReranker(self.events),
+                tokenizer=FakeTokenizer(),
+                generator=selected_generator,
+                cases=[_answerable_case()] if cases is None else cases,
+                documents=_documents(),
+                manifest=_manifest(),
+                context_for_case=lambda case: AuthorizationContext(
+                    "public", "evaluator", (), 0
+                ),
+                k=1,
+                top_k=1,
+            )
+
+    def test_records_capture_answer_text_and_citations_for_answered_case(self):
+        report, records = self.run_campaign_with_records()
+        self.assertEqual(report.case_count, 1)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record.case_id, "q-1")
+        self.assertEqual(record.status, "answered")
+        self.assertFalse(record.abstained)
+        self.assertEqual(record.answer, "Installez avec pipx [S1].")
+        self.assertEqual(len(record.citations), 1)
+        self.assertEqual(record.citations[0].document_id, "guide")
+
+    def test_records_capture_abstention_without_citations(self):
+        from rag_hermes.generator import ABSTENTION_ANSWER
+        report, records = self.run_campaign_with_records(
+            generator=lambda question, evidence: ABSTENTION_ANSWER,
+        )
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record.status, "abstained")
+        self.assertTrue(record.abstained)
+        self.assertEqual(record.answer, ABSTENTION_ANSWER)
+        self.assertEqual(record.citations, ())
+
+    def test_backend_error_case_gets_record_without_answer_or_citations(self):
+        report, records = self.run_campaign_with_records(
+            generator=lambda question, evidence: "Sans source",
+        )
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record.case_id, "q-1")
+        self.assertEqual(record.status, "backend_error")
+        self.assertFalse(record.abstained)
+        self.assertIsNone(record.answer)
+        self.assertEqual(record.citations, ())
+        self.assertEqual(record.question, _answerable_case()["question"])
 
     def test_empty_bounded_window_is_backend_error_but_closing_audit_still_runs(self):
         self.query.points = []
