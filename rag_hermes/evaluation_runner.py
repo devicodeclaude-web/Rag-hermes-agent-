@@ -490,5 +490,11 @@ def run_audited_evaluation(
         # scoring error propagates.
         session.invalidate()
         raise
-    session.close()
+    try:
+        session.close()
+    except BaseException:
+        # Do not leave a pre-closing report reachable through traceback frame
+        # locals when the closing audit rejects the campaign.
+        del report
+        raise
     return report

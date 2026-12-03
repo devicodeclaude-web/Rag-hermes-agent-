@@ -96,12 +96,30 @@ collection donnée et ne produit aucune réponse ; un second point d'entrée,
 `run_audited_g1_answer`, génère une réponse citée dans la même fenêtre auditée
 (génération entre le reranking et l'audit de clôture, marqueurs `[Sn]` résolus
 sur cette seule fenêtre, fenêtre vide = `GenerationError`, pas une abstention).
-Rien de cela n'est relié à `RagService` ni à une règle d'abstention
-calibrée, et aucun modèle réel n'a été exécuté sur ce chemin. La liaison
-vérifiable des requêtes à une collection figée et le
-reçu de campagne restent à câbler et à tester. La traduction des erreurs par cas
-est désormais câblée dans `run_evaluation` (voir ci-dessous), sans présumer
-qu'une campagne réelle G1 a déjà été exécutée.
+Aucune règle d'abstention n'est calibrée et aucun modèle réel n'a été exécuté
+sur ce chemin. `run_bound_audited_g1_campaign` raccorde maintenant le même
+runtime possédé par le harnais — URL et collection Qdrant, source canonique,
+documents du scoreur copiés depuis la source épinglée dans une vue immuable,
+hybride dense+sparse/RRF, reranker, générateur et session d'audit — au scoreur de
+campagne. L'audit d'ouverture précède tous les cas et l'audit de clôture doit
+passer avant que le rapport sorte ; l'appelant ne peut plus fournir un
+`answer_fn` arbitraire qui ignorerait la collection auditée sur ce point
+d'entrée. Une fenêtre vide ou une erreur de génération connue devient
+`backend_error`, puis la campagne poursuit jusqu'à l'audit de clôture. En
+revanche, une contradiction ACL/provenance, un point hors manifeste, une
+mutation ou substitution encore présente au retour du générateur (même vers un
+autre point canonique), une panne de transport, de schéma ou du harnais avorte
+la campagne sans audit de clôture ni rapport : ces écarts ne sont pas blanchis
+en `acl_error` ou `backend_error` par cas. Les candidats publiés viennent de
+copies prises avant le générateur, un `GenerationError` ne masque jamais une
+mutation détectée, et les composants injectés ne peuvent pas forger directement
+un `CaseExecutionError`. Un composant Python hostile peut toutefois modifier un
+objet puis le restaurer avant son retour : il n'est pas sandboxé, et cette
+mutation transitoire n'est pas observable par ce contrat.
+Ce câblage CPU ne fige toujours pas les écritures, ne compare pas les vecteurs,
+ne prouve pas l'identité réseau derrière l'URL et ne constitue pas un reçu G1.
+Le runner autonome, la capture des réponses/citations par cas et le reçu de
+campagne restent à implémenter avant tout run réel.
 Le scoreur `evaluate` dérive déjà `answered` / `abstained` / `acl_error` /
 `backend_error` depuis ses entrées. L'exclusivité est imposée **au constructeur**
 (`EvaluationCase.__post_init__` refuse un cas qui prétendrait à la fois s'être
@@ -138,12 +156,12 @@ Un cas en panne conserve ses étiquettes de pertinence avec **zéro récupérati
 une panne compte donc comme un échec de récupération au lieu de disparaître du
 rappel — même direction anti-gonflement que les dénominateurs d'abstention. Les
 compteurs d'erreurs étant publiés à part, un lecteur peut recalculer l'autre
-convention. Tant que la campagne tourne sur un service réel, ce n'est toujours
-pas un reçu G1 : la source candidate-only dense+sparse/RRF (et son recontrôle
-canonique optionnel) n'est pas câblée à ce parcours, le reranking verrouillé,
-la liaison vérifiable entre les requêtes et la collection auditée, et le reçu de
-campagne restent à câbler. La réconciliation des IDs de chunks avec le manifeste
-s'applique au parcours audité, pas à `run_evaluation` direct.
+convention. `run_evaluation` direct reste insuffisant, mais le nouveau point
+d'entrée lié possède désormais la source dense+sparse/RRF, le recontrôle
+canonique, le reranking verrouillé et la même collection que sa session d'audit.
+Ce parcours ne devient pas pour autant un reçu G1 : il ne capture pas encore le
+verbatim et les citations par cas dans un artefact autonome, ne verrouille pas
+les écritures et n'a exécuté aucun modèle réel.
 
 `run_audited_evaluation` (`rag_hermes/evaluation_runner.py`) fait de l'audit une
 précondition **pour ses appelants** : l'audit d'ouverture tourne avant la

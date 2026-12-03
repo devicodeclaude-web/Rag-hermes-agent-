@@ -60,28 +60,25 @@ Le script affiche donc `missing_verified_g0_receipt` et sort avec le code 1.
 Après réception d'un vrai reçu G0, l'ordre de travail G1 reste :
 
 1. La fenêtre `run_audited_g1_candidate_window` assemble dense+sparse/RRF,
-   recontrôle canonique et reranking entre deux audits de payload. Une voie
-   pilote CPU, `run_audited_g1_answer`, génère désormais une réponse avec
-   citations **à l'intérieur de ces deux audits**. Un résultat vide lève une
-   erreur, pas une abstention ; une réponse du générateur qui s'abstient est
-   conservée mais n'est PAS calibrée. Le checkpoint réel reste seulement décrit
-   par le manifeste. `g1_wiring.py` assemble encore un dépôt Qdrant dense pour
-   `RagService`, et le runner BGE-M3 calcule R3 en mémoire séparément. Ni le
-   score RRF brut ni le score de reranking ne peuvent servir de seuil
-   d'abstention ; le raccordement au service et la calibration restent à faire.
-2. Sur un index Qdrant contrôlé, exécuter le pilote avec modèle/encodeur et
-   générateur réels épinglés ; relier ensuite sa voie de réponse au service et
-   au runner sans perdre la liaison des points au manifeste. La session vérifie
-   les points et payloads, mais **n'empêche pas les écritures** ; deux clients
-   construits depuis la même URL ne prouvent pas l'identité du serveur.
-   L'audit ne compare pas les vecteurs et le modèle injecté n'est pas sandboxé.
-3. Produire un reçu autonome G1 avec réponses et citations par cas, erreurs
-   terminales et provenance vérifiables ; comparer G0/G1 sur les mêmes cas,
-   puis faire la revue humaine aveugle. Une exécution sur `human-154` avant
-   gel du protocole v2 est un **essai d'infrastructure**, pas une mesure de
-   qualité pré-inscrite. Les seuils et le gel nécessitent l'accord humain ; la
-   couverture privée/contradictions/injections de la piste finale reste à
-   qualifier séparément.
+   recontrôle canonique et reranking entre deux audits de payload. La voie
+   `run_bound_audited_g1_campaign` possède désormais ce même runtime pour toute
+   une campagne CPU : même URL/collection, source épinglée, copie immuable des
+   documents scorés, reranker, générateur et session d'audit, sans `answer_fn`
+   arbitraire. Elle produit un rapport du scoreur seulement après l'audit de
+   clôture. Ce n'est toujours ni un reçu G1, ni une calibration d'abstention,
+   ni une preuve que les vecteurs ou les écritures sont figés.
+2. Sur un index Qdrant contrôlé, exécuter ce pilote avec modèle/encodeur,
+   reranker et générateur réels épinglés. La session vérifie les points et
+   payloads, mais **n'empêche pas les écritures** ; deux clients construits depuis
+   la même URL ne prouvent pas l'identité du serveur. L'audit ne compare pas les
+   vecteurs et les modèles injectés ne sont pas sandboxés.
+3. Construire le runner autonome et produire un reçu G1 avec réponses et
+   citations par cas, erreurs terminales et provenance vérifiables ; comparer
+   ensuite G0/G1 sur les mêmes cas, puis faire la revue humaine aveugle. Une
+   exécution sur `human-154` avant gel du protocole v2 est un **essai
+   d'infrastructure**, pas une mesure de qualité pré-inscrite. Les seuils et le
+   gel nécessitent l'accord humain ; la couverture privée/contradictions/
+   injections de la piste finale reste à qualifier séparément.
 
 Ne pas louer de GPU pour G1 tant que le pipeline R3 et le reçu G1 ne sont pas
 implémentés et testés. Ne pas assimiler la suite CPU à une preuve GPU.
