@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext
+from rag_hermes.g1_audited_candidates import G1ProvenanceError
 from rag_hermes.index_integrity import AuditedIndexSessionError, verify_index_snapshot
 from rag_hermes.ingestion import Document, chunk_document
 from rag_hermes.qdrant_preflight import REQUIRED_PAYLOAD_INDEXES
@@ -202,7 +203,7 @@ class AuditedG1CandidateWindowTests(unittest.TestCase):
         # Même document/ACL/texte mais point et chunk_id INVENTÉS par query.
         forged = replace(self.chunks[0], chunk_id="forged-chunk-id")
         self.query.points = [chunk_to_point(forged, [1.0, 0.0])]
-        with self.assertRaisesRegex(PermissionError, "audited manifest"):
+        with self.assertRaisesRegex(G1ProvenanceError, "audited manifest"):
             self.run_window()
         self.assertEqual([event[0] for event in self.events], [
             "schema", "audit", "dense", "sparse",
@@ -212,7 +213,7 @@ class AuditedG1CandidateWindowTests(unittest.TestCase):
         forged = replace(self.chunks[0], token_count=self.chunks[0].token_count + 1)
         self.query.points = [chunk_to_point(forged, [1.0, 0.0])]
         self.assertEqual(self.query.points[0]["id"], self.points[0]["id"])
-        with self.assertRaisesRegex(PermissionError, "audited manifest"):
+        with self.assertRaisesRegex(G1ProvenanceError, "audited manifest"):
             self.run_window()
         self.assertNotIn("rerank", [event[0] for event in self.events])
 
@@ -610,7 +611,7 @@ class AuditedG1CandidateWindowTests(unittest.TestCase):
             object.__setattr__(evidence[0], "text", "TEXTE INJECTE APRES L'AUDIT")
             return "Installez avec pipx [S1]."
 
-        with self.assertRaisesRegex(PermissionError, "audited manifest"):
+        with self.assertRaisesRegex(G1ProvenanceError, "audited manifest"):
             self.run_answer(mutate)
         self.assertEqual([event[0] for event in self.events], [
             "schema", "audit", "dense", "sparse", "rerank",
@@ -722,7 +723,7 @@ class AuditedG1CandidateWindowTests(unittest.TestCase):
         forged = replace(self.chunks[0], chunk_id="invented")
         self.query.points = [chunk_to_point(forged, [1.0, 0.0])]
         calls = []
-        with self.assertRaisesRegex(PermissionError, "audited manifest"):
+        with self.assertRaisesRegex(G1ProvenanceError, "audited manifest"):
             self.run_answer(lambda q, evidence: calls.append(evidence) or "fake [S1]")
         self.assertEqual(calls, [])
         self.assertEqual([event[0] for event in self.events], [

@@ -10,12 +10,14 @@ snapshot. An empty candidate window is NOT an honest abstention verdict.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 import json
 from pathlib import Path
+from types import MappingProxyType
 
 from .acl import AuthorizationContext, Chunk
+from .acl_authority import CanonicalAclAuthority
 from .canonical_snapshot import load_pinned_document_snapshot
 from .g1_hybrid_candidates import CanonicalHybridCandidates
 from .g1_reranking import RerankedCandidate, RerankedCandidateSource
@@ -26,9 +28,19 @@ from .qdrant_identity import validate_audit_tokens
 from .qdrant_rest import QdrantAuditClient, QdrantRestClient
 from .qdrant_store import chunk_to_point
 from .redacted_repr import REDACTED, safe_count, safe_length
-from .retrieval import CanonicalAclError
 from .answering import AnswerResponse, AnswerTrace, answer_from_evidence
 from .generator import GenerationError
+from .evaluation import EvaluationReport
+from .evaluation_runner import (
+    CaseExecutionError,
+    ContextFn,
+    RetrievedChunk,
+    run_audited_evaluation,
+)
+
+
+class G1ProvenanceError(ValueError):
+    """A query/generator candidate diverged from the audited manifest."""
 
 
 def _audited_points(report: object) -> str:
@@ -113,8 +125,189 @@ class AuditedG1Answer:
         )
 
 
+@dataclass(frozen=True)
+class _AuditedG1Runtime:
+    """One owned query path and the exact audit session that brackets it."""
+
+    session: AuditedIndexSession
+    stage: RerankedCandidateSource
+    authority: CanonicalAclAuthority
+    scoring_documents: Mapping[str, Mapping[str, object]] | None
+    require_manifest_member: Callable[
+        [HybridCandidate | RerankedCandidate], None
+    ]
+
+
 def _dense_only_disabled(_query: str) -> list[float]:
     raise ValueError("the audited G1 window requires a hybrid encoder")
+
+
+def _build_audited_g1_runtime(
+    *,
+    base_url: str,
+    collection: str,
+    source_path: Path,
+    expected_source_sha256: str,
+    expected_manifest_sha256: str,
+    chunker: Callable[[Document], list[Chunk]],
+    embed_hybrid: Callable[[str], tuple[list[float], dict[str, float]]],
+    reranker: object,
+    tokenizer: object,
+    audit_api_key: str,
+    query_api_key: str,
+    candidate_limit: int,
+    top_k: int,
+    max_length: int,
+    batch_size: int,
+    scoring_documents: Mapping[str, Mapping[str, object]] | None = None,
+) -> _AuditedG1Runtime:
+    """Build the query stage and its audit session from one owned configuration."""
+    if type(base_url) is not str or not base_url.startswith(("http://", "https://")):
+        raise ValueError("Qdrant base URL is required")
+    if type(collection) is not str or not collection or collection != collection.strip():
+        raise ValueError("one normalized Qdrant collection is required")
+    if not callable(chunker) or not callable(embed_hybrid):
+        raise ValueError("chunker and hybrid encoder are required")
+    validate_audit_tokens(
+        audit_key=audit_api_key, query_key=query_api_key, collection=collection
+    )
+    snapshot = load_pinned_document_snapshot(
+        source_path, expected_sha256=expected_source_sha256,
+    )
+    frozen_scoring_documents = None
+    if scoring_documents is not None:
+        frozen: dict[str, Mapping[str, object]] = {}
+        for document_id, scored in scoring_documents.items():
+            canonical = snapshot.documents.get(document_id)
+            if canonical is None:
+                raise ValueError("scoring document is absent from pinned source")
+            if (
+                type(scored.get("content")) is not str
+                or scored["content"] != canonical.content
+                or type(scored.get("visibility")) is not str
+                or scored["visibility"] != canonical.visibility
+            ):
+                raise ValueError("scoring document conflicts with pinned source")
+            if "tenant_id" in scored and (
+                type(scored["tenant_id"]) is not str
+                or scored["tenant_id"] != canonical.tenant_id
+            ):
+                raise ValueError("scoring document conflicts with pinned source")
+            frozen[document_id] = MappingProxyType({
+                "content": canonical.content,
+                "visibility": canonical.visibility,
+                "tenant_id": canonical.tenant_id,
+            })
+        frozen_scoring_documents = MappingProxyType(frozen)
+    expected_chunks = [
+        chunk for document in snapshot.documents.values() for chunk in chunker(document)
+    ]
+    if not expected_chunks:
+        raise ValueError("canonical source produced no chunks")
+    audit_client = QdrantAuditClient(base_url, api_key=audit_api_key)
+    query_client = QdrantRestClient(base_url, api_key=query_api_key)
+    session = AuditedIndexSession(
+        audit_client, collection, expected_chunks,
+        expected_manifest_sha256=expected_manifest_sha256,
+    )
+    repository = QdrantChunkRepository(
+        query_client, collection=collection, embed=_dense_only_disabled,
+        embed_hybrid=embed_hybrid,
+    )
+    source = CanonicalHybridCandidates(
+        repository, source_path, expected_sha256=expected_source_sha256,
+    )
+    manifest_points: dict[str, str] = {}
+    for chunk in session.canonical_chunks:
+        point = chunk_to_point(chunk, [1.0])
+        if point["id"] in manifest_points:
+            raise ValueError("duplicate point in canonical manifest")
+        manifest_points[point["id"]] = json.dumps(
+            point["payload"], sort_keys=True, allow_nan=False,
+        )
+
+    def require_manifest_member(
+        candidate: HybridCandidate | RerankedCandidate,
+    ) -> None:
+        point = chunk_to_point(candidate.chunk, [1.0])
+        payload = json.dumps(point["payload"], sort_keys=True, allow_nan=False)
+        if manifest_points.get(point["id"]) != payload:
+            raise G1ProvenanceError("observed candidate is not in audited manifest")
+
+    stage = RerankedCandidateSource(
+        source, reranker, tokenizer, candidate_limit=candidate_limit,
+        top_k=top_k, max_length=max_length, batch_size=batch_size,
+        candidate_guard=require_manifest_member,
+    )
+    return _AuditedG1Runtime(
+        session, stage, snapshot.authority(), frozen_scoring_documents,
+        require_manifest_member,
+    )
+
+
+def _candidate_identity(candidate: RerankedCandidate) -> str:
+    point = chunk_to_point(candidate.chunk, [1.0])
+    return json.dumps(
+        {"id": point["id"], "payload": point["payload"]},
+        sort_keys=True, allow_nan=False,
+    )
+
+
+def _snapshot_candidates(
+    candidates: Sequence[RerankedCandidate],
+    require_manifest_member: Callable[
+        [HybridCandidate | RerankedCandidate], None
+    ],
+) -> tuple[RerankedCandidate, ...]:
+    snapshots = []
+    for candidate in candidates:
+        require_manifest_member(candidate)
+        snapshot = replace(candidate, chunk=replace(candidate.chunk))
+        require_manifest_member(snapshot)
+        snapshots.append(snapshot)
+    return tuple(snapshots)
+
+
+def _assert_candidates_unchanged(
+    candidates: Sequence[RerankedCandidate],
+    snapshots: Sequence[RerankedCandidate],
+    require_manifest_member: Callable[
+        [HybridCandidate | RerankedCandidate], None
+    ],
+) -> None:
+    if len(candidates) != len(snapshots):
+        raise G1ProvenanceError("generated evidence diverged from retrieved window")
+    for candidate, snapshot in zip(candidates, snapshots):
+        require_manifest_member(candidate)
+        require_manifest_member(snapshot)
+        if _candidate_identity(candidate) != _candidate_identity(snapshot):
+            raise G1ProvenanceError(
+                "generated evidence diverged from retrieved window"
+            )
+
+
+def _snapshot_answer_trace(
+    question: str,
+    candidates: Sequence[RerankedCandidate],
+    snapshots: Sequence[RerankedCandidate],
+    trace: AnswerTrace,
+    require_manifest_member: Callable[
+        [HybridCandidate | RerankedCandidate], None
+    ],
+) -> tuple[tuple[RerankedCandidate, ...], AnswerTrace]:
+    """Publish only pre-generation copies of the exact retrieved candidates."""
+    if type(trace) is not AnswerTrace:
+        raise GenerationError("audited G1 answer path produced no answer trace")
+    _assert_candidates_unchanged(
+        candidates, snapshots, require_manifest_member,
+    )
+    answer_text = trace.response.answer
+    rebuilt = answer_from_evidence(
+        question, tuple(candidate.chunk for candidate in snapshots),
+        generator=lambda _question, _evidence: answer_text,
+        strict_citations=True,
+    )
+    return tuple(snapshots), rebuilt
 
 
 def _run_audited_g1_window(
@@ -164,92 +357,38 @@ def _run_audited_g1_window(
     distinct makes audit reads separable from user traffic server-side. Both
     may be empty only against an unauthenticated development instance.
     """
-    if type(base_url) is not str or not base_url.startswith(("http://", "https://")):
-        raise ValueError("Qdrant base URL is required")
-    if type(collection) is not str or not collection or collection != collection.strip():
-        raise ValueError("one normalized Qdrant collection is required")
-    if not callable(chunker) or not callable(embed_hybrid):
-        raise ValueError("chunker and hybrid encoder are required")
-    validate_audit_tokens(
-        audit_key=audit_api_key, query_key=query_api_key, collection=collection
+    runtime = _build_audited_g1_runtime(
+        base_url=base_url, collection=collection, source_path=source_path,
+        expected_source_sha256=expected_source_sha256,
+        expected_manifest_sha256=expected_manifest_sha256, chunker=chunker,
+        embed_hybrid=embed_hybrid, reranker=reranker, tokenizer=tokenizer,
+        audit_api_key=audit_api_key, query_api_key=query_api_key,
+        candidate_limit=candidate_limit, top_k=top_k,
+        max_length=max_length, batch_size=batch_size,
     )
-    snapshot = load_pinned_document_snapshot(
-        source_path, expected_sha256=expected_source_sha256,
-    )
-    expected_chunks = [
-        chunk for document in snapshot.documents.values() for chunk in chunker(document)
-    ]
-    if not expected_chunks:
-        raise ValueError("canonical source produced no chunks")
-    # The audit reader holds only a transport: no mutation method exists in its
-    # object graph, and its credential is read-only on this collection.
-    audit_client = QdrantAuditClient(base_url, api_key=audit_api_key)
-    query_client = QdrantRestClient(base_url, api_key=query_api_key)
-    session = AuditedIndexSession(
-        audit_client, collection, expected_chunks,
-        expected_manifest_sha256=expected_manifest_sha256,
-    )
-    repository = QdrantChunkRepository(
-        query_client, collection=collection, embed=_dense_only_disabled,
-        embed_hybrid=embed_hybrid,
-    )
-    source = CanonicalHybridCandidates(
-        repository, source_path, expected_sha256=expected_source_sha256,
-    )
-    # The repository has already compared each RAW query point (ID + payload)
-    # to its decoded Chunk. Bind that decoded point to the SAME manifest used
-    # by the audit, with JSON equality that distinguishes bool from int.
-    manifest_points: dict[str, str] = {}
-    for chunk in session.canonical_chunks:
-        point = chunk_to_point(chunk, [1.0])
-        if point["id"] in manifest_points:
-            raise ValueError("duplicate point in canonical manifest")
-        manifest_points[point["id"]] = json.dumps(
-            point["payload"], sort_keys=True, allow_nan=False,
-        )
-
-    def require_manifest_member(candidate: HybridCandidate | RerankedCandidate) -> None:
-        point = chunk_to_point(candidate.chunk, [1.0])
-        payload = json.dumps(point["payload"], sort_keys=True, allow_nan=False)
-        if manifest_points.get(point["id"]) != payload:
-            raise CanonicalAclError("observed candidate is not in audited manifest")
-
-    stage = RerankedCandidateSource(
-        source, reranker, tokenizer, candidate_limit=candidate_limit,
-        top_k=top_k, max_length=max_length, batch_size=batch_size,
-        candidate_guard=require_manifest_member,
-    )
-    opening = session.open()
+    opening = runtime.session.open()
     try:
-        candidates = stage.candidates(question, context=context)
+        candidates = runtime.stage.candidates(question, context=context)
+        snapshots = _snapshot_candidates(
+            candidates, runtime.require_manifest_member,
+        )
         trace = answer_fn(tuple(candidates)) if answer_fn is not None else None
         if trace is not None:
-            if type(trace) is not AnswerTrace:
-                raise GenerationError("audited G1 answer path produced no answer trace")
-            # The generator can retain and mutate its Chunk objects even AFTER
-            # this check, while the closing scroll is in flight. Snapshot every
-            # published candidate into a private object, bind BOTH the original
-            # and the copy to the pinned manifest, and rebuild the trace from
-            # those copies. This never calls the generator a second time.
-            published = []
-            for candidate in candidates:
-                require_manifest_member(candidate)
-                copy = replace(candidate, chunk=replace(candidate.chunk))
-                require_manifest_member(copy)
-                published.append(copy)
-            candidates = published
-            answer_text = trace.response.answer
-            trace = answer_from_evidence(
-                question, tuple(candidate.chunk for candidate in candidates),
-                generator=lambda _question, _evidence: answer_text,
-                strict_citations=True,
+            # Snapshot BEFORE generation, then require the exact same retrieved
+            # candidates afterwards. A generator may retain and mutate the
+            # originals; only the pre-generation copies can be published.
+            candidates, trace = _snapshot_answer_trace(
+                question, candidates, snapshots, trace,
+                runtime.require_manifest_member,
             )
-        closing = session.close()
+        else:
+            candidates = snapshots
+        closing = runtime.session.close()
     except BaseException:
         # No second scroll on an abort or Ctrl-C, and no partial window escapes
         # to the CALLER (an `answer_fn` may already have seen it). The session
         # stays terminal: no retry can bless a later window with this audit.
-        session.invalidate()
+        runtime.session.invalidate()
         raise
     return tuple(candidates), trace, opening, closing
 
@@ -342,3 +481,113 @@ def run_audited_g1_answer(
         # `python -O` and would let a non-answer escape typed as one.
         raise GenerationError("audited G1 answer path produced no answer trace")
     return AuditedG1Answer(trace, candidates, opening, closing)
+
+
+def run_bound_audited_g1_campaign(
+    *,
+    base_url: str,
+    collection: str,
+    source_path: Path,
+    expected_source_sha256: str,
+    expected_manifest_sha256: str,
+    chunker: Callable[[Document], list[Chunk]],
+    embed_hybrid: Callable[[str], tuple[list[float], dict[str, float]]],
+    reranker: object,
+    tokenizer: object,
+    generator: Callable[[str, tuple[Chunk, ...]], str],
+    cases: Sequence[Mapping[str, object]],
+    documents: Mapping[str, Mapping[str, object]],
+    manifest: Mapping[str, object],
+    context_for_case: ContextFn,
+    k: int,
+    audit_api_key: str = "",
+    query_api_key: str = "",
+    candidate_limit: int = 20,
+    top_k: int = 8,
+    max_length: int = 512,
+    batch_size: int = 1,
+) -> EvaluationReport:
+    """Run one scored pilot through the exact query path bracketed by its audit.
+
+    Unlike `run_audited_evaluation` with an arbitrary answer callback, this
+    entry point owns the audit client, query client, collection, canonical
+    source, hybrid stage, reranker and generator adapter. The opening audit
+    therefore precedes every case and the closing audit must pass before the
+    report escapes. This still does not freeze writes, verify vectors or create
+    an execution receipt; it is a CPU-testable wiring proof, not a G1 result.
+
+    Generation failures become terminal per-case statuses so the closing audit
+    can still qualify the campaign, but injected components cannot emit the
+    reserved `CaseExecutionError` themselves. ACL/provenance contradictions,
+    transport, schema and harness failures abort the whole run, burn the session
+    and publish no report: a query hit outside the audited manifest is not an ACL
+    decision and must never be reduced to `acl_error`.
+    """
+    if not callable(generator):
+        raise ValueError("G1 answer generator must be callable")
+    runtime = _build_audited_g1_runtime(
+        base_url=base_url, collection=collection, source_path=source_path,
+        expected_source_sha256=expected_source_sha256,
+        expected_manifest_sha256=expected_manifest_sha256, chunker=chunker,
+        embed_hybrid=embed_hybrid, reranker=reranker, tokenizer=tokenizer,
+        audit_api_key=audit_api_key, query_api_key=query_api_key,
+        candidate_limit=candidate_limit, top_k=top_k,
+        max_length=max_length, batch_size=batch_size,
+        scoring_documents=documents,
+    )
+
+    def answer(
+        question: str,
+        _case: Mapping[str, object],
+        context: AuthorizationContext,
+    ) -> tuple[
+        Sequence[RetrievedChunk], Sequence[RetrievedChunk], bool,
+    ]:
+        try:
+            candidates = runtime.stage.candidates(question, context=context)
+        except CaseExecutionError as exc:
+            raise RuntimeError(
+                "G1 component raised reserved CaseExecutionError"
+            ) from exc
+        snapshots = _snapshot_candidates(
+            candidates, runtime.require_manifest_member,
+        )
+        try:
+            trace = answer_from_evidence(
+                question, tuple(candidate.chunk for candidate in candidates),
+                generator=generator, strict_citations=True,
+            )
+        except CaseExecutionError as exc:
+            # This exception is reserved for this adapter. An injected model,
+            # tokenizer or generator must not forge a trusted terminal status.
+            _assert_candidates_unchanged(
+                candidates, snapshots, runtime.require_manifest_member,
+            )
+            raise RuntimeError(
+                "G1 component raised reserved CaseExecutionError"
+            ) from exc
+        except GenerationError as exc:
+            # A generator must not hide a passage mutation behind an invalid
+            # answer. Provenance wins over per-case backend classification.
+            _assert_candidates_unchanged(
+                candidates, snapshots, runtime.require_manifest_member,
+            )
+            raise CaseExecutionError(
+                "backend_error", "generation backend failed"
+            ) from exc
+        _published, trace = _snapshot_answer_trace(
+            question, candidates, snapshots, trace,
+            runtime.require_manifest_member,
+        )
+        return (
+            tuple(RetrievedChunk(chunk) for chunk in trace.retrieved_chunks),
+            tuple(RetrievedChunk(chunk) for chunk in trace.cited_chunks),
+            trace.response.abstained,
+        )
+
+    if runtime.scoring_documents is None:
+        raise RuntimeError("bound G1 campaign requires pinned scoring documents")
+    return run_audited_evaluation(
+        runtime.session, cases, runtime.scoring_documents, manifest, answer, k=k,
+        context_for_case=context_for_case, authority=runtime.authority,
+    )

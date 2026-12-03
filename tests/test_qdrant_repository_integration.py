@@ -18,13 +18,19 @@ from rag_hermes.canonical_reconciliation import (
     audit_canonical_copy_index, plan_canonical_index_reconciliation,
     render_divergence_report,
 )
-from rag_hermes.g1_audited_candidates import run_audited_g1_candidate_window
+from rag_hermes.g1_audited_candidates import (
+    run_audited_g1_candidate_window,
+    run_bound_audited_g1_campaign,
+)
 from rag_hermes.index_integrity import AuditedIndexSessionError, audit_qdrant_index, verify_index_snapshot
 from rag_hermes.ingestion import Document, chunk_document
 import rag_hermes.qdrant_repository as repository_module
 from rag_hermes.qdrant_repository import QdrantChunkRepository
 from rag_hermes.qdrant_rest import QdrantAuditClient, QdrantRestClient
 from rag_hermes.qdrant_store import chunk_to_point
+from test_evaluation_runner import (
+    DOC_CONTENT, _answerable_case, _documents, _manifest,
+)
 
 INDEX_SPEC = Path("qdrant/payload-indexes.json")
 
@@ -366,6 +372,70 @@ class QdrantRepositoryIntegrationTests(unittest.TestCase):
             self.assertEqual([item.chunk.document_id for item in window.candidates], ["guide"])
             self.assertAlmostEqual(window.candidates[0].rrf_score, 2 / 61)
             self.assertEqual(model.pairs, [["Installer Hermes", valid.content]])
+        finally:
+            self.client.delete_collection(collection)
+
+    def test_bound_g1_campaign_runs_through_real_qdrant_clients(self) -> None:
+        collection = "hermes_bound_g1_" + uuid.uuid4().hex[:12]
+        self.client.create_collection(collection, vector_size=4, sparse=True)
+        try:
+            specification = json.loads(INDEX_SPEC.read_text())
+            for index in specification["payload_indexes"]:
+                self.client.create_payload_index(
+                    collection, index["field_name"], index["field_schema"]
+                )
+            document = Document(
+                document_id="guide", content=DOC_CONTENT, tenant_id="public",
+                visibility="public", owner_id="system", allowed_groups=(),
+                allowed_users=(), classification=0, doc_version=1,
+                source_uri="synthetic://guide",
+            )
+            chunks = chunk_document(document)
+            points = [
+                chunk_to_point(
+                    chunk, [1.0, 0.0, 0.0, 0.0], sparse_weights={"7": 1.0},
+                )
+                for chunk in chunks
+            ]
+            inserted = self.client.upsert(collection, points)
+            self.assertEqual(inserted["result"]["status"], "completed")
+            manifest_sha = verify_index_snapshot(chunks, points).payload_sha256
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "source.jsonl"
+                path.write_text(
+                    json.dumps(asdict(document)) + "\n", encoding="utf-8",
+                )
+                source_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+
+                class Tokenizer:
+                    def __call__(self, query, passage, **kwargs):
+                        return {"input_ids": [1, 2]}
+
+                class Reranker:
+                    def compute_score(self, pairs, **kwargs):
+                        return [0.8 for _ in pairs]
+
+                report = run_bound_audited_g1_campaign(
+                    base_url=os.environ["QDRANT_INTEGRATION_URL"],
+                    collection=collection, source_path=path,
+                    expected_source_sha256=source_sha,
+                    expected_manifest_sha256=manifest_sha,
+                    chunker=chunk_document,
+                    embed_hybrid=lambda question: (
+                        [1.0, 0.0, 0.0, 0.0], {"7": 1.0},
+                    ),
+                    reranker=Reranker(), tokenizer=Tokenizer(),
+                    generator=lambda question, evidence: "Installez avec pipx [S1].",
+                    cases=[_answerable_case()], documents=_documents(),
+                    manifest=_manifest(),
+                    context_for_case=lambda case: AuthorizationContext(
+                        "public", "evaluator", (), 0,
+                    ),
+                    k=1, top_k=1,
+                )
+            self.assertEqual(report.case_count, 1)
+            self.assertEqual(report.recall_at_k, 1.0)
+            self.assertTrue(report.security_gate_passed)
         finally:
             self.client.delete_collection(collection)
 

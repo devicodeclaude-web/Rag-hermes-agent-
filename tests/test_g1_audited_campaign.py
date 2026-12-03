@@ -119,8 +119,15 @@ class AuditedCampaignTests(unittest.TestCase):
         mutated = [dict(point, payload=dict(point["payload"])) for point in self.points]
         mutated[0]["payload"]["owner_id"] = "intruder"
         session = self._session([self.points, mutated])
-        with self.assertRaises(AuditedIndexSessionError):
+        with self.assertRaises(AuditedIndexSessionError) as caught:
             self._run(session)
+        # A failed closing audit must not leave the pre-closing report reachable
+        # through traceback frame locals.
+        traceback = caught.exception.__traceback__
+        while traceback is not None:
+            if traceback.tb_frame.f_code.co_name == "run_audited_evaluation":
+                self.assertNotIn("report", traceback.tb_frame.f_locals)
+            traceback = traceback.tb_next
         # The cases did run, but no score may be reported from an index that
         # diverged mid-campaign.
         self.assertEqual(self.answered, ["q-1", "q-2"])
