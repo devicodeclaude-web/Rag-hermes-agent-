@@ -22,13 +22,15 @@ See docs/g1-campaign-runbook-fr.md for the end-to-end external procedure.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
 import re
 import time
+import tempfile
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 from urllib.parse import urlsplit
 
 from rag_hermes.abstention_calibration import (
@@ -42,6 +44,7 @@ from rag_hermes.acl import AuthorizationContext, Chunk
 from rag_hermes.g1_audited_candidates import run_bound_audited_g1_campaign_with_records
 from rag_hermes.g1_report import build_g1_report
 from rag_hermes.ingestion import Document
+from rag_hermes.qdrant_identity import validate_audit_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "data/results"
@@ -55,6 +58,146 @@ OUTPUT = Path(
 # The G1 generator decodes at temperature 0 / max_tokens 512, identical to the G0
 # baseline receipt so the two configurations are compared under locked decoding.
 _REQUIRED_DECODING = {"temperature": 0, "max_tokens": 512}
+
+
+def _check_effective_profile(
+    hybrid: Mapping[str, object], manifest: Mapping[str, object] | None = None,
+) -> None:
+    """The current repository hardcodes these values in hybrid_candidates()."""
+    effective = {
+        "dense_candidates": 40, "sparse_candidates": 40,
+        "fusion_k": 60, "dense_weight": 1.0, "sparse_weight": 1.0,
+        "fusion": "weighted_reciprocal_rank_fusion",
+        "deduplication_key": "chunk_id",
+    }
+    for key, value in effective.items():
+        if hybrid.get(key) != value or type(hybrid.get(key)) is not type(value):
+            raise ValueError(f"G1 hybrid {key} disagrees with effective retrieval code")
+    if manifest is None:
+        return
+    blocks = {
+        "retrieval": {"stage": "R3", "reranked": True},
+        "embedding": {
+            "precision": "fp16", "batch_size": 1, "dense_dimension": 1024,
+            "return_dense": True, "return_sparse": True,
+            "return_colbert_vecs": False,
+        },
+        "reranker": {"precision": "fp16", "truncation_policy": "reject"},
+    }
+    for block_name, expected in blocks.items():
+        block = manifest.get(block_name)
+        if not isinstance(block, dict):
+            raise ValueError(f"G1 {block_name} block is required")
+        for key, value in expected.items():
+            if block.get(key) != value or type(block.get(key)) is not type(value):
+                raise ValueError(f"G1 {block_name}.{key} disagrees with effective code")
+    chunking = manifest.get("chunking")
+    reranker = manifest["reranker"]
+    if not isinstance(chunking, dict) or not isinstance(reranker, dict):
+        raise ValueError("G1 chunking/reranker block is required")
+    raw_budgets = (
+        chunking.get("question_max_tokens"), chunking.get("passage_max_tokens"),
+        chunking.get("special_token_reserve"), reranker.get("max_length"),
+    )
+    if any(type(value) is not int or value < 1 for value in raw_budgets):
+        raise ValueError("G1 chunking token budget must be positive integers")
+    question_budget, passage_budget, reserve, pair_budget = cast(
+        tuple[int, int, int, int], raw_budgets,
+    )
+    if question_budget + passage_budget + reserve > pair_budget:
+        raise ValueError("G1 chunking token budget exceeds reranker pair budget")
+
+
+def _check_question_budget(
+    cases: Sequence[Mapping[str, object]], tokenizer: object, limit: int,
+) -> None:
+    """Reject inputs above the question budget the manifest claims was used."""
+    if type(limit) is not int or limit < 1 or not callable(tokenizer):
+        raise ValueError("question_max_tokens requires a callable tokenizer and positive limit")
+    encode = cast(Callable[..., Mapping[str, Sequence[int]]], tokenizer)
+    for case in cases:
+        question = case.get("question")
+        if type(question) is not str or not question:
+            raise ValueError("G1 case question is missing")
+        encoded = encode(question, add_special_tokens=False, truncation=False)
+        if len(encoded["input_ids"]) > limit:
+            raise ValueError("G1 question_max_tokens exceeded in dataset")
+
+
+def _new_model_run_root(parent: Path) -> Path:
+    """Avoid stale cache files and reduce concurrent-writer exposure on a pod."""
+    parent.mkdir(parents=True, exist_ok=True)
+    if parent.is_symlink():
+        raise ValueError("model root must not be a symlink")
+    return Path(tempfile.mkdtemp(prefix="g1-", dir=parent))
+
+
+def _check_generator_alias(generator: Mapping[str, object], model: str) -> None:
+    """Matching an alias is necessary, but cannot attest the served checkpoint."""
+    alias = generator.get("served_model_name")
+    if not isinstance(alias, str) or not alias or model != alias:
+        raise ValueError("RAG_GENERATOR_MODEL must equal manifest served_model_name")
+
+
+def _check_gpu_hardware(
+    expected: Mapping[str, object], model: str, count: int, vram_bytes: int,
+) -> dict[str, object]:
+    minimum = expected.get("minimum_vram_gib")
+    if (not isinstance(minimum, (int, float)) or isinstance(minimum, bool)
+            or model != expected.get("gpu_model") or count != expected.get("gpu_count")
+            or vram_bytes < minimum * 1024**3):
+        raise ValueError("GPU hardware does not match the G1 manifest")
+    return {"gpu_model": model, "gpu_count": count,
+            "vram_gib": vram_bytes / 1024**3}
+
+
+def _qdrant_credentials(env: Mapping[str, str], base_url: str) -> dict[str, str]:
+    """Read scoped keys from ambient env; the receipt must never record them."""
+    audit = env.get("RAG_QDRANT_G1_AUDIT_API_KEY", "")
+    query = env.get("RAG_QDRANT_G1_QUERY_API_KEY", "")
+    host = urlsplit(base_url).hostname
+    if not audit and not query and host not in ("localhost", "127.0.0.1", "::1"):
+        raise ValueError("unauthenticated Qdrant must run on a loopback URL")
+    return {"audit_api_key": audit, "query_api_key": query}
+
+
+def _verify_locked_files(directory: Path, lock: Mapping[str, object]) -> list[dict[str, object]]:
+    """Verify locked model files before any tokenizer or model is loaded."""
+    files = lock.get("files")
+    if not isinstance(files, list) or not files:
+        raise ValueError("model lock has no files")
+    expected_paths = {str(item.get("path")) for item in files if isinstance(item, dict)}
+    for candidate in directory.rglob("*"):
+        if candidate.is_symlink():
+            raise ValueError(f"symlink in model directory: {candidate.relative_to(directory)}")
+        if candidate.is_file() and candidate.relative_to(directory).parts[0] != ".cache":
+            if candidate.relative_to(directory).as_posix() not in expected_paths:
+                raise ValueError(f"unlisted model file: {candidate.relative_to(directory)}")
+    verified: list[dict[str, object]] = []
+    for item in files:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ValueError("invalid locked file entry")
+        relative = Path(item["path"])
+        path = directory / relative
+        if (relative.is_absolute() or not path.resolve().is_relative_to(directory.resolve())
+                or path.is_symlink() or not path.is_file()):
+            raise ValueError("locked model path is missing or outside its directory")
+        size = path.stat().st_size
+        if size != item.get("size"):
+            raise ValueError(f"locked file size mismatch: {relative}")
+        sha = hashlib.sha256()
+        blob = hashlib.sha1(f"blob {size}\0".encode("ascii"))
+        with path.open("rb") as handle:
+            for block in iter(lambda: handle.read(8 * 1024 * 1024), b""):
+                sha.update(block)
+                blob.update(block)
+        digest = sha.hexdigest()
+        if item.get("sha256") is not None and digest != item["sha256"]:
+            raise ValueError(f"locked file sha256 mismatch: {relative}")
+        if item.get("sha256") is None and blob.hexdigest() != item.get("git_oid"):
+            raise ValueError(f"locked file git blob mismatch: {relative}")
+        verified.append({"path": str(relative), "size": size, "sha256": digest})
+    return verified
 
 
 def execute_g1_campaign(
@@ -115,6 +258,7 @@ def execute_g1_campaign(
     return build_g1_report(
         manifest=gpu_manifest, manifest_path=manifest_path,
         manifest_sha256=manifest_sha256, code_revision=code_revision,
+        index_snapshot_sha256=expected_manifest_sha256,
         dataset_attestation=dataset_attestation,
         source_attestation=source_attestation,
         protocol_attestation=protocol_attestation,
@@ -132,6 +276,7 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
     """
     import numpy as np  # noqa: WPS433 (heavy, external-only)
     from functools import partial
+    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer
     from FlagEmbedding import BGEM3FlagModel, FlagReranker
@@ -140,19 +285,25 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
     from rag_hermes.generator import OpenAICompatibleGenerator
     from rag_hermes.ingestion import chunk_document_tokens
 
-    os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
     locks = read_model_lock_snapshots(ROOT, manifest)
     emb_lock = locks["embedding"]["data"]
     rerank_lock = locks["reranker"]["data"]
+    if (manifest["chunking"]["tokenizer"] != rerank_lock["repo_id"]
+            or manifest["chunking"]["tokenizer_revision"] != rerank_lock["revision"]):
+        raise ValueError("chunking tokenizer identity differs from reranker lock")
     model_root.mkdir(parents=True, exist_ok=True)
     emb_dir = Path(snapshot_download(
         repo_id=emb_lock["repo_id"], revision=emb_lock["revision"],
         local_dir=model_root / "bge-m3", local_dir_use_symlinks=False,
+        allow_patterns=[item["path"] for item in emb_lock["files"]],
     ))
     rerank_dir = Path(snapshot_download(
         repo_id=rerank_lock["repo_id"], revision=rerank_lock["revision"],
         local_dir=model_root / "bge-reranker-v2-m3", local_dir_use_symlinks=False,
+        allow_patterns=[item["path"] for item in rerank_lock["files"]],
     ))
+    emb_verified = _verify_locked_files(emb_dir, emb_lock)
+    rerank_verified = _verify_locked_files(rerank_dir, rerank_lock)
     chunking = manifest["chunking"]
     tokenizer = AutoTokenizer.from_pretrained(str(rerank_dir), local_files_only=True)
     chunker = partial(
@@ -175,6 +326,9 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
         return dense, sparse
 
     reranker = FlagReranker(str(rerank_dir), use_fp16=True, device="cuda")
+    if (_verify_locked_files(emb_dir, emb_lock) != emb_verified
+            or _verify_locked_files(rerank_dir, rerank_lock) != rerank_verified):
+        raise ValueError("locked model bytes changed during initialization")
     base_url = os.environ["RAG_GENERATOR_BASE_URL"]
     model = os.environ["RAG_GENERATOR_MODEL"]
     api_key = os.environ.get("RAG_GENERATOR_API_KEY", "")
@@ -183,6 +337,7 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
         "chunker": chunker, "embed_hybrid": embed_hybrid, "reranker": reranker,
         "tokenizer": tokenizer, "generator": generator,
         "emb_lock": emb_lock, "rerank_lock": rerank_lock,
+        "emb_verified": emb_verified, "rerank_verified": rerank_verified,
         "served_model_name": model, "endpoint_host": urlsplit(base_url).hostname,
     }
 
@@ -308,8 +463,10 @@ def main() -> None:
     hybrid = manifest.get("hybrid")
     reranker_cfg = manifest.get("reranker")
     qdrant = manifest.get("qdrant")
-    if not all(isinstance(block, dict) for block in (retrieval, hybrid, reranker_cfg, qdrant)):
+    if (not isinstance(retrieval, dict) or not isinstance(hybrid, dict)
+            or not isinstance(reranker_cfg, dict) or not isinstance(qdrant, dict)):
         raise ValueError("manifest retrieval/hybrid/reranker/qdrant blocks are required")
+    _check_effective_profile(hybrid, manifest)
 
     # The audited index snapshot SHA is the ingestion artifact (runbook step 1):
     # it is what the opening/closing audit compares the live collection against.
@@ -358,8 +515,32 @@ def main() -> None:
             "G1 run requires RAG_GENERATOR_BASE_URL and RAG_GENERATOR_MODEL "
             "(OpenAI-compatible endpoint served by vLLM)"
         )
+    _check_generator_alias(generator_manifest, model)
+    qdrant_credentials = _qdrant_credentials(os.environ, qdrant["url"])
+    validate_audit_tokens(
+        audit_key=qdrant_credentials["audit_api_key"],
+        query_key=qdrant_credentials["query_api_key"],
+        collection=qdrant["collection"],
+    )
 
-    components = _build_components(manifest, ROOT / ".cache/models")
+    # Actual GPU properties, not the values the manifest merely claims.
+    import torch  # external GPU worker only
+    hardware_block = manifest.get("hardware")
+    if not isinstance(hardware_block, dict) or not torch.cuda.is_available():
+        raise ValueError("G1 requires a manifest hardware block and a CUDA GPU")
+    hardware = _check_gpu_hardware(
+        hardware_block, torch.cuda.get_device_name(0), torch.cuda.device_count(),
+        torch.cuda.get_device_properties(0).total_memory,
+    )
+    hardware["python"] = platform.python_version()
+
+    model_root = Path(os.environ.get(
+        "RAG_G1_MODEL_ROOT", Path.home() / ".cache/rag-hermes/g1-models",
+    ))
+    components = _build_components(manifest, _new_model_run_root(model_root))
+    _check_question_budget(
+        cases, components["tokenizer"], manifest["chunking"]["question_max_tokens"],
+    )
 
     generator_identity = {
         "repo_id": generator_manifest.get("repo_id"),
@@ -371,14 +552,11 @@ def main() -> None:
         "decoding": _REQUIRED_DECODING,
         "embedding_lock": components["emb_lock"],
         "reranker_lock": components["rerank_lock"],
+        "embedding_verified_files": components["emb_verified"],
+        "reranker_verified_files": components["rerank_verified"],
+        "served_checkpoint_verified": False,
     }
     top_k = int(retrieval["top_k"])
-    hardware_block = manifest.get("hardware")
-    hardware = {
-        "python": platform.python_version(),
-        "gpu_model": hardware_block.get("gpu_model") if isinstance(hardware_block, dict) else None,
-        "gpu_count": hardware_block.get("gpu_count") if isinstance(hardware_block, dict) else None,
-    }
 
     body = execute_g1_campaign(
         base_url=qdrant["url"], collection=qdrant["collection"],
@@ -401,6 +579,7 @@ def main() -> None:
             "reranker_candidates": hybrid.get("reranker_candidates"),
         },
         hardware=hardware,
+        **qdrant_credentials,
         candidate_limit=int(hybrid["reranker_candidates"]), top_k=top_k,
         max_length=int(reranker_cfg["max_length"]),
         batch_size=int(reranker_cfg["batch_size"]),

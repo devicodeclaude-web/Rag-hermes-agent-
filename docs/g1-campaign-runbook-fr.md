@@ -53,10 +53,25 @@ d'orchestration et les helpers de résolution sont testés sur CPU
    (`qdrant/payload-indexes.json`). Figer les écritures pendant la campagne.
 2. **Sha du snapshot d'index** : exporter `RAG_G1_INDEX_SNAPSHOT_SHA256` = sha
    canonique de la collection ingérée (ce que l'audit d'ouverture/clôture compare).
-   Le worker échoue fermé s'il est absent ou mal formé.
+   Le wrapper refuse une valeur absente ou mal formée ; le sha est inscrit dans
+   l'environnement du reçu et dans `report.protocol.index_snapshot_sha256`.
 3. **Endpoint générateur** : exporter `RAG_GENERATOR_BASE_URL` et
-   `RAG_GENERATOR_MODEL` (clé API optionnelle, jamais inscrite au reçu).
-4. **Lancer** : `python scripts/run_g1_campaign_with_receipt.py --code-revision <HEAD>`.
+   `RAG_GENERATOR_MODEL` (clé API optionnelle, jamais inscrite au reçu). L'alias
+   doit correspondre à `generator.served_model_name` dans le manifeste. Cela ne
+   prouve PAS que le serveur vLLM sert le checkpoint/révision déclarés ; garder
+   une preuve externe du lancement et des artefacts du générateur. Le rapport
+   porte `served_checkpoint_verified=false` jusqu'à cette vérification.
+   Les fichiers BGE sont téléchargés dans un répertoire neuf privé par run,
+   vérifiés contre les verrous avant et après le chargement des modèles. Cela
+   réduit le risque de cache périmé, mais ne constitue pas une protection contre
+   un processus malveillant opérant sous le même compte sur le pod.
+   Par défaut, ces fichiers restent hors du dépôt sous
+   `~/.cache/rag-hermes/g1-models` (`RAG_G1_MODEL_ROOT` permet de changer ce lieu).
+   Pour Qdrant protégé, fournir `RAG_QDRANT_G1_AUDIT_API_KEY` et
+   `RAG_QDRANT_G1_QUERY_API_KEY` dans l'environnement du pod : elles sont transmises
+   aux clients, jamais copiées dans l'environnement attesté du reçu. Sans clés,
+   seule une instance locale isolée et non authentifiée convient.
+4. **Lancer** : `PYTHONPATH=. python scripts/run_g1_campaign_with_receipt.py --code-revision <HEAD>`.
    Rapatrier et vérifier le reçu v2 AVANT tout commit.
 
 ## Discipline de preuve (rappels)

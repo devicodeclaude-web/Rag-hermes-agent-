@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from rag_hermes.abstention_calibration import (
     require_code_revision,
 )
 from rag_hermes.execution_receipt import run_with_receipt
+from scripts.run_g1_campaign import _check_generator_alias
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "data/results"
@@ -98,7 +100,11 @@ def main() -> int:
             "set RAG_GENERATOR_BASE_URL and RAG_GENERATOR_MODEL before running "
             "(OpenAI-compatible endpoint served by vLLM)"
         )
+    _check_generator_alias(manifest_payload["generator"], model)
 
+    index_snapshot_sha = os.environ.get("RAG_G1_INDEX_SNAPSHOT_SHA256", "")
+    if re.fullmatch(r"[0-9a-f]{64}", index_snapshot_sha) is None:
+        raise ValueError("RAG_G1_INDEX_SNAPSHOT_SHA256 must be 64 lowercase hex")
     command = [sys.executable, str(ROOT / "scripts/run_g1_campaign.py")]
     environment = {
         "PYTHONPATH": str(ROOT),
@@ -106,6 +112,7 @@ def main() -> int:
         "RAG_G1_MANIFEST": str(manifest),
         "RAG_G1_MANIFEST_PATH": manifest_attestation["path"],
         "RAG_G1_MANIFEST_SHA256": manifest_attestation["sha256"],
+        "RAG_G1_INDEX_SNAPSHOT_SHA256": index_snapshot_sha,
         "RAG_G1_OUTPUT": str(output),
         "RAG_CODE_REVISION": revision,
         "RAG_EXECUTION_RECEIPT": str(receipt),

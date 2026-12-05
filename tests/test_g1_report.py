@@ -89,6 +89,7 @@ def _build(report, records, **overrides):
         manifest=_manifest_block(),
         manifest_path="manifests/gpu/g1-human-154.json",
         manifest_sha256="a" * 64,
+        index_snapshot_sha256="e" * 64,
         code_revision="b" * 40,
         dataset_attestation={"path": "data/benchmark/dataset-v2-human-154.jsonl", "sha256": "c" * 64},
         source_attestation={"path": "data/benchmark/g1-source.jsonl", "sha256": "d" * 64},
@@ -124,6 +125,7 @@ class BuildG1ReportTests(unittest.TestCase):
         self.assertEqual(record["citations"][0]["document_id"], "guide")
         self.assertEqual(body["human_review_sample"]["answered_count"], 1)
         self.assertEqual(body["protocol"]["source_sha256"], "d" * 64)
+        self.assertEqual(body["protocol"]["index_snapshot_sha256"], "e" * 64)
         self.assertEqual(
             body["protocol"]["evaluation_protocol_status"],
             "DRAFT_not_frozen_run_is_not_pre_registered",
