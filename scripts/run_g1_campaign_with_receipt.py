@@ -32,7 +32,7 @@ from rag_hermes.abstention_calibration import (
     require_code_revision,
 )
 from rag_hermes.execution_receipt import run_with_receipt
-from scripts.run_g1_campaign import _check_generator_alias
+from scripts.run_g1_campaign import _check_generator_alias, _check_generator_url
 
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS = ROOT / "data/results"
@@ -101,6 +101,15 @@ def main() -> int:
             "(OpenAI-compatible endpoint served by vLLM)"
         )
     _check_generator_alias(manifest_payload["generator"], model)
+    try:
+        _check_generator_url(base_url)
+    except ValueError:
+        # A rejected preflight is not a new run. Do not silently destroy a
+        # valid historical receipt just because the next invocation is invalid.
+        raise ValueError(
+            "generator URL rejected before any run; an existing receipt is "
+            "from a previous run and must not be used for this attempt"
+        ) from None
 
     index_snapshot_sha = os.environ.get("RAG_G1_INDEX_SNAPSHOT_SHA256", "")
     if re.fullmatch(r"[0-9a-f]{64}", index_snapshot_sha) is None:

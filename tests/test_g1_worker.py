@@ -24,6 +24,7 @@ from scripts.run_g1_campaign import (
     _check_effective_profile,
     _check_generator_alias,
     _check_gpu_hardware,
+    _check_human_154_cases,
     _check_question_budget,
     _evaluation_manifest,
     _load_cases,
@@ -174,8 +175,54 @@ class WorkerResolutionHelpersTests(unittest.TestCase):
     def test_cases_and_evaluation_manifest_resolve(self):
         cases = _load_cases(self.dataset)
         self.assertEqual(len(cases), 154)
-        manifest = _evaluation_manifest(cases)
+        manifest = _evaluation_manifest(cases, self.corpus)
         self.assertEqual(set(manifest), {"source_revision", "corpus_manifest_sha"})
+
+    def test_dataset_corpus_identity_is_bound_to_actual_bytes(self):
+        cases = _load_cases(self.dataset)
+        with self.assertRaisesRegex(ValueError, "corpus_manifest_sha"):
+            _evaluation_manifest(cases, self.corpus + b"\n")
+        with self.assertRaisesRegex(ValueError, "source_revision"):
+            _evaluation_manifest([{**case, "source_revision": "0" * 40} for case in cases],
+                                 self.corpus)
+
+    def test_dataset_revision_must_cover_every_corpus_document(self):
+        cases = _load_cases(self.dataset)
+        rows = [json.loads(line) for line in self.corpus.decode("utf-8").splitlines()]
+        rows[0]["source_uri"] = "https://example.org/no-pinned-revision"
+        changed = ("\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n").encode()
+        digest = hashlib.sha256(changed).hexdigest()
+        repinned = [{**case, "corpus_manifest_sha": digest} for case in cases]
+        with self.assertRaisesRegex(ValueError, "source_revision"):
+            _evaluation_manifest(repinned, changed)
+
+    def test_revision_hidden_in_uri_path_is_not_the_git_selector(self):
+        cases = _load_cases(self.dataset)
+        rows = [json.loads(line) for line in self.corpus.decode("utf-8").splitlines()]
+        revision = cases[0]["source_revision"]
+        rows[0]["source_uri"] = (
+            "git+https://github.com/NousResearch/hermes-agent.git@main#"
+            f"website/docs/guide.md?note=@{revision}#ignored"
+        )
+        changed = ("\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n").encode()
+        digest = hashlib.sha256(changed).hexdigest()
+        repinned = [{**case, "corpus_manifest_sha": digest} for case in cases]
+        with self.assertRaisesRegex(ValueError, "source_revision"):
+            _evaluation_manifest(repinned, changed)
+
+    def test_human_154_requires_complete_unique_case_set(self):
+        cases = _load_cases(self.dataset)
+        _check_human_154_cases(cases)
+        with self.assertRaisesRegex(ValueError, "154"):
+            _check_human_154_cases(cases[:-1])
+        with self.assertRaisesRegex(ValueError, "unique"):
+            _check_human_154_cases([*cases[:-1], cases[0]])
+        altered = [dict(case) for case in cases]
+        simple_index = next(i for i, case in enumerate(altered) if case["category"] == "simple")
+        altered[simple_index]["category"] = "no_answer"
+        altered[simple_index]["should_abstain"] = True
+        with self.assertRaisesRegex(ValueError, "122.*32"):
+            _check_human_154_cases(altered)
 
     def test_documents_project_to_scoring_triple(self):
         documents = _load_documents(self.corpus)
@@ -204,7 +251,7 @@ class WorkerResolutionHelpersTests(unittest.TestCase):
         second["source_revision"] = "0" * 40
         payload = (_json.dumps(first) + "\n" + _json.dumps(second)).encode("utf-8")
         with self.assertRaisesRegex(ValueError, "mixes source_revision"):
-            _evaluation_manifest(_load_cases(payload))
+            _evaluation_manifest(_load_cases(payload), self.corpus)
 
     def test_freeze_check_is_noop_on_draft_and_bites_when_inconsistent(self):
         _check_protocol_freeze(
@@ -260,6 +307,13 @@ class WorkerResolutionHelpersTests(unittest.TestCase):
         self.assertEqual(actual["gpu_count"], 1)
         with self.assertRaisesRegex(ValueError, "GPU"):
             _check_gpu_hardware(manifest, "NVIDIA RTX 4090", 1, 24 * 1024**3)
+
+    def test_gpu_hardware_refuses_nonfinite_minimum(self):
+        for minimum in (float("nan"), float("inf"), -1, 0):
+            with self.subTest(minimum=minimum), self.assertRaisesRegex(ValueError, "GPU"):
+                _check_gpu_hardware({"gpu_model": "NVIDIA A40", "gpu_count": 1,
+                                     "minimum_vram_gib": minimum},
+                                    "NVIDIA A40", 1, 44 * 1024**3)
 
     def test_qdrant_keys_are_read_without_logging_them(self):
         creds = _qdrant_credentials({"RAG_QDRANT_G1_AUDIT_API_KEY": "secret-audit",
@@ -319,6 +373,42 @@ class WorkerResolutionHelpersTests(unittest.TestCase):
 
 
 class G1ReceiptEnvironmentTests(unittest.TestCase):
+    def test_invalid_url_warns_that_an_existing_receipt_is_not_from_this_run(self):
+        with TemporaryDirectory() as temp:
+            old = Path(temp) / "old-receipt.json"
+            old.write_text("previous evidence", encoding="utf-8")
+            with patch.dict(os.environ, {
+                "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1?credential=DEMO_MARKER",
+                "RAG_GENERATOR_MODEL": "qwen2.5-7b-instruct",
+                "RAG_G1_INDEX_SNAPSHOT_SHA256": "e" * 64,
+            }), patch.object(sys, "argv", [
+                "run_g1_campaign_with_receipt.py", "--code-revision", "a" * 40,
+                "--receipt", str(old),
+            ]), patch("scripts.run_g1_campaign_with_receipt.run_with_receipt") as run:
+                with self.assertRaisesRegex(ValueError, "previous run") as raised:
+                    receipt_main()
+                self.assertNotIn("DEMO_MARKER", str(raised.exception))
+                run.assert_not_called()
+            self.assertEqual(old.read_text(encoding="utf-8"), "previous evidence")
+
+    def test_receipt_refuses_secret_bearing_generator_url_before_publishing(self):
+        for url in ("http://127.0.0.1:8000/v1?credential=DEMO_MARKER",
+                    "http://user:DEMO_MARKER@127.0.0.1:8000/v1",
+                    "http://127.0.0.1:8000/v1#DEMO_MARKER",
+                    "http://127.0.0.1:8000/v1/DEMO_MARKER"):
+            with self.subTest(url=url), patch.dict(os.environ, {
+                "RAG_GENERATOR_BASE_URL": url,
+                "RAG_GENERATOR_MODEL": "qwen2.5-7b-instruct",
+                "RAG_G1_INDEX_SNAPSHOT_SHA256": "e" * 64,
+            }), patch.object(sys, "argv", [
+                "run_g1_campaign_with_receipt.py", "--code-revision", "a" * 40,
+            ]), patch(
+                "scripts.run_g1_campaign_with_receipt.run_with_receipt",
+            ) as run:
+                with self.assertRaisesRegex(ValueError, "generator URL"):
+                    receipt_main()
+                run.assert_not_called()
+
     def test_receipt_records_pinned_index_without_recording_keys(self):
         env = {
             "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",

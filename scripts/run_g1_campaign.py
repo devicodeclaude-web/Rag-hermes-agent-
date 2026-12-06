@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -43,7 +44,9 @@ from rag_hermes.abstention_calibration import (
 from rag_hermes.acl import AuthorizationContext, Chunk
 from rag_hermes.g1_audited_candidates import run_bound_audited_g1_campaign_with_records
 from rag_hermes.g1_report import build_g1_report
+from rag_hermes.generator import validate_endpoint
 from rag_hermes.ingestion import Document
+from rag_hermes.eval_corpus import corpus_manifest_payload
 from rag_hermes.qdrant_identity import validate_audit_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,6 +61,10 @@ OUTPUT = Path(
 # The G1 generator decodes at temperature 0 / max_tokens 512, identical to the G0
 # baseline receipt so the two configurations are compared under locked decoding.
 _REQUIRED_DECODING = {"temperature": 0, "max_tokens": 512}
+_SOURCE_URI_RE = re.compile(
+    r"git\+https://github\.com/NousResearch/hermes-agent\.git@"
+    r"([0-9a-f]{40})#([A-Za-z0-9_./-]+)"
+)
 
 
 def _check_effective_profile(
@@ -139,11 +146,25 @@ def _check_generator_alias(generator: Mapping[str, object], model: str) -> None:
         raise ValueError("RAG_GENERATOR_MODEL must equal manifest served_model_name")
 
 
+def _check_generator_url(base_url: str) -> None:
+    """Only a bare /v1 endpoint may be copied into an auditable receipt."""
+    try:
+        validate_endpoint(base_url)
+        parsed = urlsplit(base_url)
+    except ValueError:
+        raise ValueError("generator URL must be a bare /v1 endpoint") from None
+    if (parsed.path not in ("/v1", "/v1/") or "?" in base_url
+            or "#" in base_url or any(ord(char) < 33 or ord(char) > 126
+                                        for char in base_url)):
+        raise ValueError("generator URL must be a bare /v1 endpoint")
+
+
 def _check_gpu_hardware(
     expected: Mapping[str, object], model: str, count: int, vram_bytes: int,
 ) -> dict[str, object]:
     minimum = expected.get("minimum_vram_gib")
     if (not isinstance(minimum, (int, float)) or isinstance(minimum, bool)
+            or not math.isfinite(minimum) or minimum <= 0
             or model != expected.get("gpu_model") or count != expected.get("gpu_count")
             or vram_bytes < minimum * 1024**3):
         raise ValueError("GPU hardware does not match the G1 manifest")
@@ -382,16 +403,49 @@ def _load_cases(dataset_payload: bytes) -> list[dict[str, object]]:
     return cases
 
 
-def _evaluation_manifest(cases: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """Reconstruct the eval manifest the scorer checks each case against."""
+def _check_human_154_cases(cases: Sequence[Mapping[str, object]]) -> None:
+    """Guard the declared human-154 campaign shape before the GPU run."""
+    if len(cases) != 154:
+        raise ValueError("G1 human-154 requires exactly 154 cases")
+    ids = [case.get("case_id") for case in cases]
+    if any(type(case_id) is not str or not case_id for case_id in ids) or len(set(ids)) != 154:
+        raise ValueError("G1 human-154 requires unique nonempty case_id values")
+    simple = sum(case.get("category") == "simple" and case.get("should_abstain") is False
+                 for case in cases)
+    no_answer = sum(case.get("category") == "no_answer" and case.get("should_abstain") is True
+                    for case in cases)
+    if simple != 122 or no_answer != 32:
+        raise ValueError("G1 human-154 requires 122 simple and 32 no_answer cases")
+
+
+def _evaluation_manifest(
+    cases: Sequence[Mapping[str, object]], corpus_payload: bytes,
+) -> dict[str, str]:
+    """Bind every case's declared source identity to actual corpus bytes."""
     revisions = {str(case["source_revision"]) for case in cases}
     corpus_shas = {str(case["corpus_manifest_sha"]) for case in cases}
     if len(revisions) != 1 or len(corpus_shas) != 1:
         raise ValueError("dataset mixes source_revision/corpus_manifest_sha values")
-    return {
+    declared = {
         "source_revision": revisions.pop(),
         "corpus_manifest_sha": corpus_shas.pop(),
     }
+    actual = corpus_manifest_payload(corpus_payload)
+    for field in ("source_revision", "corpus_manifest_sha"):
+        if declared[field] != actual[field]:
+            raise ValueError(f"G1 {field} disagrees with attested corpus bytes")
+    # corpus_manifest_payload extracts the sole revision it can find, but does
+    # not reject documents with a missing/unrecognized source_uri revision.
+    for line in corpus_payload.decode("utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        source_uri = row.get("source_uri")
+        match = _SOURCE_URI_RE.fullmatch(source_uri) if isinstance(source_uri, str) else None
+        if (match is None or match.group(1) != declared["source_revision"]
+                or ".." in match.group(2).split("/")):
+            raise ValueError("G1 source_revision must match every corpus document")
+    return declared
 
 
 def _load_documents(corpus_payload: bytes) -> dict[str, dict[str, object]]:
@@ -488,13 +542,14 @@ def main() -> None:
         ROOT, ROOT / dataset_rel
     )
     cases = _load_cases(dataset_payload)
-    evaluation_manifest = _evaluation_manifest(cases)
+    _check_human_154_cases(cases)
 
     corpus_docs = manifest["corpus"]["documents"]
     if not isinstance(corpus_docs, list) or len(corpus_docs) != 1:
         raise ValueError("G1 manifest corpus.documents must list exactly one source")
     source_path = (ROOT / str(corpus_docs[0])).resolve()
     corpus_payload, source_attestation = read_repository_snapshot(ROOT, source_path)
+    evaluation_manifest = _evaluation_manifest(cases, corpus_payload)
     documents = _load_documents(corpus_payload)
     context_for_case = _public_context_factory(corpus_payload)
 
@@ -516,6 +571,7 @@ def main() -> None:
             "(OpenAI-compatible endpoint served by vLLM)"
         )
     _check_generator_alias(generator_manifest, model)
+    _check_generator_url(base_url)
     qdrant_credentials = _qdrant_credentials(os.environ, qdrant["url"])
     validate_audit_tokens(
         audit_key=qdrant_credentials["audit_api_key"],

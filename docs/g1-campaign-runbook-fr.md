@@ -72,7 +72,13 @@ d'orchestration et les helpers de résolution sont testés sur CPU
    aux clients, jamais copiées dans l'environnement attesté du reçu. Sans clés,
    seule une instance locale isolée et non authentifiée convient.
 4. **Lancer** : `PYTHONPATH=. python scripts/run_g1_campaign_with_receipt.py --code-revision <HEAD>`.
-   Rapatrier et vérifier le reçu v2 AVANT tout commit.
+   L'URL du générateur doit être un endpoint nu `/v1`, sans identifiants,
+   requête ni fragment : l'URL est inscrite dans le reçu, la clé API seulement
+   dans la variable dédiée. Si le prévol refuse l'URL, **aucun nouveau run n'a
+   eu lieu** : un ancien reçu au même chemin reste une preuve historique et ne
+   doit pas être pris pour la sortie de cet essai. Après exécution, vérifier la
+   révision et les horodatages du reçu, puis le rapatrier et le valider en v2
+   AVANT tout commit.
 
 ## Discipline de preuve (rappels)
 
