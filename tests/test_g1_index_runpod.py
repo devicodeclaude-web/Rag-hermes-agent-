@@ -49,7 +49,10 @@ class IndexG1Tests(unittest.TestCase):
     def _run(self):
         client = self.client
         events = client.events
-        embed = lambda text: ([1.0], {"1": 0.5})
+        self.embed_calls = []
+        def embed(text):
+            self.embed_calls.append(text)
+            return [1.0], {"1": 0.5}
         suite = self
 
         def provision(c, **kwargs):
@@ -60,12 +63,15 @@ class IndexG1Tests(unittest.TestCase):
         class Repository:
             def __init__(self, c, **kwargs):
                 events.append("repository")
-                suite.assertIs(kwargs["embed_hybrid"], embed)
+                suite.assertIsNot(kwargs["embed_hybrid"], embed)
+                self.embed = kwargs["embed_hybrid"]
             def replace_document(self, document, chunks):
                 events.append("ingest:" + document.document_id)
                 if client.fail_on == document.document_id:
                     raise RuntimeError("write failed")
-                client.points.extend(chunk_to_point(chunk, [1.0]) for chunk in chunks)
+                for chunk in chunks:
+                    suite.assertEqual(self.embed(chunk.text), ([1.0], {"1": 0.5}))
+                    client.points.append(chunk_to_point(chunk, [1.0]))
                 return SimpleNamespace(document_id=document.document_id, chunk_count=len(chunks))
 
         with patch.object(indexer, "provision_collection", side_effect=provision), \
@@ -80,6 +86,7 @@ class IndexG1Tests(unittest.TestCase):
         self.assertRegex(report.payload_sha256, r"^[0-9a-f]{64}$")
         self.assertEqual(self.client.events,
                          ["list", "exists", "provision", "repository", "ingest:a", "ingest:b", "audit"])
+        self.assertEqual(self.embed_calls, ["Passage a", "Passage b"])
 
     def test_existing_collection_refused_before_any_mutation(self):
         self.client.existing = True
@@ -118,6 +125,17 @@ class IndexG1Tests(unittest.TestCase):
             provision.assert_not_called()
         self.assertNotIn("list", self.client.events)
 
+    def test_sparse_failure_on_later_document_prevents_collection_creation(self):
+        def embed(text):
+            return [1.0], {} if text == "Passage b" else {"1": 0.5}
+        with patch.object(indexer, "provision_collection") as provision:
+            with self.assertRaisesRegex(ValueError, "sparse weights must be a nonempty mapping"):
+                indexer.index_documents(client=self.client, audit_client=self.client,
+                    collection="g1", documents=self.documents, chunker=chunk_document,
+                    embed_hybrid=embed, vector_size=1, specification=self.spec)
+            provision.assert_not_called()
+        self.assertNotIn("audit", self.client.events)
+
     def test_partial_failure_does_not_rollback_or_print_sha(self):
         self.client.fail_on = "b"
         with self.assertRaisesRegex(RuntimeError, "manual"):
@@ -135,7 +153,7 @@ class IndexG1Tests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "manual"):
                 indexer.index_documents(client=self.client, audit_client=self.client,
                     collection="g1", documents=self.documents, chunker=chunk_document,
-                    embed_hybrid=lambda text: ([1.0], {}), vector_size=1,
+                    embed_hybrid=lambda text: ([1.0], {"1": 0.5}), vector_size=1,
                     specification=self.spec)
 
     def test_python_runtime_rejects_non_312(self):
@@ -160,7 +178,7 @@ class IndexG1Tests(unittest.TestCase):
             manifest, documents, spec = indexer.preflight(
                 root, manifest_path, hashlib.sha256(manifest_path.read_bytes()).hexdigest(), revision)
         self.assertEqual(len(documents), 461)
-        self.assertEqual(manifest["qdrant"]["collection"], "hermes_g1_rag_human_154_v1")
+        self.assertEqual(manifest["qdrant"]["collection"], "hermes_g1_rag_human_154_v2")
         self.assertEqual(len(spec["payload_indexes"]), 11)
 
     def test_components_expose_index_only_mode(self):

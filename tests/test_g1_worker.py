@@ -506,7 +506,7 @@ class WorkerMainWiringTests(unittest.TestCase):
              patch("builtins.print"):
             worker_main()
         validate.assert_called_once_with(audit_key="secret-audit", query_key="secret-query",
-                                         collection="hermes_g1_rag_human_154_v1")
+                                         collection="hermes_g1_rag_human_154_v2")
         kwargs = execute.call_args.kwargs
         self.assertEqual(kwargs["audit_api_key"], "secret-audit")
         self.assertEqual(kwargs["query_api_key"], "secret-query")

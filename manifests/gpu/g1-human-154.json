@@ -1,5 +1,5 @@
 {
-  "job_id": "g1-rag-human-154-intermediate-v1",
+  "job_id": "g1-rag-human-154-intermediate-v2",
   "classification": "intermediate_g1_rag_campaign_not_a_pre_registered_quality_benchmark",
   "note": "Campagne G1 (RAG de production : recuperation R3 dense+sparse/RRF + barriere ACL canonique + reranking verrouille + generation citee) sur la piste humaine immuable human-154, liee a UN runtime Qdrant encadre par audit d'ouverture/cloture. Contraste avec la baseline G0 (modele seul, SANS retrieval). Ce n'est PAS un resultat de qualite pre-inscrit (docs/evaluation-protocol-v2.md est un BROUILLON) ; la correction des reponses concretes n'est pas scoree hors-ligne et attend la revue humaine aveugle >=20%.",
   "generator": {
@@ -69,7 +69,7 @@
   "qdrant": {
     "version": "1.19.0",
     "url": "http://127.0.0.1:6333",
-    "collection": "hermes_g1_rag_human_154_v1"
+    "collection": "hermes_g1_rag_human_154_v2"
   },
   "protocol": {
     "evaluation_protocol": "docs/evaluation-protocol-v2.md",

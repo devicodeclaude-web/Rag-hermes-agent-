@@ -74,7 +74,15 @@ PYTHONPATH=. .venv/bin/python scripts/run_g1_campaign_with_receipt.py --code-rev
 L'indexeur vérifie clone/manifeste/dataset/corpus/révision, les 461 documents,
 les verrous de modèles BGE et le chunker du worker ; il valide les chunks
 contre leurs documents (texte, ACL et provenance) et prépare le manifeste
-canonique avant mutation, crée dense+sparse et les index de payload, ingère avec
+canonique avant mutation, puis pré-encode une seule fois **tous** les chunks et
+valide leurs vecteurs sparse avant la création de la collection. Les vecteurs
+validés sont conservés en mémoire et réutilisés tels quels à l'ingestion :
+aucun deuxième appel au modèle ne peut introduire un sparse vide après création.
+Si l'encodeur produit de nouveau un sparse vide, l'indexeur échoue **avant**
+toute création Qdrant ; ce refus ne prouve pas que le modèle est corrigé.
+Le manifeste v2 cible `hermes_g1_rag_human_154_v2` : conserver la collection v1
+partielle intacte pour diagnostic, sans la supprimer ni la réutiliser. Après
+création dense+sparse et des index de payload, l'indexeur ingère avec
 `QdrantChunkRepository`, puis confronte l'empreinte canonique dérivée des chunks
 au scan non filtré `audit_qdrant_index`. La sortie JSON affiche
 `RAG_G1_INDEX_SNAPSHOT_SHA256`, `point_count` et `document_count` ; **ce n'est

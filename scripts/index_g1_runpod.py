@@ -101,17 +101,44 @@ def index_documents(*, client: Any, audit_client: Any, collection: str,
     # list_collections checks physical names; exists also catches a name alias.
     if collection in client.list_collections() or client.collection_exists(collection):
         raise ValueError("existing Qdrant collection/alias: refuse mutation and blind rerun")
+    # The GPU encoder can return an empty sparse mapping on a later document.
+    # Validate its exact output for every chunk BEFORE creating a collection;
+    # then replay the same vectors rather than making a second, possibly
+    # different, model call after Qdrant has been mutated.
+    encoded_chunks: list[tuple[str, list[float], dict[str, float]]] = []
+    for doc, batch in batches:
+        for chunk in batch:
+            encoded = embed_hybrid(chunk.text)
+            if not isinstance(encoded, (tuple, list)) or len(encoded) != 2:
+                raise ValueError("embed_hybrid must return a (dense, sparse) pair")
+            dense, sparse = encoded
+            if sparse is None:
+                raise ValueError("embed_hybrid must return sparse weights")
+            chunk_to_point(chunk, dense, sparse_weights=sparse)
+            encoded_chunks.append((chunk.text, list(dense), dict(sparse)))
+    next_encoded = 0
+
+    def cached_embed_hybrid(text: str) -> tuple[list[float], dict[str, float]]:
+        nonlocal next_encoded
+        if next_encoded >= len(encoded_chunks) or text != encoded_chunks[next_encoded][0]:
+            raise RuntimeError("G1 cached embedding order disagrees with the verified chunks")
+        _, dense, sparse = encoded_chunks[next_encoded]
+        next_encoded += 1
+        return dense, sparse
+
     try:
         provision_collection(client, collection=collection, vector_size=vector_size,
                              specification=specification, sparse=True,
                              _require_index_completion=True, _require_absent=True)
         repository = QdrantChunkRepository(client, collection=collection,
-                                           embed=lambda _: [], embed_hybrid=embed_hybrid,
+                                           embed=lambda _: [], embed_hybrid=cached_embed_hybrid,
                                            vector_size=vector_size)
         for doc, batch in batches:
             outcome = repository.replace_document(doc, batch)
             if outcome.document_id != doc.document_id or outcome.chunk_count != len(batch):
                 raise RuntimeError("incomplete document ingest")
+        if next_encoded != len(encoded_chunks):
+            raise RuntimeError("G1 indexer did not consume every verified embedding")
         observed = audit_qdrant_index(audit_client, collection, chunks,
                                       expected_manifest_sha256=expected.payload_sha256)
         if observed != expected:
