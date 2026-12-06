@@ -38,8 +38,20 @@ def first_empty_sparse(chunks: Iterable[Chunk], embed_hybrid: Callable) -> tuple
     return None
 
 
+_SAFE_SERIALIZER_REASONS = frozenset({
+    "vector must be a nonempty list or tuple of numbers",
+    "sparse weights must be a nonempty mapping",
+    "sparse token id must be a canonical uint32 decimal string",
+    "sparse token id is duplicated",
+    "sparse weight must be a positive real number",
+    "sparse weight is outside float32 range",
+    "sparse weight must be finite and positive in float32",
+    "sparse weights must contain at least one entry",
+})
+
+
 def repeat_sparse_probe(chunks: Iterable[Chunk], embed_hybrid: Callable, *,
-                        repetitions: int, limit: int) -> tuple[int, int, Chunk] | None:
+                        repetitions: int, limit: int) -> tuple[int, int, Chunk, str] | None:
     """Replay early passages through the same serializer, without Qdrant writes."""
     if repetitions < 1 or limit < 1:
         raise ValueError("repetitions and limit must be positive")
@@ -48,11 +60,13 @@ def repeat_sparse_probe(chunks: Iterable[Chunk], embed_hybrid: Callable, *,
         for index, chunk in enumerate(sample):
             dense, sparse = embed_hybrid(chunk.text)
             if sparse is None:
-                return repetition, index, chunk
+                return repetition, index, chunk, "sparse_weights_none"
             try:
                 chunk_to_point(chunk, dense, sparse_weights=sparse)
-            except ValueError:
-                return repetition, index, chunk
+            except ValueError as exc:
+                reason = str(exc)
+                return (repetition, index, chunk,
+                        reason if reason in _SAFE_SERIALIZER_REASONS else "unclassified_serializer_value_error")
     return None
 
 
@@ -78,10 +92,11 @@ def main(argv: list[str] | None = None) -> None:
             print(json.dumps({"status": "no_sparse_failure_on_replay", "repetitions": args.repeat,
                               "sample_size": min(args.limit, len(chunks))}, sort_keys=True))
         else:
-            repetition, index, chunk = result
+            repetition, index, chunk, failure_reason = result
             print(json.dumps({"status": "sparse_failure_on_replay", "repetition": repetition,
                               "chunk_index": index, "document_id": chunk.document_id,
-                              "chunk_id": chunk.chunk_id, "text_length": len(chunk.text)}, sort_keys=True))
+                              "chunk_id": chunk.chunk_id, "text_length": len(chunk.text),
+                              "failure_reason": failure_reason}, sort_keys=True))
         return
     result = first_empty_sparse(chunks, embed_hybrid)
     if result is None:
