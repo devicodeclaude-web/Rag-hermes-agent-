@@ -6,12 +6,14 @@ RAG_G1_MANIFEST_SHA256 and RAG_CODE_REVISION environment variables.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 from pathlib import Path
 from typing import Callable, Iterable, cast
 
 from rag_hermes.acl import Chunk
+from rag_hermes.qdrant_store import chunk_to_point
 from scripts.index_g1_runpod import ROOT, MANIFEST, preflight
 from scripts.run_g1_campaign import _build_components, _new_model_run_root
 
@@ -25,7 +27,29 @@ def first_empty_sparse(chunks: Iterable[Chunk], embed_hybrid: Callable) -> tuple
     return None
 
 
-def main() -> None:
+def repeat_sparse_probe(chunks: Iterable[Chunk], embed_hybrid: Callable, *,
+                        repetitions: int, limit: int) -> tuple[int, int, Chunk] | None:
+    """Replay early passages through the same serializer, without Qdrant writes."""
+    if repetitions < 1 or limit < 1:
+        raise ValueError("repetitions and limit must be positive")
+    sample = list(chunks)[:limit]
+    for repetition in range(1, repetitions + 1):
+        for index, chunk in enumerate(sample):
+            dense, sparse = embed_hybrid(chunk.text)
+            if sparse is None:
+                return repetition, index, chunk
+            try:
+                chunk_to_point(chunk, dense, sparse_weights=sparse)
+            except ValueError:
+                return repetition, index, chunk
+    return None
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="Read-only GPU sparse-vector diagnosis")
+    parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--limit", type=int, default=20)
+    args = parser.parse_args(argv)
     manifest, documents, _ = preflight(
         ROOT, MANIFEST, os.environ["RAG_G1_MANIFEST_SHA256"], os.environ["RAG_CODE_REVISION"]
     )
@@ -34,6 +58,18 @@ def main() -> None:
     chunker = cast(Callable, components["chunker"])
     embed_hybrid = cast(Callable, components["embed_hybrid"])
     chunks = [chunk for document in documents for chunk in chunker(document)]
+    if args.repeat > 1:
+        result = repeat_sparse_probe(chunks, embed_hybrid,
+                                     repetitions=args.repeat, limit=args.limit)
+        if result is None:
+            print(json.dumps({"status": "no_sparse_failure_on_replay", "repetitions": args.repeat,
+                              "sample_size": min(args.limit, len(chunks))}, sort_keys=True))
+        else:
+            repetition, index, chunk = result
+            print(json.dumps({"status": "sparse_failure_on_replay", "repetition": repetition,
+                              "chunk_index": index, "document_id": chunk.document_id,
+                              "chunk_id": chunk.chunk_id, "text_length": len(chunk.text)}, sort_keys=True))
+        return
     result = first_empty_sparse(chunks, embed_hybrid)
     if result is None:
         print(json.dumps({"status": "no_empty_sparse", "chunk_count": len(chunks)}, sort_keys=True))

@@ -36,6 +36,21 @@ class SparseDiagnosisTests(unittest.TestCase):
             return [1.0], {}
         self.assertEqual(first_empty_sparse(self.chunks, embed), (0, self.chunks[0]))
         self.assertEqual(seen, ["Passage a"])
+    def test_repeated_probe_catches_transient_sparse_failure(self):
+        calls = []
+        def embed(text):
+            calls.append(text)
+            return [1.0], {} if len(calls) == 4 else {"1": 0.5}
+        failure = diagnosis.repeat_sparse_probe(self.chunks, embed, repetitions=3, limit=2)
+        self.assertEqual(failure, (2, 1, self.chunks[1]))
+        self.assertEqual(len(calls), 4)
+
+    def test_repeated_probe_checks_serializer_contract(self):
+        def embed(text):
+            return [1.0], {"not-a-token-id": 0.5}
+        failure = diagnosis.repeat_sparse_probe(self.chunks, embed, repetitions=2, limit=2)
+        self.assertEqual(failure, (1, 0, self.chunks[0]))
+
     def test_command_reports_failure_identity_without_qdrant_or_full_text(self):
         output = io.StringIO()
         doc = Document(document_id="private", content="DO NOT LEAK TEXT", tenant_id="public",
@@ -47,7 +62,7 @@ class SparseDiagnosisTests(unittest.TestCase):
              patch.object(diagnosis, "_build_components", return_value={
                  "chunker": chunk_document, "embed_hybrid": lambda _: ([1.0], {})
              }), contextlib.redirect_stdout(output):
-            diagnosis.main()
+            diagnosis.main([])
         self.assertEqual(preflight.call_args.args[2:], ("sha", "rev"))
         report = json.loads(output.getvalue())
         self.assertEqual(report["status"], "empty_sparse")
