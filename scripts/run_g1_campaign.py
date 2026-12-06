@@ -289,7 +289,8 @@ def execute_g1_campaign(
     )
 
 
-def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str, object]:
+def _build_components(manifest: Mapping[str, Any], model_root: Path,
+                      *, index_only: bool = False) -> dict[str, object]:
     """Build the REAL GPU components. External only: imports torch/FlagEmbedding.
 
     Mirrors scripts/run_bge_gpu_smoke.py for the encoder/reranker and
@@ -300,7 +301,9 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
     os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "0"
     from huggingface_hub import snapshot_download
     from transformers import AutoTokenizer
-    from FlagEmbedding import BGEM3FlagModel, FlagReranker
+    from FlagEmbedding import BGEM3FlagModel
+    if not index_only:
+        from FlagEmbedding import FlagReranker
 
     from rag_hermes.abstention_calibration import read_model_lock_snapshots
     from rag_hermes.generator import OpenAICompatibleGenerator
@@ -346,6 +349,11 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path) -> dict[str
         sparse = {str(key): float(value) for key, value in output["lexical_weights"][0].items()}
         return dense, sparse
 
+    if index_only:
+        if (_verify_locked_files(emb_dir, emb_lock) != emb_verified
+                or _verify_locked_files(rerank_dir, rerank_lock) != rerank_verified):
+            raise ValueError("locked model bytes changed during initialization")
+        return {"chunker": chunker, "embed_hybrid": embed_hybrid}
     reranker = FlagReranker(str(rerank_dir), use_fp16=True, device="cuda")
     if (_verify_locked_files(emb_dir, emb_lock) != emb_verified
             or _verify_locked_files(rerank_dir, rerank_lock) != rerank_verified):

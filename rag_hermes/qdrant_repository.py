@@ -626,8 +626,8 @@ class QdrantChunkRepository:
             seen_offsets.add(next_offset)
             offset = next_offset
 
+    @staticmethod
     def _assert_chunk_matches_document(
-        self,
         snapshot: _DocumentSnapshot,
         chunk: Chunk,
     ) -> None:

@@ -47,6 +47,45 @@ d'orchestration et les helpers de résolution sont testés sur CPU
 
 ### Étapes externes restantes (pod)
 
+**Aucun pod n'est présumé prêt.** Sur un pod x86_64 avec **une NVIDIA A40**
+(≥40 GiB), Python **3.12**, CUDA et Qdrant **1.19.0** accessible seulement sur
+`127.0.0.1:6333` (ne pas publier le port), partir d'un clone propre du commit
+contenant ce parcours. Installer les dépendances GPU du dépôt dans un venv Python
+3.12 avec `python3.12 -m venv .venv` puis
+`.venv/bin/python -m pip install --require-hashes -r requirements-gpu.lock.txt`.
+Vérifier le serveur Qdrant, sa version, sa portée loopback et les permissions
+avant d'exécuter : ce script ne démarre pas Qdrant, n'installe pas CUDA et ne
+crée pas de pod. La collection nommée dans le manifeste doit être **absente**,
+y compris comme alias ; ne pas effacer une collection existante pour la réutiliser.
+
+```bash
+# Depuis la racine du clone propre SUR LE POD (pas sur l'hôte CPU).
+export RAG_CODE_REVISION="$(git rev-parse HEAD)"
+export RAG_G1_MANIFEST_SHA256="$(sha256sum manifests/gpu/g1-human-154.json | cut -d' ' -f1)"
+PYTHONPATH=. .venv/bin/python scripts/index_g1_runpod.py
+# Si, et seulement si, le script sort sans erreur et affiche un SHA audité :
+export RAG_G1_INDEX_SNAPSHOT_SHA256='<SHA affiché par le script>'
+# Après contrôle indépendant de la configuration réelle du serveur vLLM :
+export RAG_GENERATOR_BASE_URL='http://127.0.0.1:8000/v1'
+export RAG_GENERATOR_MODEL='qwen2.5-7b-instruct'
+PYTHONPATH=. .venv/bin/python scripts/run_g1_campaign_with_receipt.py --code-revision "$RAG_CODE_REVISION"
+```
+
+L'indexeur vérifie clone/manifeste/dataset/corpus/révision, les 461 documents,
+les verrous de modèles BGE et le chunker du worker ; il valide les chunks
+contre leurs documents (texte, ACL et provenance) et prépare le manifeste
+canonique avant mutation, crée dense+sparse et les index de payload, ingère avec
+`QdrantChunkRepository`, puis confronte l'empreinte canonique dérivée des chunks
+au scan non filtré `audit_qdrant_index`. La sortie JSON affiche
+`RAG_G1_INDEX_SNAPSHOT_SHA256`, `point_count` et `document_count` ; **ce n'est
+pas un reçu GPU**. L'empreinte concerne les payloads/IDs, pas les vecteurs.
+**Pas de rollback** : une erreur après création peut laisser une collection
+partielle ; inspecter manuellement, ne jamais relancer aveuglément ni prendre
+une sortie ancienne pour un succès. La méthode de blocage effectif des écritures
+Qdrant pendant toute la campagne (audit ouverture/clôture insuffisant) et
+l'identité du checkpoint réellement servi par vLLM restent à vérifier et à
+consigner séparément. Le protocole est encore **DRAFT**.
+
 1. **Index Qdrant** : ingérer le corpus `human-154`
    (`data/generated/hermes_public_documents-human-154.jsonl`) dans la collection du
    manifeste, vecteurs dense+sparse BGE-M3, payloads ACL complets et index payload
