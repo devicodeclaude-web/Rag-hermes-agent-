@@ -278,7 +278,7 @@ class WorkerResolutionHelpersTests(unittest.TestCase):
         _check_effective_profile(manifest["hybrid"], manifest)
         for block, key, bad in (
             ("retrieval", "stage", "R2"), ("retrieval", "reranked", False),
-            ("embedding", "precision", "fp32"),
+            ("embedding", "precision", "fp16"),
             ("embedding", "batch_size", 4),
             ("reranker", "precision", "fp32"),
             ("reranker", "truncation_policy", "truncate"),

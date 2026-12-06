@@ -125,14 +125,44 @@ class IndexG1Tests(unittest.TestCase):
             provision.assert_not_called()
         self.assertNotIn("list", self.client.events)
 
-    def test_sparse_failure_on_later_document_prevents_collection_creation(self):
+    def test_empty_sparse_chunk_is_indexed_dense_only(self):
+        events = self.client.events
+        points = self.client.points
         def embed(text):
             return [1.0], {} if text == "Passage b" else {"1": 0.5}
+
+        def provision(c, **kwargs):
+            events.append("provision")
+
+        class Repository:
+            def __init__(self, c, **kwargs):
+                events.append("repository")
+                self.embed = kwargs["embed_hybrid"]
+            def replace_document(self, document, chunks):
+                events.append("ingest:" + document.document_id)
+                for chunk in chunks:
+                    self.embed(chunk.text)
+                    points.append(chunk_to_point(chunk, [1.0]))
+                return SimpleNamespace(document_id=document.document_id, chunk_count=len(chunks))
+
+        with patch.object(indexer, "provision_collection", side_effect=provision), \
+             patch.object(indexer, "QdrantChunkRepository", Repository):
+            report = indexer.index_documents(client=self.client, audit_client=self.client,
+                collection="g1", documents=self.documents, chunker=chunk_document,
+                embed_hybrid=embed, vector_size=1, specification=self.spec)
+        # An empty sparse mapping is NOT a failure: the collection is created and
+        # both documents are ingested (the empty-sparse chunk is dense-only).
+        self.assertEqual(report.point_count, 2)
+        self.assertIn("provision", events)
+        self.assertEqual([x for x in events if x.startswith("ingest:")], ["ingest:a", "ingest:b"])
+
+    def test_none_sparse_still_fails_before_any_mutation(self):
         with patch.object(indexer, "provision_collection") as provision:
-            with self.assertRaisesRegex(ValueError, "sparse weights must be a nonempty mapping"):
+            with self.assertRaisesRegex(ValueError, "sparse weights"):
                 indexer.index_documents(client=self.client, audit_client=self.client,
                     collection="g1", documents=self.documents, chunker=chunk_document,
-                    embed_hybrid=embed, vector_size=1, specification=self.spec)
+                    embed_hybrid=lambda text: ([1.0], None), vector_size=1,
+                    specification=self.spec)
             provision.assert_not_called()
         self.assertNotIn("audit", self.client.events)
 

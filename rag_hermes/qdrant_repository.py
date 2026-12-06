@@ -746,8 +746,15 @@ class QdrantChunkRepository:
         return decoded
 
     def _assert_point_vector(self, vector: object) -> None:
-        expected_names = {"dense", "sparse"} if self._embed_hybrid else {"dense"}
-        if type(vector) is not dict or set(vector) != expected_names:
+        if type(vector) is not dict:
+            raise ValueError("point vectors do not match the collection schema")
+        names = set(vector)
+        if self._embed_hybrid:
+            # Hybrid points carry dense+sparse, EXCEPT a chunk with no lexical
+            # signal, which is legitimately stored dense-only (empty sparse).
+            if names not in ({"dense"}, {"dense", "sparse"}):
+                raise ValueError("point vectors do not match the collection schema")
+        elif names != {"dense"}:
             raise ValueError("point vectors do not match the collection schema")
         dense = vector["dense"]
         if (
@@ -761,7 +768,7 @@ class QdrantChunkRepository:
             raise ValueError("dense vector must be a nonempty list of finite numbers")
         if self._vector_size is not None and len(dense) != self._vector_size:
             raise ValueError("dense vector size does not match the collection")
-        if "sparse" not in expected_names:
+        if "sparse" not in names:
             return
         sparse = vector["sparse"]
         if type(sparse) is not dict or set(sparse) != {"indices", "values"}:
@@ -892,7 +899,14 @@ class QdrantChunkRepository:
                 dense, sparse = encoded
                 if sparse is None:
                     raise ValueError("embed_hybrid must return sparse weights")
-                built.append(chunk_to_point(chunk, dense, sparse_weights=sparse))
+                if sparse:
+                    built.append(chunk_to_point(chunk, dense, sparse_weights=sparse))
+                else:
+                    # A chunk whose lexical head yields no positive weight has an
+                    # empty mapping: store it dense-only (Qdrant allows a point
+                    # without its sparse vector). None stays an error above, so a
+                    # genuinely missing encoder output is never silently accepted.
+                    built.append(chunk_to_point(chunk, dense))
         # Write the validated projection, so what was checked is what is sent.
         points = [
             self._assert_point_matches_document(snapshot, point) for point in built
@@ -1069,16 +1083,23 @@ class QdrantChunkRepository:
             or any(type(value) not in (int, float) or not math.isfinite(value) for value in dense)
         ):
             raise ValueError("hybrid query dense vector is invalid")
-        lexical_weights_to_sparse_vector(sparse)
-        query_sparse = getattr(self._client, "query_sparse", None)
-        if not callable(query_sparse):
-            raise RuntimeError("Qdrant client must implement query_sparse")
+        if sparse is None:
+            raise ValueError("hybrid query must return sparse weights")
         dense_hits = self._client.query(
             self._collection, dense, query_filter=build_qdrant_filter(context), limit=40,
         )
-        sparse_hits = query_sparse(
-            self._collection, sparse, context=context, limit=40,
-        )
+        if sparse:
+            lexical_weights_to_sparse_vector(sparse)
+            query_sparse = getattr(self._client, "query_sparse", None)
+            if not callable(query_sparse):
+                raise RuntimeError("Qdrant client must implement query_sparse")
+            sparse_hits = query_sparse(
+                self._collection, sparse, context=context, limit=40,
+            )
+        else:
+            # A question with no lexical signal has no sparse lane: fall back to
+            # dense-only retrieval rather than failing the whole query.
+            sparse_hits = []
         scores: dict[str, float] = {}
         chunks: dict[str, Chunk] = {}
         payloads: dict[str, str] = {}

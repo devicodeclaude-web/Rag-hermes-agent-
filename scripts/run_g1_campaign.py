@@ -85,7 +85,7 @@ def _check_effective_profile(
     blocks = {
         "retrieval": {"stage": "R3", "reranked": True},
         "embedding": {
-            "precision": "fp16", "batch_size": 1, "dense_dimension": 1024,
+            "precision": "fp32", "batch_size": 1, "dense_dimension": 1024,
             "return_dense": True, "return_sparse": True,
             "return_colbert_vecs": False,
         },
@@ -337,8 +337,8 @@ def _build_components(manifest: Mapping[str, Any], model_root: Path,
         tokenizer_name=chunking["tokenizer"],
         tokenizer_revision=chunking["tokenizer_revision"],
     )
-    embedder = BGEM3FlagModel(str(emb_dir), use_fp16=True, device="cuda")
     embedding = manifest["embedding"]
+    embedder = BGEM3FlagModel(str(emb_dir), use_fp16=(embedding["precision"] == "fp16"), device="cuda")
 
     def embed_hybrid(query: str) -> tuple[list[float], dict[str, float]]:
         output = embedder.encode(

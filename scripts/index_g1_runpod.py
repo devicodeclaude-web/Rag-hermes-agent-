@@ -114,7 +114,12 @@ def index_documents(*, client: Any, audit_client: Any, collection: str,
             dense, sparse = encoded
             if sparse is None:
                 raise ValueError("embed_hybrid must return sparse weights")
-            chunk_to_point(chunk, dense, sparse_weights=sparse)
+            # Validate the exact vectors (empty sparse -> dense-only point), so a
+            # malformed vector aborts BEFORE any collection is created.
+            if sparse:
+                chunk_to_point(chunk, dense, sparse_weights=sparse)
+            else:
+                chunk_to_point(chunk, dense)
             encoded_chunks.append((chunk.text, list(dense), dict(sparse)))
     next_encoded = 0
 
