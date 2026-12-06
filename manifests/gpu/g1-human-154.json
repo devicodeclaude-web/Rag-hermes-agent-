@@ -23,7 +23,7 @@
     "reranker_lock": "manifests/locks/bge-reranker-v2-m3.lock.json"
   },
   "embedding": {
-    "precision": "fp16",
+    "precision": "fp32",
     "dense_dimension": 1024,
     "return_dense": true,
     "return_sparse": true,

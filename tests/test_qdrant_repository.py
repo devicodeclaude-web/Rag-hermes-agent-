@@ -514,6 +514,20 @@ class QdrantChunkRepositoryTests(unittest.TestCase):
         self.assertEqual(client.upserted, [])
         self.assertEqual(client.deleted, [])
 
+    def test_hybrid_ingestion_stores_dense_only_when_sparse_is_empty(self) -> None:
+        client = FakeHybridClient()
+        repository = QdrantChunkRepository(
+            client, collection="hermes_chunks_v1", embed=lambda text: [1.0, 0.0],
+            embed_hybrid=lambda text: ([1.0, 0.0], {}),
+        )
+        chunks = chunk_document(self.document, max_tokens=4, overlap_tokens=0)
+        report = repository.replace_document(self.document, chunks)
+        self.assertEqual(report.chunk_count, len(chunks))
+        self.assertEqual(len(client.upserted), 1)
+        for point in client.upserted[0][1]:
+            # A chunk with no lexical signal is stored dense-only (no sparse key).
+            self.assertEqual(point["vector"], {"dense": [1.0, 0.0]})
+
     def test_hybrid_ingestion_rejects_a_missing_sparse_vector(self) -> None:
         client = FakeHybridClient()
         repository = QdrantChunkRepository(

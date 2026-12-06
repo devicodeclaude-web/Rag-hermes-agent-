@@ -69,6 +69,20 @@ class HybridCandidateTests(unittest.TestCase):
             {"key": "tenant_id", "match": {"value": "alpha"}},
         )
 
+    def test_empty_query_sparse_falls_back_to_dense_only(self) -> None:
+        self.repo = QdrantChunkRepository(
+            self.client, collection="chunks", embed=lambda text: [1.0, 0.0],
+            embed_hybrid=lambda text: ([1.0, 0.0], {}),
+        )
+        a, b = (self.point(value) for value in ("a", "b"))
+        self.client.dense_results = [{**a, "score": 0.9}, {**b, "score": 0.8}]
+        self.client.sparse_results = [{**b, "score": 8.0}]  # must be ignored
+        ranked = self.repo.hybrid_candidates("question", context=self.context, output_limit=2)
+        # No lexical lane: ranking comes from the dense lane only, and the sparse
+        # query is never issued.
+        self.assertEqual([item.chunk.document_id for item in ranked], ["a", "b"])
+        self.assertEqual(self.client.sparse_queries, [])
+
     def test_unauthorized_top_candidate_does_not_hide_authorized_one(self) -> None:
         foreign, valid = self.point("foreign", tenant="beta"), self.point("valid")
         self.client.dense_results = [{**foreign, "score": 0.9}, {**valid, "score": 0.8}]
