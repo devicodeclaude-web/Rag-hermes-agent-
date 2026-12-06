@@ -129,6 +129,7 @@ def provision_collection(
     sparse: bool = False,
     _require_existing: bool = False,
     _require_index_completion: bool = False,
+    _require_absent: bool = False,
 ) -> dict[str, Any]:
     """Create an absent Qdrant collection and its declared payload indexes."""
     collection = collection.strip()
@@ -142,14 +143,19 @@ def provision_collection(
     indexes = _validated_indexes(specification)
 
     existing = client.collection_exists(collection)
+    if _require_absent and existing:
+        raise QdrantProvisionError("existing collection cannot be mutated by one-shot provisioning")
     if _require_existing and not existing:
         raise QdrantProvisionError("collection disappeared after generation creation")
     created_collection = not existing
     if created_collection:
         if sparse:
-            client.create_collection(collection, vector_size=vector_size, sparse=True)
+            creation = client.create_collection(collection, vector_size=vector_size, sparse=True)
         else:
-            client.create_collection(collection, vector_size=vector_size)
+            creation = client.create_collection(collection, vector_size=vector_size)
+        if _require_absent and (type(creation) is not dict or creation.get("status") != "ok"
+                                or creation.get("result") is not True):
+            raise QdrantProvisionError("collection creation unconfirmed; inspect manually before retry")
         existing_schema: dict[str, Any] = {}
     else:
         metadata = client.get_collection(collection)

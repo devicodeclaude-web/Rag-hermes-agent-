@@ -1,0 +1,80 @@
+{
+  "job_id": "g1-rag-human-154-intermediate-v2",
+  "classification": "intermediate_g1_rag_campaign_not_a_pre_registered_quality_benchmark",
+  "note": "Campagne G1 (RAG de production : recuperation R3 dense+sparse/RRF + barriere ACL canonique + reranking verrouille + generation citee) sur la piste humaine immuable human-154, liee a UN runtime Qdrant encadre par audit d'ouverture/cloture. Contraste avec la baseline G0 (modele seul, SANS retrieval). Ce n'est PAS un resultat de qualite pre-inscrit (docs/evaluation-protocol-v2.md est un BROUILLON) ; la correction des reponses concretes n'est pas scoree hors-ligne et attend la revue humaine aveugle >=20%.",
+  "generator": {
+    "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+    "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "engine": "vllm",
+    "quantization": "none",
+    "served_model_name": "qwen2.5-7b-instruct",
+    "decoding": {
+      "temperature": 0,
+      "max_tokens": 512
+    }
+  },
+  "hardware": {
+    "gpu_model": "NVIDIA A40",
+    "gpu_count": 1,
+    "minimum_vram_gib": 40
+  },
+  "models": {
+    "embedding_lock": "manifests/locks/bge-m3.lock.json",
+    "reranker_lock": "manifests/locks/bge-reranker-v2-m3.lock.json"
+  },
+  "embedding": {
+    "precision": "fp16",
+    "dense_dimension": 1024,
+    "return_dense": true,
+    "return_sparse": true,
+    "return_colbert_vecs": false,
+    "batch_size": 1,
+    "max_length": 1024
+  },
+  "chunking": {
+    "tokenizer": "BAAI/bge-reranker-v2-m3",
+    "tokenizer_revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e",
+    "question_max_tokens": 96,
+    "passage_max_tokens": 384,
+    "overlap_tokens": 64,
+    "special_token_reserve": 32
+  },
+  "reranker": {
+    "precision": "fp16",
+    "batch_size": 1,
+    "max_length": 512,
+    "truncation_policy": "reject"
+  },
+  "hybrid": {
+    "dense_candidates": 40,
+    "sparse_candidates": 40,
+    "fusion": "weighted_reciprocal_rank_fusion",
+    "fusion_k": 60,
+    "dense_weight": 1.0,
+    "sparse_weight": 1.0,
+    "reranker_candidates": 20,
+    "deduplication_key": "chunk_id"
+  },
+  "retrieval": {
+    "stage": "R3",
+    "top_k": 8,
+    "reranked": true
+  },
+  "corpus": {
+    "documents": ["data/generated/hermes_public_documents-human-154.jsonl"],
+    "questions": "data/benchmark/dataset-v2-human-154.jsonl",
+    "question_format": "evaluation_v2",
+    "track_note": "154 cas humains (122 answerable 'simple' + 32 'no_answer' a abstention requise)."
+  },
+  "qdrant": {
+    "version": "1.19.0",
+    "url": "http://127.0.0.1:6333",
+    "collection": "hermes_g1_rag_human_154_v2"
+  },
+  "protocol": {
+    "evaluation_protocol": "docs/evaluation-protocol-v2.md",
+    "evaluation_protocol_status": "DRAFT_not_frozen_run_is_not_pre_registered",
+    "acceptance_criteria": "docs/acceptance-criteria.md",
+    "configuration": "G1"
+  }
+}
