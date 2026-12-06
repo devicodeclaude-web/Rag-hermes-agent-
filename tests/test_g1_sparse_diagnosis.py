@@ -1,0 +1,59 @@
+"""Read-only G1 sparse-embedding diagnosis, CPU tests."""
+import contextlib
+import io
+import json
+import unittest
+from unittest.mock import patch
+from rag_hermes.ingestion import Document, chunk_document
+from scripts import diagnose_g1_sparse as diagnosis
+from scripts.diagnose_g1_sparse import first_empty_sparse
+
+
+class SparseDiagnosisTests(unittest.TestCase):
+    def setUp(self):
+        docs = [Document(document_id=name, content=f"Passage {name}", tenant_id="public",
+                         visibility="public", owner_id="system", allowed_groups=(),
+                         allowed_users=(), classification=0, doc_version=1,
+                         source_uri=f"file:///{name}") for name in ("a", "b")]
+        self.chunks = [chunk_document(d)[0] for d in docs]
+
+    def test_returns_first_empty_chunk_without_writing(self):
+        seen = []
+        def embed(text):
+            seen.append(text)
+            return [1.0], {} if text == "Passage b" else {"1": 0.5}
+        result = first_empty_sparse(self.chunks, embed)
+        self.assertEqual(result, (1, self.chunks[1]))
+        self.assertEqual(seen, ["Passage a", "Passage b"])
+
+    def test_returns_none_when_all_sparse_vectors_are_nonempty(self):
+        self.assertIsNone(first_empty_sparse(self.chunks, lambda text: ([1.0], {"1": 0.5})))
+
+    def test_does_not_encode_after_first_failure(self):
+        seen = []
+        def embed(text):
+            seen.append(text)
+            return [1.0], {}
+        self.assertEqual(first_empty_sparse(self.chunks, embed), (0, self.chunks[0]))
+        self.assertEqual(seen, ["Passage a"])
+    def test_command_reports_failure_identity_without_qdrant_or_full_text(self):
+        output = io.StringIO()
+        doc = Document(document_id="private", content="DO NOT LEAK TEXT", tenant_id="public",
+                       visibility="public", owner_id="system", allowed_groups=(),
+                       allowed_users=(), classification=0, doc_version=1,
+                       source_uri="file:///private")
+        with patch.dict("os.environ", {"RAG_G1_MANIFEST_SHA256": "sha", "RAG_CODE_REVISION": "rev"}), \
+             patch.object(diagnosis, "preflight", return_value=({}, [doc], {})) as preflight, \
+             patch.object(diagnosis, "_build_components", return_value={
+                 "chunker": chunk_document, "embed_hybrid": lambda _: ([1.0], {})
+             }), contextlib.redirect_stdout(output):
+            diagnosis.main()
+        self.assertEqual(preflight.call_args.args[2:], ("sha", "rev"))
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["status"], "empty_sparse")
+        self.assertEqual(report["document_id"], "private")
+        self.assertNotIn("DO NOT LEAK TEXT", output.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
