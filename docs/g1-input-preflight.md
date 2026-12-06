@@ -50,35 +50,43 @@ mémoire**, pas une campagne générative G1, et son seuil de qualité n'est pas
 preuve de production. Le jeu QA actif de 300 cas est une piste distincte du
 snapshot `human-154` utilisé ici.
 
-État vérifié lors de la création de ce prévol : le reçu BGE-M3 v2 est lisible et
-son dataset atteste le SHA-256 du snapshot suivi par git. Il n'existe **pas de
-reçu G0 v2 valide** dans `data/results/` : le précédent artefact erroné a été
-retiré ; le run G0 avec capture des réponses reste à refaire sur GPU externe,
-par transfert du fichier réel et validation avec `load_consumable_receipt_v2`.
-Le script affiche donc `missing_verified_g0_receipt` et sort avec le code 1.
+État à revérifier à chaque reprise : les reçus v2 BGE-M3 et G0 sont présents
+et lisibles par `load_consumable_receipt_v2`. Le reçu G0 contient les **154
+sorties textuelles** ; son statut reste `infrastructure_smoke_only` et
+`quality_gate_passed=false`. Sur l'état courant, le prévol retourne
+`inputs_aligned=true`, `dataset_cases=154`, `blockers=[]` et le code 0.
+L'ancien constat `missing_verified_g0_receipt` ne s'applique plus. Cet
+alignement ne transforme ni G0 en benchmark de qualité ni les sorties G0 en
+candidats à reclasser ; il ne constitue pas un reçu G1.
 
-Après réception d'un vrai reçu G0, l'ordre de travail G1 reste :
+Après cet alignement, l'ordre de travail G1 est :
 
-1. La fenêtre `run_audited_g1_candidate_window` assemble dense+sparse/RRF,
-   recontrôle canonique et reranking entre deux audits de payload. La voie
-   `run_bound_audited_g1_campaign` possède désormais ce même runtime pour toute
-   une campagne CPU : même URL/collection, source épinglée, copie immuable des
-   documents scorés, reranker, générateur et session d'audit, sans `answer_fn`
-   arbitraire. Elle produit un rapport du scoreur seulement après l'audit de
-   clôture. Ce n'est toujours ni un reçu G1, ni une calibration d'abstention,
-   ni une preuve que les vecteurs ou les écritures sont figés.
-2. Sur un index Qdrant contrôlé, exécuter ce pilote avec modèle/encodeur,
-   reranker et générateur réels épinglés. La session vérifie les points et
-   payloads, mais **n'empêche pas les écritures** ; deux clients construits depuis
-   la même URL ne prouvent pas l'identité du serveur. L'audit ne compare pas les
-   vecteurs et les modèles injectés ne sont pas sandboxés.
-3. Construire le runner autonome et produire un reçu G1 avec réponses et
-   citations par cas, erreurs terminales et provenance vérifiables ; comparer
-   ensuite G0/G1 sur les mêmes cas, puis faire la revue humaine aveugle. Une
-   exécution sur `human-154` avant gel du protocole v2 est un **essai
-   d'infrastructure**, pas une mesure de qualité pré-inscrite. Les seuils et le
-   gel nécessitent l'accord humain ; la couverture privée/contradictions/
-   injections de la piste finale reste à qualifier séparément.
+1. **Câblage CPU existant** : la fenêtre candidate G1 et
+   `run_bound_audited_g1_campaign_with_records` couvrent R3 dense+sparse/RRF,
+   barrière ACL canonique, reranking, génération citée et audits d'ouverture/
+   clôture sur un même runtime Qdrant. Les tests CPU utilisent aussi des
+   composants factices : ils ne prouvent pas l'exécution des vrais modèles.
+2. **Runner autonome existant, non exécuté sur GPU ici** :
+   `scripts/run_g1_campaign.py`, `scripts/run_g1_campaign_with_receipt.py` et
+   `manifests/gpu/g1-human-154.json` préparent une campagne G1 avec captures
+   par cas et reçu `gpu_execution_receipt.v2`. Leur lancement externe, les
+   variables nécessaires et la vérification du reçu sont décrits dans
+   `docs/g1-campaign-runbook-fr.md`. Un chemin de staging ou un rapport CPU
+   n'est pas le reçu consommable d'une campagne GPU/Qdrant.
+3. **Preuves externes encore nécessaires** : ingérer le corpus figé dans
+   Qdrant, épingler l'empreinte du snapshot d'index, empêcher les écritures
+   durant la campagne, contrôler les octets BGE chargés et établir séparément
+   l'identité du checkpoint réellement servi par le générateur. L'audit G1
+   compare les points et payloads, **pas les vecteurs** ; il n'empêche pas à
+   lui seul les écritures. Rapatrier le fichier de reçu G1 réel, puis le
+   vérifier avec `load_consumable_receipt_v2` avant tout bilan.
+4. **Comparaison de qualité distincte** : même jeu de cas, protocole gelé en
+   amont et revue humaine aveugle des réponses/citations. Une exécution G1 sur
+   `human-154` sous le protocole v2 encore brouillon reste un essai
+   intermédiaire, pas une mesure de qualité pré-inscrite. Les seuils et le gel
+   nécessitent leurs validations humaines ; la piste privée finale reste
+   à qualifier séparément.
 
-Ne pas louer de GPU pour G1 tant que le pipeline R3 et le reçu G1 ne sont pas
-implémentés et testés. Ne pas assimiler la suite CPU à une preuve GPU.
+Ne pas relancer G0 à cause de l'ancienne mention de reçu absent, ni louer un GPU
+pour « finir d'écrire » un runner déjà implémenté. Ne pas assimiler le prévol
+ou les tests CPU à une preuve GPU/Qdrant.

@@ -3,9 +3,8 @@
 Pure function (no git, no network, no IO): the worker gathers the attestations
 and identities, runs the bound audited campaign, then hands the resulting
 `EvaluationReport` and the `G1AnswerRecord` tuple here. The report is the body a
-`gpu_execution_receipt.v2` wraps (the intended wrapper
-scripts/run_g1_campaign_with_receipt.py is specified in the runbook and not yet
-implemented; the GPU+Qdrant worker runs externally).
+`gpu_execution_receipt.v2` wraps via
+scripts/run_g1_campaign_with_receipt.py (the GPU+Qdrant worker runs externally).
 
 G1 is the RAG path (retrieval R3 + canonical ACL barrier + generation with
 citations). It is contrasted with the no-retrieval G0 baseline. This report
@@ -15,6 +14,7 @@ campaign is wiring + measurement evidence, not a pre-registered quality verdict.
 """
 from __future__ import annotations
 
+import re
 import time
 from typing import Mapping, Sequence
 
@@ -46,6 +46,7 @@ def build_g1_report(
     manifest: Mapping[str, object],
     manifest_path: str,
     manifest_sha256: str,
+    index_snapshot_sha256: str,
     code_revision: str,
     dataset_attestation: Mapping[str, str],
     source_attestation: Mapping[str, str],
@@ -65,6 +66,8 @@ def build_g1_report(
     """
     if type(report) is not EvaluationReport:
         raise ValueError("report must be an EvaluationReport")
+    if re.fullmatch(r"[0-9a-f]{64}", index_snapshot_sha256) is None:
+        raise ValueError("index_snapshot_sha256 must be 64 lowercase hex")
     protocol_raw = manifest.get("protocol")
     protocol: dict[str, object] = protocol_raw if isinstance(protocol_raw, dict) else {}
     terminal_statuses = [
@@ -102,6 +105,7 @@ def build_g1_report(
         "protocol": {
             "manifest_path": manifest_path,
             "manifest_sha256": manifest_sha256,
+            "index_snapshot_sha256": index_snapshot_sha256,
             "dataset_path": dataset_attestation["path"],
             "dataset_sha256": dataset_attestation["sha256"],
             "source_path": source_attestation["path"],
@@ -164,8 +168,11 @@ def build_g1_report(
             "generation); answer correctness is NOT scored offline and awaits "
             "blind human review of answer_records.",
             "The closing index audit confirms the session's collection matched the "
-            "pinned manifest at both ends; it does not freeze writes, compare "
+            "pinned index_snapshot_sha256 at both ends; it does not freeze writes, compare "
             "vectors, or prove the served model identity.",
+            "The generator alias is checked against the manifest, but the remote "
+            "endpoint's served checkpoint/revision is NOT attested by this receipt; "
+            "served_checkpoint_verified is false.",
             "docs/evaluation-protocol-v2.md is a DRAFT; this run is a bound audited "
             "campaign (wiring + measurement), NOT a pre-registered quality result.",
             "backend_error cases keep their place in the case total and count as a "

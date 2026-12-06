@@ -23,35 +23,101 @@ R3 + barrière ACL canonique + génération citée) sur la piste humaine immuabl
 - `rag_hermes/execution_receipt.run_with_receipt` encapsule n'importe quel worker
   en reçu v2 auto-vérifiant (déjà utilisé par G0 et BGE).
 
-## Ce qui reste à câbler (exécution EXTERNE, GPU + Qdrant)
+## Worker/wrapper/manifest : IMPLÉMENTÉS (exécution EXTERNE, GPU + Qdrant)
 
-Le worker réel n'est pas exécutable sur l'hôte Hermes (pas de GPU, pas de Qdrant).
-Il s'exécute sur le pod, calqué sur `scripts/run_bge_gpu_smoke.py` (modèles) et
-`scripts/run_closed_book_campaign.py` (reçu) :
+Le worker, son wrapper et le manifeste existent dans le repo. Leur cœur
+d'orchestration et les helpers de résolution sont testés sur CPU
+(`tests/test_g1_worker.py`) ; seuls la construction des modèles réels
+(`_build_components`) et le dialogue avec un Qdrant vivant s'exécutent sur le pod.
 
-1. **Index Qdrant** : ingérer le corpus `human-154` dans une collection dédiée,
-   vecteurs dense+sparse BGE-M3, payloads ACL complets et index payload
+- `scripts/run_g1_campaign.py` : `execute_g1_campaign(...)` (cœur SANS IO, testé)
+  enchaîne `run_bound_audited_g1_campaign_with_records` puis `build_g1_report`.
+  `main()` résout manifeste/dataset/corpus/protocole/git (helpers `_load_cases`,
+  `_evaluation_manifest`, `_load_documents`, `_public_context_factory`,
+  `_check_protocol_freeze` — testés contre les vrais fichiers human-154), construit
+  les composants réels via `_build_components` (BGE-M3 + BGE-reranker + générateur
+  vLLM `OpenAICompatibleGenerator`, décodage `temperature:0, max_tokens:512`), puis
+  publie le rapport de staging (`RAG_G1_OUTPUT`) atomiquement.
+- `scripts/run_g1_campaign_with_receipt.py` : wrapper calqué sur
+  `run_closed_book_campaign.py` ; passe manifeste attesté + révision propre +
+  chemins protégés (manifeste, dataset, corpus) à `run_with_receipt`.
+- `manifests/gpu/g1-human-154.json` : générateur (= reçu G0), modèles BGE verrouillés,
+  chunking, hybride RRF, `retrieval` (R3, top-8), `qdrant.collection`, `protocol`
+  (DRAFT, non gelé).
+
+### Étapes externes restantes (pod)
+
+**Aucun pod n'est présumé prêt.** Sur un pod x86_64 avec **une NVIDIA A40**
+(≥40 GiB), Python **3.12**, CUDA et Qdrant **1.19.0** accessible seulement sur
+`127.0.0.1:6333` (ne pas publier le port), partir d'un clone propre du commit
+contenant ce parcours. Installer les dépendances GPU du dépôt dans un venv Python
+3.12 avec `python3.12 -m venv .venv` puis
+`.venv/bin/python -m pip install --require-hashes -r requirements-gpu.lock.txt`.
+Vérifier le serveur Qdrant, sa version, sa portée loopback et les permissions
+avant d'exécuter : ce script ne démarre pas Qdrant, n'installe pas CUDA et ne
+crée pas de pod. La collection nommée dans le manifeste doit être **absente**,
+y compris comme alias ; ne pas effacer une collection existante pour la réutiliser.
+
+```bash
+# Depuis la racine du clone propre SUR LE POD (pas sur l'hôte CPU).
+export RAG_CODE_REVISION="$(git rev-parse HEAD)"
+export RAG_G1_MANIFEST_SHA256="$(sha256sum manifests/gpu/g1-human-154.json | cut -d' ' -f1)"
+PYTHONPATH=. .venv/bin/python scripts/index_g1_runpod.py
+# Si, et seulement si, le script sort sans erreur et affiche un SHA audité :
+export RAG_G1_INDEX_SNAPSHOT_SHA256='<SHA affiché par le script>'
+# Après contrôle indépendant de la configuration réelle du serveur vLLM :
+export RAG_GENERATOR_BASE_URL='http://127.0.0.1:8000/v1'
+export RAG_GENERATOR_MODEL='qwen2.5-7b-instruct'
+PYTHONPATH=. .venv/bin/python scripts/run_g1_campaign_with_receipt.py --code-revision "$RAG_CODE_REVISION"
+```
+
+L'indexeur vérifie clone/manifeste/dataset/corpus/révision, les 461 documents,
+les verrous de modèles BGE et le chunker du worker ; il valide les chunks
+contre leurs documents (texte, ACL et provenance) et prépare le manifeste
+canonique avant mutation, crée dense+sparse et les index de payload, ingère avec
+`QdrantChunkRepository`, puis confronte l'empreinte canonique dérivée des chunks
+au scan non filtré `audit_qdrant_index`. La sortie JSON affiche
+`RAG_G1_INDEX_SNAPSHOT_SHA256`, `point_count` et `document_count` ; **ce n'est
+pas un reçu GPU**. L'empreinte concerne les payloads/IDs, pas les vecteurs.
+**Pas de rollback** : une erreur après création peut laisser une collection
+partielle ; inspecter manuellement, ne jamais relancer aveuglément ni prendre
+une sortie ancienne pour un succès. La méthode de blocage effectif des écritures
+Qdrant pendant toute la campagne (audit ouverture/clôture insuffisant) et
+l'identité du checkpoint réellement servi par vLLM restent à vérifier et à
+consigner séparément. Le protocole est encore **DRAFT**.
+
+1. **Index Qdrant** : ingérer le corpus `human-154`
+   (`data/generated/hermes_public_documents-human-154.jsonl`) dans la collection du
+   manifeste, vecteurs dense+sparse BGE-M3, payloads ACL complets et index payload
    (`qdrant/payload-indexes.json`). Figer les écritures pendant la campagne.
-2. **Worker `scripts/run_g1_campaign.py`** : construit l'encodeur hybride BGE-M3,
-   le reranker BGE-reranker-v2-m3 + son tokenizer, et le générateur
-   `rag_hermes.generator.OpenAICompatibleGenerator` (endpoint vLLM, modèle épinglé
-   du reçu G0). Projette les lignes `human-154` en `cases` (schéma evaluation-v2),
-   `documents` et `context_for_case`. Appelle
-   `run_bound_audited_g1_campaign_with_records(...)` puis `build_g1_report(...)`,
-   et publie le rapport de staging (`RAG_G1_OUTPUT`) de façon atomique.
-   - Décodage verrouillé identique au reçu G0 (`temperature:0, max_tokens:512`).
-   - `embed_hybrid(query) -> (dense_list, {token_id: weight})` ; `reranker` expose
-     `compute_score(pairs, batch_size, max_length, normalize)` ; `tokenizer` est
-     appelable. Pour un test CPU, ces composants (plus `QdrantAuditClient`/
-     `QdrantRestClient`) sont injectables/patchables — cf. `test_g1_report.py`.
-3. **Wrapper `scripts/run_g1_campaign_with_receipt.py`** : identique en structure à
-   `scripts/run_bge_gpu_campaign.py`/`run_closed_book_campaign.py`. Passe le
-   manifeste attesté, la révision de code propre et les chemins protégés à
-   `run_with_receipt`. Le seul artefact consommable est le reçu v2.
-4. **Manifeste `manifests/gpu/g1-human-154.json`** : `job_id`, `generator`
-   (repo_id/revision/decoding = reçu G0), `corpus.questions` = dataset human-154,
-   `models.embedding_lock`/`reranker_lock`, `qdrant.collection`, `retrieval`
-   (R3, top-8 après reranking), `protocol` (DRAFT, non gelé).
+2. **Sha du snapshot d'index** : exporter `RAG_G1_INDEX_SNAPSHOT_SHA256` = sha
+   canonique de la collection ingérée (ce que l'audit d'ouverture/clôture compare).
+   Le wrapper refuse une valeur absente ou mal formée ; le sha est inscrit dans
+   l'environnement du reçu et dans `report.protocol.index_snapshot_sha256`.
+3. **Endpoint générateur** : exporter `RAG_GENERATOR_BASE_URL` et
+   `RAG_GENERATOR_MODEL` (clé API optionnelle, jamais inscrite au reçu). L'alias
+   doit correspondre à `generator.served_model_name` dans le manifeste. Cela ne
+   prouve PAS que le serveur vLLM sert le checkpoint/révision déclarés ; garder
+   une preuve externe du lancement et des artefacts du générateur. Le rapport
+   porte `served_checkpoint_verified=false` jusqu'à cette vérification.
+   Les fichiers BGE sont téléchargés dans un répertoire neuf privé par run,
+   vérifiés contre les verrous avant et après le chargement des modèles. Cela
+   réduit le risque de cache périmé, mais ne constitue pas une protection contre
+   un processus malveillant opérant sous le même compte sur le pod.
+   Par défaut, ces fichiers restent hors du dépôt sous
+   `~/.cache/rag-hermes/g1-models` (`RAG_G1_MODEL_ROOT` permet de changer ce lieu).
+   Pour Qdrant protégé, fournir `RAG_QDRANT_G1_AUDIT_API_KEY` et
+   `RAG_QDRANT_G1_QUERY_API_KEY` dans l'environnement du pod : elles sont transmises
+   aux clients, jamais copiées dans l'environnement attesté du reçu. Sans clés,
+   seule une instance locale isolée et non authentifiée convient.
+4. **Lancer** : `PYTHONPATH=. python scripts/run_g1_campaign_with_receipt.py --code-revision <HEAD>`.
+   L'URL du générateur doit être un endpoint nu `/v1`, sans identifiants,
+   requête ni fragment : l'URL est inscrite dans le reçu, la clé API seulement
+   dans la variable dédiée. Si le prévol refuse l'URL, **aucun nouveau run n'a
+   eu lieu** : un ancien reçu au même chemin reste une preuve historique et ne
+   doit pas être pris pour la sortie de cet essai. Après exécution, vérifier la
+   révision et les horodatages du reçu, puis le rapatrier et le valider en v2
+   AVANT tout commit.
 
 ## Discipline de preuve (rappels)
 
