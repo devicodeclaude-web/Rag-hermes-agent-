@@ -51,6 +51,42 @@ class SparseDiagnosisTests(unittest.TestCase):
         failure = diagnosis.repeat_sparse_probe(self.chunks, embed, repetitions=2, limit=2)
         self.assertEqual(failure, (1, 0, self.chunks[0]))
 
+    def test_document_filter_isolates_original_second_document_without_chunking_others(self):
+        docs = [Document(document_id=name, content=f"Passage {name}", tenant_id="public",
+                         visibility="public", owner_id="system", allowed_groups=(),
+                         allowed_users=(), classification=0, doc_version=1,
+                         source_uri=f"file:///{name}") for name in ("a", "b")]
+        seen = []
+        def chunker(doc):
+            seen.append(doc.document_id)
+            return chunk_document(doc)
+        selected = diagnosis.select_probe_chunks(docs, chunker, document_index=1)
+        self.assertEqual([x.document_id for x in selected], ["b"])
+        self.assertEqual(seen, ["b"])
+
+    def test_document_filter_rejects_out_of_range_index(self):
+        with self.assertRaisesRegex(ValueError, "document index"):
+            diagnosis.select_probe_chunks([], chunk_document, document_index=1)
+
+    def test_command_targets_second_document_in_replay_without_qdrant(self):
+        docs = [Document(document_id=name, content=f"Passage {name}", tenant_id="public",
+                         visibility="public", owner_id="system", allowed_groups=(),
+                         allowed_users=(), classification=0, doc_version=1,
+                         source_uri=f"file:///{name}") for name in ("a", "b")]
+        output = io.StringIO()
+        encoded = []
+        def embed(text):
+            encoded.append(text)
+            return [1.0], {"1": 0.5}
+        with patch.dict("os.environ", {"RAG_G1_MANIFEST_SHA256": "sha", "RAG_CODE_REVISION": "rev"}), \
+             patch.object(diagnosis, "preflight", return_value=({}, docs, {})), \
+             patch.object(diagnosis, "_build_components", return_value={
+                 "chunker": chunk_document, "embed_hybrid": embed,
+             }), contextlib.redirect_stdout(output):
+            diagnosis.main(["--document-index", "1", "--repeat", "3", "--limit", "1000"])
+        self.assertEqual(encoded, ["Passage b"] * 3)
+        self.assertEqual(json.loads(output.getvalue())["sample_size"], 1)
+
     def test_command_reports_failure_identity_without_qdrant_or_full_text(self):
         output = io.StringIO()
         doc = Document(document_id="private", content="DO NOT LEAK TEXT", tenant_id="public",

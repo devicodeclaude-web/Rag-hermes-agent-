@@ -13,9 +13,20 @@ from pathlib import Path
 from typing import Callable, Iterable, cast
 
 from rag_hermes.acl import Chunk
+from rag_hermes.ingestion import Document
 from rag_hermes.qdrant_store import chunk_to_point
 from scripts.index_g1_runpod import ROOT, MANIFEST, preflight
 from scripts.run_g1_campaign import _build_components, _new_model_run_root
+
+
+def select_probe_chunks(documents: list[Document], chunker: Callable,
+                        *, document_index: int | None = None) -> list[Chunk]:
+    """Isolate a corpus document by position, without processing the others."""
+    if document_index is not None:
+        if document_index < 0 or document_index >= len(documents):
+            raise ValueError("document index outside corpus")
+        return list(chunker(documents[document_index]))
+    return [chunk for document in documents for chunk in chunker(document)]
 
 
 def first_empty_sparse(chunks: Iterable[Chunk], embed_hybrid: Callable) -> tuple[int, Chunk] | None:
@@ -49,6 +60,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Read-only GPU sparse-vector diagnosis")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument("--document-index", type=int, default=None,
+                        help="Zero-based corpus position; isolate one document (read-only)")
     args = parser.parse_args(argv)
     manifest, documents, _ = preflight(
         ROOT, MANIFEST, os.environ["RAG_G1_MANIFEST_SHA256"], os.environ["RAG_CODE_REVISION"]
@@ -57,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
     components = _build_components(manifest, _new_model_run_root(model_root), index_only=True)
     chunker = cast(Callable, components["chunker"])
     embed_hybrid = cast(Callable, components["embed_hybrid"])
-    chunks = [chunk for document in documents for chunk in chunker(document)]
+    chunks = select_probe_chunks(documents, chunker, document_index=args.document_index)
     if args.repeat > 1:
         result = repeat_sparse_probe(chunks, embed_hybrid,
                                      repetitions=args.repeat, limit=args.limit)
