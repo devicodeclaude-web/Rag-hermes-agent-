@@ -47,10 +47,14 @@ d'orchestration et les helpers de résolution sont testés sur CPU
 
 ### Étapes externes restantes (pod)
 
-**Aucun pod n'est présumé prêt.** Sur un pod x86_64 avec **une NVIDIA A40**
-(≥40 GiB), Python **3.12**, CUDA et Qdrant **1.19.0** accessible seulement sur
-`127.0.0.1:6333` (ne pas publier le port), partir d'un clone propre du commit
-contenant ce parcours. Installer les dépendances GPU du dépôt dans un venv Python
+**Aucun pod n'est présumé prêt.** Distinguer un pod **arrêté** (dont le stockage
+peut encore contenir la collection) d'un pod **supprimé** (ne présumer ni index
+ni cache conservés) : inspecter les volumes et la collection avant de décider
+de réindexer. Ne jamais relancer l'indexeur sur une collection existante.
+Sur un pod x86_64 avec **une NVIDIA A40** (≥40 GiB), Python **3.12**, CUDA et
+Qdrant **1.19.0** accessible seulement sur `127.0.0.1:6333` (ne pas publier le
+port), partir d'un clone propre du commit contenant ce parcours. Installer les
+dépendances GPU du dépôt dans un venv Python
 3.12 avec `python3.12 -m venv .venv` puis
 `.venv/bin/python -m pip install --require-hashes -r requirements-gpu.lock.txt`.
 Vérifier le serveur Qdrant, sa version, sa portée loopback et les permissions
@@ -74,17 +78,24 @@ PYTHONPATH=. .venv/bin/python scripts/run_g1_campaign_with_receipt.py --code-rev
 L'indexeur vérifie clone/manifeste/dataset/corpus/révision, les 461 documents,
 les verrous de modèles BGE et le chunker du worker ; il valide les chunks
 contre leurs documents (texte, ACL et provenance) et prépare le manifeste
-canonique avant mutation, puis pré-encode une seule fois **tous** les chunks et
-valide leurs vecteurs sparse avant la création de la collection. Les vecteurs
-validés sont conservés en mémoire et réutilisés tels quels à l'ingestion :
-aucun deuxième appel au modèle ne peut introduire un sparse vide après création.
-Si l'encodeur produit de nouveau un sparse vide, l'indexeur échoue **avant**
-toute création Qdrant ; ce refus ne prouve pas que le modèle est corrigé.
-Le manifeste v2 cible `hermes_g1_rag_human_154_v2` : conserver la collection v1
-partielle intacte pour diagnostic, sans la supprimer ni la réutiliser. Après
-création dense+sparse et des index de payload, l'indexeur ingère avec
-`QdrantChunkRepository`, puis confronte l'empreinte canonique dérivée des chunks
-au scan non filtré `audit_qdrant_index`. La sortie JSON affiche
+canonique avant mutation. Le manifeste v2 impose l'encodeur BGE-M3 en **fp32**
+(le reranker reste en fp16). L'indexeur pré-encode une seule fois **tous** les
+chunks et valide leurs vecteurs avant de créer la collection. Un poids lexical
+vide (`{}`) est un résultat admissible : le point correspondant est stocké en
+dense seul ; `None` et les vecteurs mal formés restent des erreurs avant
+création. Les vecteurs validés sont conservés en mémoire et réutilisés tels
+quels à l'ingestion : aucun deuxième appel au modèle ne modifie les poids
+lexicaux après création. Une erreur ultérieure de Qdrant ou d'audit peut
+néanmoins laisser une collection partielle : inspecter, ne jamais relancer à
+l'aveugle.
+Le manifeste v2 cible `hermes_g1_rag_human_154_v2` : si la collection
+est absente, l'indexeur peut la créer ; si elle existe, en vérifier l'état
+avant tout run et ne pas la recréer par-dessus. L'ancienne v1 partielle est
+conservée pour diagnostic ; ni sa présence ni un ancien SHA affiché ne prouvent
+que v2 existe sur le pod courant. Après création dense+sparse et des index de
+payload, l'indexeur ingère avec `QdrantChunkRepository`, puis confronte
+l'empreinte canonique dérivée des chunks au scan non filtré
+`audit_qdrant_index`. La sortie JSON affiche
 `RAG_G1_INDEX_SNAPSHOT_SHA256`, `point_count` et `document_count` ; **ce n'est
 pas un reçu GPU**. L'empreinte concerne les payloads/IDs, pas les vecteurs.
 **Pas de rollback** : une erreur après création peut laisser une collection
