@@ -23,6 +23,10 @@ class ConversationCapacityError(Exception):
     """Budget local de conversations ou de tours épuisé."""
 
 
+class ConversationBusy(Exception):
+    """Un tour est en cours ; fermer cette session casserait son identifiant."""
+
+
 _MIN_EVICTION_IDLE_SECONDS = 60.0
 
 
@@ -59,6 +63,18 @@ class ConversationService:
         self._max_sessions = max_sessions
         self._max_turns = max_turns
         self._max_sessions_per_owner = max_sessions_per_owner
+
+    def close(self, conversation_id: str, *, context: AuthorizationContext) -> None:
+        if type(conversation_id) is not str or not conversation_id:
+            raise ValueError("conversation_id must be a non-empty string")
+        owner = (context.tenant_id, context.user_id, context.groups, context.clearance)
+        with self._lock:
+            session = self._sessions.get(conversation_id)
+            if session is None or session.owner != owner:
+                raise ConversationNotFound()
+            if session.active:
+                raise ConversationBusy()
+            del self._sessions[conversation_id]
 
     def ask(self, question: str, *, context: AuthorizationContext,
             mode: str, conversation_id: str | None = None,
