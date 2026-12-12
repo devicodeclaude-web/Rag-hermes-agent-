@@ -7,6 +7,7 @@ from typing import Any, Callable, Iterable
 
 from .acl import AuthorizationContext
 from .auth import AuthenticationError
+from .conversation import ConversationCapacityError, ConversationNotFound, ConversationService
 from .generator import GenerationError
 from .ingestion import Document
 from .qdrant_write_lock import DocumentWriteLockTimeout
@@ -156,6 +157,8 @@ def make_app(service: RagService, *, authenticator):
     contexte d'autorisation est TOUJOURS dérivé du jeton, jamais du corps.
     """
 
+    conversations = ConversationService(service)
+
     def app(environ: dict[str, Any], start_response: Callable[..., Any]):
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
         path = str(environ.get("PATH_INFO", "/"))
@@ -177,7 +180,7 @@ def make_app(service: RagService, *, authenticator):
                     extra_headers=(("Allow", "GET"),),
                 )
             return _javascript_response(start_response)
-        api_paths = {"/api/documents", "/api/questions"}
+        api_paths = {"/api/documents", "/api/questions", "/api/conversations"}
         if path in api_paths and method != "POST":
             return _json_response(
                 start_response,
@@ -229,9 +232,21 @@ def make_app(service: RagService, *, authenticator):
                 )
                 return _json_response(start_response, "201 Created", asdict(result))
 
+            if path == "/api/conversations":
+                result = conversations.ask(
+                    payload["question"], context=context, mode=payload["mode"],
+                    conversation_id=payload.get("conversation_id"),
+                    follow_up=payload.get("follow_up", False),
+                    standalone_question=payload.get("standalone_question"),
+                )
+                return _json_response(start_response, "200 OK", asdict(result))
             question = _string(payload["question"], "question")
             result = service.answer(question, context=context)
             return _json_response(start_response, "200 OK", asdict(result))
+        except ConversationNotFound:
+            return _json_response(start_response, "404 Not Found", {"error": "not_found"})
+        except ConversationCapacityError:
+            return _json_response(start_response, "429 Too Many Requests", {"error": "conversation_limit"})
         except DocumentWriteLockTimeout:
             return _json_response(
                 start_response,
