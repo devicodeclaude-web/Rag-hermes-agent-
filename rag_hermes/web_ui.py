@@ -17,6 +17,7 @@ INDEX_HTML = """<!doctype html>
     textarea { min-height: 130px; resize: vertical; }
     button { margin-top: 16px; padding: 13px; border: 0; background: #6d7cff; color: white; font-weight: 750; cursor: pointer; }
     button:disabled { opacity: .55; cursor: wait; }
+    input[type="checkbox"] { width: auto; margin-right: 8px; }
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .status { min-height: 24px; color: #9fd2ff; white-space: pre-wrap; }
     .answer { line-height: 1.55; white-space: pre-wrap; }
@@ -57,6 +58,20 @@ INDEX_HTML = """<!doctype html>
     <div id="answer" class="answer"></div>
     <div id="citations"></div>
   </section>
+
+  <section aria-labelledby="conversation-title">
+    <h2 id="conversation-title">3. Conversation documentaire (prototype)</h2>
+    <p class="warning">Mémoire temporaire du serveur ; pas de chat libre ni de reformulation automatique. Pour une question elliptique, écrivez aussi sa version complète ci-dessous.</p>
+    <form id="conversation-form">
+      <label>Question<textarea id="conversation-question" required maxlength="4000" placeholder="Comment installer Hermes ?"></textarea></label>
+      <label><input id="conversation-follow-up" type="checkbox">Question de suivi liée à la précédente</label>
+      <label>Question autonome pour la recherche (facultative pour un suivi)<textarea id="conversation-standalone" maxlength="4000" placeholder="Ex. Avec quel outil installer Hermes ?"></textarea></label>
+      <button type="submit">Envoyer</button>
+    </form>
+    <button id="conversation-new" type="button">Nouvelle conversation</button>
+    <p id="conversation-status" class="status" role="status"></p>
+    <div id="conversation-messages"></div>
+  </section>
 </main>
 <script src="/app.js"></script>
 </body>
@@ -73,11 +88,12 @@ APP_JS = """\
     if (token) headers['Authorization'] = 'Bearer ' + token;
     return headers;
   };
-  async function post(path, payload) {
+  async function post(path, payload, signal) {
     const response = await fetch(path, {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      signal
     });
     const data = await response.json();
     if (!response.ok) {
@@ -86,10 +102,17 @@ APP_JS = """\
     }
     return data;
   }
+  let identityEpoch = 0;
+  let activeDocumentRequest = null;
+  let activeQuestionRequest = null;
   byId('document-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;
+    const epoch = identityEpoch;
+    const tokenAtStart = byId('token').value;
+    const controller = new AbortController();
+    activeDocumentRequest = controller;
     byId('document-status').textContent = 'Import en cours…';
     try {
       // tenant_id et owner_id ne sont PAS envoyés : le serveur les dérive du jeton.
@@ -104,23 +127,37 @@ APP_JS = """\
           doc_version: 1,
           source_uri: byId('source-uri').value.trim()
         }
-      });
-      byId('document-status').textContent = `Document importé : ${result.chunk_count} segment(s).`;
+      }, controller.signal);
+      if (epoch === identityEpoch && tokenAtStart === byId('token').value) {
+        byId('document-status').textContent = `Document importé : ${result.chunk_count} segment(s).`;
+      }
     } catch (error) {
-      byId('document-status').textContent = `Échec : ${error.message}`;
-    } finally { button.disabled = false; }
+      if (epoch === identityEpoch && tokenAtStart === byId('token').value) {
+        byId('document-status').textContent = `Échec : ${error.message}`;
+      }
+    } finally {
+      if (activeDocumentRequest === controller) {
+        activeDocumentRequest = null;
+        button.disabled = false;
+      }
+    }
   });
   byId('question-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;
+    const epoch = identityEpoch;
+    const tokenAtStart = byId('token').value;
+    const controller = new AbortController();
+    activeQuestionRequest = controller;
     byId('question-status').textContent = 'Recherche en cours…';
     byId('answer').textContent = '';
     byId('citations').replaceChildren();
     try {
       const result = await post('/api/questions', {
         question: byId('question').value
-      });
+      }, controller.signal);
+      if (epoch !== identityEpoch || tokenAtStart !== byId('token').value) return;
       byId('question-status').textContent = result.abstained ? 'Abstention : preuve insuffisante.' : 'Réponse fondée sur la source ci-dessous.';
       byId('answer').textContent = result.answer;
       for (const citation of result.citations) {
@@ -134,8 +171,97 @@ APP_JS = """\
         byId('citations').append(box);
       }
     } catch (error) {
-      byId('question-status').textContent = `Échec : ${error.message}`;
-    } finally { button.disabled = false; }
+      if (epoch === identityEpoch && tokenAtStart === byId('token').value) {
+        byId('question-status').textContent = `Échec : ${error.message}`;
+      }
+    } finally {
+      if (activeQuestionRequest === controller) {
+        activeQuestionRequest = null;
+        button.disabled = false;
+      }
+    }
+  });
+  let conversationId = null;
+  let conversationEpoch = 0;
+  let activeConversationRequest = null;
+  const resetConversation = () => {
+    conversationEpoch += 1;
+    if (activeConversationRequest) activeConversationRequest.abort();
+    activeConversationRequest = null;
+    conversationId = null;
+    byId('conversation-messages').replaceChildren();
+    byId('conversation-question').value = '';
+    byId('conversation-follow-up').checked = false;
+    byId('conversation-standalone').value = '';
+    byId('conversation-status').textContent = 'Nouvelle conversation.';
+    byId('conversation-form').querySelector('button').disabled = false;
+  };
+  byId('conversation-new').addEventListener('click', resetConversation);
+  const resetIdentity = () => {
+    identityEpoch += 1;
+    resetConversation();
+    if (activeDocumentRequest) activeDocumentRequest.abort();
+    if (activeQuestionRequest) activeQuestionRequest.abort();
+    activeDocumentRequest = null;
+    activeQuestionRequest = null;
+    byId('document-form').querySelector('button').disabled = false;
+    byId('question-form').querySelector('button').disabled = false;
+    byId('answer').textContent = '';
+    byId('citations').replaceChildren();
+    byId('question-status').textContent = '';
+    byId('document-status').textContent = '';
+    for (const id of ['document-content', 'question', 'document-id', 'source-uri']) {
+      byId(id).value = '';
+    }
+  };
+  byId('token').addEventListener('input', resetIdentity);
+  byId('token').addEventListener('change', resetIdentity);
+  byId('conversation-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    const question = byId('conversation-question').value.trim();
+    const epoch = conversationEpoch;
+    const tokenAtStart = byId('token').value;
+    const controller = new AbortController();
+    activeConversationRequest = controller;
+    byId('conversation-status').textContent = 'Recherche en cours…';
+    try {
+      const result = await post('/api/conversations', {
+        mode: 'documents', question,
+        conversation_id: conversationId,
+        follow_up: byId('conversation-follow-up').checked,
+        standalone_question: byId('conversation-follow-up').checked
+          ? (byId('conversation-standalone').value.trim() || null) : null
+      }, controller.signal);
+      if (epoch !== conversationEpoch || tokenAtStart !== byId('token').value) return;
+      conversationId = result.conversation_id;
+      const article = document.createElement('article');
+      article.className = 'citation';
+      const heading = document.createElement('strong');
+      heading.textContent = `Tour ${result.turn_index} — ${question}`;
+      const answer = document.createElement('p');
+      answer.textContent = result.response.answer;
+      article.append(heading, answer);
+      for (const citation of result.response.citations) {
+        const source = document.createElement('p');
+        source.textContent = `${citation.document_id} — ${citation.source_uri} : ${citation.quote}`;
+        article.append(source);
+      }
+      byId('conversation-messages').append(article);
+      byId('conversation-question').value = '';
+      byId('conversation-standalone').value = '';
+      byId('conversation-status').textContent = result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.';
+    } catch (error) {
+      if (epoch === conversationEpoch && tokenAtStart === byId('token').value) {
+        byId('conversation-status').textContent = `Échec : ${error.message}`;
+      }
+    } finally {
+      if (activeConversationRequest === controller) {
+        activeConversationRequest = null;
+        button.disabled = false;
+      }
+    }
   });
 })();
 """
