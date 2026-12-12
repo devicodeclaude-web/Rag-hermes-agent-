@@ -116,6 +116,90 @@ class ConversationApiTests(unittest.TestCase):
             self.assertEqual(status, "404 Not Found")
             self.assertEqual(denied, {"error": "not_found"})
 
+    def test_owner_can_close_session_and_cannot_reuse_it(self) -> None:
+        status, _, first = request(self.app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Installation Hermes ?"})
+        self.assertEqual(status, "200 OK")
+        status, _, closed = request(self.app, "POST", "/api/conversations/close", {
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(closed, {"closed": True})
+        status, _, body = request(self.app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Et ensuite ?",
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "404 Not Found")
+        self.assertEqual(body, {"error": "not_found"})
+
+    def test_close_releases_capacity_without_waiting_for_eviction(self) -> None:
+        conversations = ConversationService(RagService(), max_sessions=1,
+                                            max_sessions_per_owner=1)
+        first = conversations.ask("first", context=ALICE_CONTEXT, mode="documents")
+        with self.assertRaises(ConversationCapacityError):
+            conversations.ask("full", context=ALICE_CONTEXT, mode="documents")
+        conversations.close(first.conversation_id, context=ALICE_CONTEXT)
+        second = conversations.ask("second", context=ALICE_CONTEXT, mode="documents")
+        self.assertNotEqual(first.conversation_id, second.conversation_id)
+
+    def test_foreign_principal_cannot_close_or_probe_session(self) -> None:
+        status, _, first = request(self.app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Installation Hermes ?"})
+        self.assertEqual(status, "200 OK")
+        for token in (ALPHA_BOB_TOKEN, BETA_CAROL_TOKEN):
+            status, _, body = request(self.app, "POST", "/api/conversations/close", {
+                "conversation_id": first["conversation_id"],
+            }, token=token)
+            self.assertEqual(status, "404 Not Found")
+            self.assertEqual(body, {"error": "not_found"})
+        status, _, body = request(self.app, "POST", "/api/conversations/close", {
+            "conversation_id": first["conversation_id"],
+        }, token=None)
+        self.assertEqual(status, "401 Unauthorized")
+        status, _, continued = request(self.app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Encore ?",
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(continued["turn_index"], 2)
+
+    def test_active_session_close_refused_without_losing_id(self) -> None:
+        entered, release = Event(), Event()
+        calls = []
+
+        class PausingService:
+            def answer(self, question, *, context):
+                if question == "blocked":
+                    entered.set()
+                    if not release.wait(5):
+                        raise RuntimeError("timeout waiting for test release")
+                return AnswerResponse("ok", False, ())
+
+        app = make_app(PausingService(), authenticator=SHARED_AUTHENTICATOR)  # type: ignore[arg-type]
+        _, _, first = request(app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "first"})
+        worker = Thread(target=lambda: calls.append(request(app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "blocked",
+            "conversation_id": first["conversation_id"],
+        })))
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(5))
+            status, _, body = request(app, "POST", "/api/conversations/close", {
+                "conversation_id": first["conversation_id"],
+            })
+            self.assertEqual(status, "409 Conflict")
+            self.assertEqual(body, {"error": "conversation_busy"})
+        finally:
+            release.set()
+            worker.join(timeout=5)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(calls[0][0], "200 OK")
+        status, _, _ = request(app, "POST", "/api/conversations/close", {
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "200 OK")
+
     def test_fresh_sessions_are_not_evicted_to_fund_spam(self) -> None:
         # Après huit créations récentes, Alice reçoit 429 ; Bob reste admis.
         for index in range(8):

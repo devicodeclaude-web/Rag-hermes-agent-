@@ -70,6 +70,7 @@ INDEX_HTML = """<!doctype html>
     </form>
     <button id="conversation-new" type="button">Nouvelle conversation</button>
     <p id="conversation-status" class="status" role="status"></p>
+    <p id="conversation-cleanup-status" class="status" role="status"></p>
     <div id="conversation-messages"></div>
   </section>
 </main>
@@ -184,9 +185,49 @@ APP_JS = """\
   let conversationId = null;
   let conversationEpoch = 0;
   let activeConversationRequest = null;
-  const resetConversation = () => {
+  const pendingClosures = new Set();
+  const closingPromises = new Map();
+  const retiringRequests = new Set();
+  const closePending = (id, tokenAtStart, identityAtStart) => {
+    if (!pendingClosures.has(id) ||
+        tokenAtStart !== byId('token').value || identityAtStart !== identityEpoch) return;
+    if (closingPromises.has(id)) return closingPromises.get(id);
+    const task = (async () => {
+      try {
+        await post('/api/conversations/close', {conversation_id: id});
+        if (identityAtStart === identityEpoch && tokenAtStart === byId('token').value) {
+          pendingClosures.delete(id);
+          if (!pendingClosures.size) byId('conversation-cleanup-status').textContent = '';
+        }
+      } catch (error) {
+        if (identityAtStart === identityEpoch && tokenAtStart === byId('token').value) {
+          // A 409 or network failure is retryable; never discard the only ID.
+          if (error.message === 'not_found') {
+            pendingClosures.delete(id);
+            if (!pendingClosures.size) byId('conversation-cleanup-status').textContent = '';
+          } else {
+            byId('conversation-cleanup-status').textContent =
+              `Ancienne session non fermée (${error.message}) ; réessayer « Nouvelle conversation ».`;
+          }
+        }
+      } finally {
+        closingPromises.delete(id);
+      }
+    })();
+    closingPromises.set(id, task);
+    return task;
+  };
+  const retryClosures = async (tokenAtStart, identityAtStart, currentRequest) => {
+    // A close must wait for the in-flight answer; otherwise 409 can leave
+    // all eight places occupied when the next question is submitted.
+    for (const request of [...retiringRequests]) {
+      if (request !== currentRequest) await request.done;
+    }
+    for (const id of [...pendingClosures]) await closePending(id, tokenAtStart, identityAtStart);
+  };
+  const resetConversation = (abortActive = true) => {
     conversationEpoch += 1;
-    if (activeConversationRequest) activeConversationRequest.abort();
+    if (abortActive && activeConversationRequest) activeConversationRequest.abort();
     activeConversationRequest = null;
     conversationId = null;
     byId('conversation-messages').replaceChildren();
@@ -196,10 +237,32 @@ APP_JS = """\
     byId('conversation-status').textContent = 'Nouvelle conversation.';
     byId('conversation-form').querySelector('button').disabled = false;
   };
-  byId('conversation-new').addEventListener('click', resetConversation);
+  byId('conversation-new').addEventListener('click', async () => {
+    const oldId = conversationId;
+    const tokenAtStart = byId('token').value;
+    const identityAtStart = identityEpoch;
+    const request = activeConversationRequest;
+    if (request) {
+      request.closeOnCompletion = true;
+      request.hadConversationId = !!oldId;
+      request.oldId = oldId;
+      retiringRequests.add(request);
+    }
+    if (oldId) pendingClosures.add(oldId);
+    resetConversation(false);
+    if (request) {
+      byId('conversation-cleanup-status').textContent = 'Fermeture en attente de la réponse précédente.';
+    } else {
+      await retryClosures(tokenAtStart, identityAtStart);
+    }
+  });
   const resetIdentity = () => {
     identityEpoch += 1;
     resetConversation();
+    pendingClosures.clear();
+    for (const request of retiringRequests) request.abort();
+    retiringRequests.clear();
+    byId('conversation-cleanup-status').textContent = '';
     if (activeDocumentRequest) activeDocumentRequest.abort();
     if (activeQuestionRequest) activeQuestionRequest.abort();
     activeDocumentRequest = null;
@@ -223,10 +286,16 @@ APP_JS = """\
     const question = byId('conversation-question').value.trim();
     const epoch = conversationEpoch;
     const tokenAtStart = byId('token').value;
+    const identityAtStart = identityEpoch;
     const controller = new AbortController();
+    controller.done = new Promise(resolve => { controller.finish = resolve; });
     activeConversationRequest = controller;
     byId('conversation-status').textContent = 'Recherche en cours…';
     try {
+      if (pendingClosures.size || retiringRequests.size) {
+        await retryClosures(tokenAtStart, identityAtStart, controller);
+      }
+      if (epoch !== conversationEpoch || identityAtStart !== identityEpoch) return;
       const result = await post('/api/conversations', {
         mode: 'documents', question,
         conversation_id: conversationId,
@@ -234,6 +303,13 @@ APP_JS = """\
         standalone_question: byId('conversation-follow-up').checked
           ? (byId('conversation-standalone').value.trim() || null) : null
       }, controller.signal);
+      if (controller.closeOnCompletion) {
+        if (identityAtStart === identityEpoch && tokenAtStart === byId('token').value) {
+          pendingClosures.add(result.conversation_id);
+          await closePending(result.conversation_id, tokenAtStart, identityAtStart);
+        }
+        return;
+      }
       if (epoch !== conversationEpoch || tokenAtStart !== byId('token').value) return;
       conversationId = result.conversation_id;
       const article = document.createElement('article');
@@ -253,10 +329,22 @@ APP_JS = """\
       byId('conversation-standalone').value = '';
       byId('conversation-status').textContent = result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.';
     } catch (error) {
+      if (controller.closeOnCompletion && identityAtStart === identityEpoch &&
+          tokenAtStart === byId('token').value) {
+        // Never wait on later requests here: they are waiting on OUR done.
+        if (controller.oldId) {
+          await closePending(controller.oldId, tokenAtStart, identityAtStart);
+        }
+        if (!pendingClosures.size && !controller.hadConversationId) byId('conversation-cleanup-status').textContent =
+          'Réponse interrompue : une session sans identifiant peut rester occupée.';
+        return;
+      }
       if (epoch === conversationEpoch && tokenAtStart === byId('token').value) {
         byId('conversation-status').textContent = `Échec : ${error.message}`;
       }
     } finally {
+      retiringRequests.delete(controller);
+      controller.finish();
       if (activeConversationRequest === controller) {
         activeConversationRequest = null;
         button.disabled = false;

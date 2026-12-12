@@ -11,6 +11,10 @@ Corps JSON (jeton Bearer V1 obligatoire) :
 - Tour suivant : `{"mode":"documents","conversation_id":"<id opaque renvoyé>","question":"Et avec quel outil ?","follow_up":true,"standalone_question":"Avec quel outil installer Hermes ?"}`.
 - Réponse : `conversation_id`, `mode`, `turn_index`, `response` avec `answer`,
   `abstained` et `citations` propres à CE tour.
+- Fermeture authentifiée : `POST /api/conversations/close` avec
+  `{"conversation_id":"<id opaque renvoyé>"}` répond `{"closed":true}` et
+  libère immédiatement une place. Une session étrangère ou inconnue répond 404,
+  une session dont un tour est en cours répond 409 sans perdre son ID.
 
 `follow_up=true` marque le tour, mais ne concatène PAS la question précédente :
 cela pouvait diluer le score et provoquer une fausse abstention. La recherche
@@ -29,6 +33,14 @@ sont affichées par tour dans la page sans insertion HTML dynamique. Changer de
 jeton annule les requêtes UI en cours et efface les réponses, citations et
 brouillons locaux ; une annulation navigateur n'annule pas nécessairement une
 écriture déjà reçue par le serveur.
+Le bouton « Nouvelle conversation » efface immédiatement l'affichage, attend en
+arrière-plan la réponse en cours pour obtenir son identifiant, puis ferme la
+session précédente côté serveur. Un échec de fermeture conserve son identifiant
+local pour réessayer au prochain clic ou envoi ; un indicateur séparé signale
+l'échec sans écraser l'état d'une nouvelle réponse. Une panne réseau pendant le
+premier tour peut toutefois laisser une session sans identifiant récupérable,
+malgré l'avertissement de l'interface. Changer de jeton annule les requêtes et
+ne ferme pas les sessions créées sous l'ancien jeton.
 
 Limites volontaires : état en mémoire par processus (perdu au redémarrage, pas
 partagé entre workers), 128 conversations au total, 8 par principal (à la

@@ -7,7 +7,9 @@ from typing import Any, Callable, Iterable
 
 from .acl import AuthorizationContext
 from .auth import AuthenticationError
-from .conversation import ConversationCapacityError, ConversationNotFound, ConversationService
+from .conversation import (
+    ConversationBusy, ConversationCapacityError, ConversationNotFound, ConversationService,
+)
 from .generator import GenerationError
 from .ingestion import Document
 from .qdrant_write_lock import DocumentWriteLockTimeout
@@ -180,7 +182,7 @@ def make_app(service: RagService, *, authenticator):
                     extra_headers=(("Allow", "GET"),),
                 )
             return _javascript_response(start_response)
-        api_paths = {"/api/documents", "/api/questions", "/api/conversations"}
+        api_paths = {"/api/documents", "/api/questions", "/api/conversations", "/api/conversations/close"}
         if path in api_paths and method != "POST":
             return _json_response(
                 start_response,
@@ -232,6 +234,9 @@ def make_app(service: RagService, *, authenticator):
                 )
                 return _json_response(start_response, "201 Created", asdict(result))
 
+            if path == "/api/conversations/close":
+                conversations.close(payload["conversation_id"], context=context)
+                return _json_response(start_response, "200 OK", {"closed": True})
             if path == "/api/conversations":
                 result = conversations.ask(
                     payload["question"], context=context, mode=payload["mode"],
@@ -245,6 +250,8 @@ def make_app(service: RagService, *, authenticator):
             return _json_response(start_response, "200 OK", asdict(result))
         except ConversationNotFound:
             return _json_response(start_response, "404 Not Found", {"error": "not_found"})
+        except ConversationBusy:
+            return _json_response(start_response, "409 Conflict", {"error": "conversation_busy"})
         except ConversationCapacityError:
             return _json_response(start_response, "429 Too Many Requests", {"error": "conversation_limit"})
         except DocumentWriteLockTimeout:
