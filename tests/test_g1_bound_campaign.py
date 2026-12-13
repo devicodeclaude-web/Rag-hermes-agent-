@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext
 from rag_hermes.evaluation_runner import CaseExecutionError
+from rag_hermes.generator import GenerationError
 from rag_hermes.g1_audited_candidates import (
     G1ProvenanceError,
     run_bound_audited_g1_campaign,
@@ -170,6 +171,7 @@ class BoundAuditedG1CampaignTests(unittest.TestCase):
         self.assertEqual(record.status, "answered")
         self.assertFalse(record.abstained)
         self.assertEqual(record.answer, "Installez avec pipx [S1].")
+        self.assertIsNone(record.failure_code)
         self.assertEqual(len(record.citations), 1)
         self.assertEqual(record.citations[0].document_id, "guide")
 
@@ -183,6 +185,7 @@ class BoundAuditedG1CampaignTests(unittest.TestCase):
         self.assertEqual(record.status, "abstained")
         self.assertTrue(record.abstained)
         self.assertEqual(record.answer, ABSTENTION_ANSWER)
+        self.assertIsNone(record.failure_code)
         self.assertEqual(record.citations, ())
 
     def test_backend_error_case_gets_record_without_answer_or_citations(self):
@@ -198,6 +201,77 @@ class BoundAuditedG1CampaignTests(unittest.TestCase):
         self.assertIsNone(record.answer)
         self.assertEqual(record.citations, ())
         self.assertEqual(record.question, _answerable_case()["question"])
+
+    def test_missing_citation_failure_has_fixed_diagnostic_code(self):
+        report, records = self.run_campaign_with_records(
+            generator=lambda question, evidence: "Sans source",
+        )
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "zero_valid_citations")
+        self.assertIsNone(records[0].answer)
+        self.assertEqual(records[0].citations, ())
+        self.assertEqual([event[0] for event in self.events][-1], "audit")
+
+    def test_generator_citation_rejection_is_coded_without_raw_answer(self):
+        def generator(question, evidence):
+            raise GenerationError("generator response has invalid or missing citations")
+
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "invalid_or_missing_citations")
+        self.assertIsNone(records[0].answer)
+        self.assertEqual(records[0].citations, ())
+
+    def test_out_of_window_citation_has_distinct_failure_code(self):
+        report, records = self.run_campaign_with_records(
+            generator=lambda question, evidence: "Réponse [S42]",
+        )
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "invalid_citation")
+        self.assertIsNone(records[0].answer)
+
+    def test_unavailable_generator_has_distinct_failure_code(self):
+        def generator(question, evidence):
+            raise GenerationError("generator is unavailable")
+
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "generator_unavailable")
+
+    def test_unknown_generator_error_never_publishes_exception_text(self):
+        secret = "CAUSE-DETAIL-MUST-NOT-LEAK"
+        def generator(question, evidence):
+            raise GenerationError(secret)
+
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "other_generation_error")
+        self.assertNotIn(secret, repr(records))
+
+    def test_generator_error_message_subclass_cannot_spoof_known_code(self):
+        class LyingText(str):
+            def __eq__(self, other):
+                return True
+            __hash__ = str.__hash__
+
+        def generator(question, evidence):
+            raise GenerationError(LyingText("CAUSE-DETAIL-MUST-NOT-LEAK"))
+
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "other_generation_error")
+
+    def test_empty_window_has_distinct_failure_code_and_no_generator_call(self):
+        self.query.points = []
+        calls = []
+        def generator(question, evidence):
+            calls.append(question)
+            return "Unexpected [S1]"
+
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "empty_window")
+        self.assertEqual(calls, [])
 
     def test_empty_bounded_window_is_backend_error_but_closing_audit_still_runs(self):
         self.query.points = []

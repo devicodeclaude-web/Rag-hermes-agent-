@@ -1,7 +1,7 @@
 """build_g1_report: forme du rapport G1 a partir d'un run reel (clients factices)."""
 from __future__ import annotations
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import hashlib
 import json
 from pathlib import Path
@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext
+from rag_hermes.generator import GenerationError
 from rag_hermes.g1_audited_candidates import (
     G1AnswerRecord,
     run_bound_audited_g1_campaign_with_records,
@@ -122,6 +123,7 @@ class BuildG1ReportTests(unittest.TestCase):
         self.assertEqual(record["case_id"], "q-1")
         self.assertEqual(record["status"], "answered")
         self.assertEqual(record["answer"], "Installez avec pipx [S1].")
+        self.assertIsNone(record["failure_code"])
         self.assertEqual(record["citations"][0]["document_id"], "guide")
         self.assertEqual(body["human_review_sample"]["answered_count"], 1)
         self.assertEqual(body["protocol"]["source_sha256"], "d" * 64)
@@ -142,7 +144,71 @@ class BuildG1ReportTests(unittest.TestCase):
         self.assertEqual(record["status"], "backend_error")
         self.assertIsNone(record["answer"])
         self.assertEqual(record["citations"], [])
+        self.assertEqual(record["failure_code"], "zero_valid_citations")
         self.assertEqual(body["human_review_sample"]["answered_count"], 0)
+
+    def test_forged_failure_code_is_rejected_before_publication(self):
+        report, records = _run_real_campaign(
+            lambda question, evidence: "Sans source",
+        )
+        secret = "CAUSE-DETAIL-MUST-NOT-LEAK"
+        forged = tuple(replace(record, failure_code=secret) for record in records)
+        with self.assertRaisesRegex(ValueError, "failure code") as caught:
+            _build(report, forged)
+        self.assertNotIn(secret, str(caught.exception))
+
+    def test_answered_record_cannot_carry_failure_code(self):
+        report, records = _run_real_campaign(
+            lambda question, evidence: "Installez avec pipx [S1].",
+        )
+        forged = tuple(replace(record, failure_code="other_generation_error") for record in records)
+        with self.assertRaisesRegex(ValueError, "failure code"):
+            _build(report, forged)
+
+    def test_backend_error_record_cannot_publish_forged_answer(self):
+        report, records = _run_real_campaign(
+            lambda question, evidence: "Sans source",
+        )
+        forged = tuple(replace(record, answer="FORGED-ANSWER [S1]") for record in records)
+        with self.assertRaisesRegex(ValueError, "backend error record"):
+            _build(report, forged)
+
+    def test_subclass_cannot_swap_validated_code_for_raw_secret(self):
+        report, records = _run_real_campaign(
+            lambda question, evidence: "Sans source",
+        )
+        secret = "CAUSE-DETAIL-MUST-NOT-LEAK"
+
+        class ShiftingRecord(G1AnswerRecord):
+            def __getattribute__(self, name):
+                if name == "failure_code":
+                    reads = object.__getattribute__(self, "reads") + 1
+                    object.__setattr__(self, "reads", reads)
+                    return "zero_valid_citations" if reads <= 2 else secret
+                return super().__getattribute__(name)
+
+        original = records[0]
+        shifting = ShiftingRecord(
+            original.case_id, original.question, original.status,
+            original.abstained, original.answer, original.citations,
+            original.failure_code,
+        )
+        object.__setattr__(shifting, "reads", 0)
+        with self.assertRaisesRegex(ValueError, "G1AnswerRecord") as caught:
+            _build(report, (shifting,))
+        self.assertNotIn(secret, str(caught.exception))
+
+    def test_unknown_generator_exception_text_is_not_in_report(self):
+        secret = "CAUSE-DETAIL-MUST-NOT-LEAK"
+        def generator(question, evidence):
+            raise GenerationError(secret)
+
+        report, records = _run_real_campaign(generator)
+        body = _build(report, records)
+        self.assertEqual(body["answer_records"][0]["failure_code"], "other_generation_error")
+        self.assertNotIn(secret, json.dumps(body))
+        self.assertEqual(body["metrics"]["backend_error_count"], 1)
+        self.assertFalse(body["metrics"]["security_gate_passed"])
 
     def test_report_body_is_strict_canonical_json_serializable(self):
         report, records = _run_real_campaign(
