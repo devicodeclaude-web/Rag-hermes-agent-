@@ -1,0 +1,2455 @@
+{
+  "command": [
+    "/workspace/Rag-hermes-agent-/.venv/bin/python",
+    "/workspace/Rag-hermes-agent-/scripts/run_g1_campaign.py"
+  ],
+  "cwd": "/workspace/Rag-hermes-agent-",
+  "environment": {
+    "PYTHONHASHSEED": "1542026",
+    "PYTHONPATH": "/workspace/Rag-hermes-agent-",
+    "RAG_CODE_REVISION": "8ad0c01fa9f31550d2469476d8620304937f59e6",
+    "RAG_EXECUTION_RECEIPT": "/workspace/Rag-hermes-agent-/data/results/g1_human_154_execution_receipt.json",
+    "RAG_G1_INDEX_SNAPSHOT_SHA256": "1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849",
+    "RAG_G1_MANIFEST": "/workspace/Rag-hermes-agent-/manifests/gpu/g1-human-154.json",
+    "RAG_G1_MANIFEST_PATH": "manifests/gpu/g1-human-154.json",
+    "RAG_G1_MANIFEST_SHA256": "68df1a8b766134182d6901d4ce949ebc8d4990829533ba2c59fb8f7cedc07f29",
+    "RAG_G1_OUTPUT": "/workspace/Rag-hermes-agent-/data/results/g1_human_154_report.json",
+    "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+    "RAG_GENERATOR_MODEL": "qwen2.5-7b-instruct"
+  },
+  "exit_code": 0,
+  "finished_utc": "2026-12-13T15:30:30.023684Z",
+  "report": {
+    "answer_records": [
+      {
+        "answer": null,
+        "case_id": "m-004-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How many countries are there in Africa?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-004-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Combien de pays y a-t-il en Afrique ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-005-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "How many pairs of chromosomes do humans have?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-005-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Combien de paires de chromosomes l\u2019\u00eatre humain poss\u00e8de-t-il ?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-006-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "How many departments are there in metropolitan France?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-006-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Combien de d\u00e9partements y a-t-il en France m\u00e9tropolitaine ?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-007-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How can I reduce token usage in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Pour r\u00e9duire l'utilisation de tokens dans Hermes, voici quelques recommandations bas\u00e9es sur les sources fournies :\n\n1. **Masquer les tokens sensibles** : Avant de les enregistrer, masquez les 6 derniers caract\u00e8res des tokens sensibles. Les valeurs compl\u00e8tes sont stock\u00e9es dans les fichiers `engagement/evidence/`, mais ne doivent jamais \u00eatre incluses dans l'historique de la conversation. [S1]\n\n2. **Utiliser le mode de titre g\u00e9n\u00e9r\u00e9 par d\u00e9faut** : Si l'engagement est sensible, d\u00e9sactivez la g\u00e9n\u00e9ration de titres par le client secondaire en modifiant la configuration de la session dans `~/.hermes/config.yaml` : `auxiliary.title_generation.enabled: false`. [S1]\n\n3. **Limitation de taux** : Limitez le nombre de requ\u00eates actives contre un seul h\u00f4te \u00e0 200 ms. Utilisez le script `recon-scan.sh` pour appliquer cette limitation. [S1]\n\n4. **Utiliser le tableau de bord Hermes** : Avant toute intervention manuelle, essayez d'utiliser le tableau de bord web de Hermes qui peut r\u00e9soudre certains probl\u00e8mes sans intervention manuelle. [S2]\n\n5. **Choisir le bon mod\u00e8le de contexte** : Pour utiliser un contexte plus grand, choisissez une variante `-900k` du mod\u00e8le si vous avez besoin de plus de 272K de tokens. Cela permet d'avoir plus de tokens par requ\u00eate et d'\u00e9conomiser sur l'utilisation de la souscription. [S3]\n\n6. **Configurer le contexte de la requ\u00eate** : Si le d\u00e9tection automatique du contexte de la requ\u00eate ne fonctionne pas correctement, d\u00e9finissez explicitement `model.context_length` dans `config.yaml`. [S5]\n\n7. **Utiliser un contexte minimal de 64K tokens** : Assurez-vous que votre mod\u00e8le a au moins 64,000 tokens de contexte pour que Hermes puisse g\u00e9rer efficacement les workflows multi-pas. [S6]\n\nEn suivant ces conseils, vous pouvez r\u00e9duire l'utilisation de tokens dans Hermes tout en maintenant la s\u00e9curit\u00e9 et l'efficacit\u00e9 de vos op\u00e9rations.",
+        "case_id": "m-007-fr",
+        "citations": [
+          {
+            "chunk_id": "59eca791af26a0736852aeb8",
+            "document_id": "hermes-agent:user-guide/skills/optional/security/security-web-pentest.md",
+            "quote": " tokens. Hermes' compression and title-generation paths replay history\n   through the auxiliary client (often the main model). Anything sensitive\n   you write to the conversation can leave the box on the next compress.\n   Mitigation:\n   - Redact captured tokens/credentials to the LAST 6 CHARS before logging\n     them in any message. Full values go to `engagement/evidence/` files,\n     never into chat history.\n   - If the engagement is sensitive, set `auxiliary.title_generation.enabled: false`\n     in `~/.hermes/config.yaml` for the session.\n\n7. **Rate limit yourself.** Default 200ms between active requests against\n   any single host. The recon-scan.sh script enforces this. Don't bypass\n   it without operator approval.\n\n8. **Authority of the report.** This skill produces a security\n   assessment, not a \"PASS.\" Even a clean run is \"no exploitable issues\n   FOUND in scope X within time T using methods Y\" \u2014 not \"the application\n   is secure.\" Mirror that language in the report.\n\n---\n\n## Phase 0: Engagement Setup\n\nBefore any scanning happens, create the engagement directory and\nauthorization acknowledgement.\n\n```bash\nENGAGEMENT=engagement-$(date +%Y%m%d-%H%M%S)\nmkdir -p \"$ENGAGEMENT\"/{evidence,findings,reports}\ncd \"$ENGAGEMENT\"\n```\n\n1. **Ask the user (verbatim):**\n   > \"Confirm: (a) the target URL is [X], (b) you own this application\n   > or have written authorization to test it, and (c) the",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/skills/optional/security/security-web-pentest.md"
+          },
+          {
+            "chunk_id": "54279e560a83b8b9bbf655eb",
+            "document_id": "hermes-agent:user-guide/skills/optional/mcp/mcp-mcp-oauth-remote-gateway.md",
+            "quote": " tokens directory (`$HERMES_HOME/mcp-tokens/`), and a reload that\nresponds without any \"Added/Reconnected: X\" line in `change_detail`.\n\n## Cheap First Fallbacks: the Built-in Flow's Own Escape Hatches\n\nBefore any manual token surgery, check whether the built-in flow's fallbacks\nalready cover the deployment. When Hermes detects a remote session it prints two\noptions alongside the authorize URL (`tools/mcp_oauth.py`):\n\n1. **Paste-back** \u2014 on an interactive TTY, a stdin reader races the HTTP\n   listener. The user authorizes, the browser fails to connect to\n   `127.0.0.1:<port>`, and they paste the full address-bar URL\n   (`?code=...&state=...`) back at the prompt. Works for SSH'd-in CLI sessions.\n2. **SSH port-forward** \u2014 `ssh -N -L <port>:127.0.0.1:<port> <user>@<host>`\n   makes the redirect reach the remote listener normally.\n\nBoth require an interactive terminal to the Hermes host. The rest of this skill\nis for when there is NO interactive TTY \u2014 Hermes running purely as a messaging\ngateway/bot where `/reload-mcp` triggers the flow with nobody at a prompt.\n\n## Preferred Front Door: the Hermes Dashboard (try this BEFORE manual token surgery)\n\nA remote Hermes gateway often also runs the **dashboard** web UI as a SEPARATE\nprocess (e.g. `hermes dashboard --host 0.0.",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/skills/optional/mcp/mcp-mcp-oauth-remote-gateway.md"
+          },
+          {
+            "chunk_id": "0f9f553dc19e4c1e9927b4d0",
+            "document_id": "hermes-agent:developer-guide/context-compression-and-caching.md",
+            "quote": " keep your global `threshold`. To opt back down to\nthe global value:\n\n```bash\nhermes config set compression.codex_gpt55_autoraise false\n```\n\nTo keep the 85% autoraise but hide only the one-time notice:\n\n```bash\nhermes config set compression.codex_gpt55_autoraise_notice false\n```\n\n### Codex large-context `-900k` picker variants (opt-in)\n\nThe ChatGPT Codex backend *advertises* a 272K window for the gpt-5.4 and\ngpt-5.6 (Sol/Terra/Luna) families, but actually accepts ~911K input tokens\nfor ChatGPT-subscription accounts (live-verified Aug 2026). Hermes keeps the\n**advertised 272K as the default** for the base slugs \u2014 a bigger window means\nmore tokens per request and much faster subscription-usage burn, so the large\nwindow is strictly opt-in.\n\nTo use the large window, pick the explicit `-900k` variant in `/model` (e.g.\n`gpt-5.6-sol-900k`, `gpt-5.6-terra-900k`, `gpt-5.6-luna-900k`,\n`gpt-5.4-900k`). These are Hermes-side aliases: the suffix is stripped before\nthe model id is sent to the backend, and pricing/usage accounting treats them\nas the base model. Slugs that genuinely enforce 272K (gpt-5.5, gpt-5.4-mini)\nhave no `-900k` variant.\n\nCompaction thresholds follow the window",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/developer-guide/context-compression-and-caching.md"
+          },
+          {
+            "chunk_id": "ac11510220096dd4d418a450",
+            "document_id": "hermes-agent:integrations/providers.md",
+            "quote": "_overrides.*.*.max_output_tokens`. Remove these legacy settings.\nCustom OpenAI-compatible endpoints receive no automatic catalog-sized output cap.\nTheir server defaults apply; these can be lower than the model maximum.\n\nNative Anthropic Messages (including the native Anthropic Bedrock path) requires\n`max_tokens`, so Hermes supplies an internal value. Bedrock Converse is a separate\nprotocol: its optional `inferenceConfig.maxTokens` is omitted by default, which\n[AWS documents as the model maximum](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_InferenceConfiguration.html).\nInternal bounded tasks and provider-specific protocol requirements remain implementation\ndetails. Omission does not universally select a model's maximum output.\n\nSet `context_length` when auto-detection gets the window size wrong.\n\n:::\n\nHermes uses a multi-source resolution chain to detect the correct context window for your model and provider:\n\n1. **Config override** \u2014 `model.context_length` in config.yaml (highest priority). This is an explicit **pin**: it always wins over provider metadata, so Hermes labels it `(pinned)` wherever the window is shown (welcome banner, `/model`, `/usage`, the status bar) and logs one warning at startup when the pin disagrees with the window the provider is known to advertise. The pin is dropped automatically when you switch model, provider or base URL.\n2. **Custom provider per-model** \u2014",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/integrations/providers.md"
+          },
+          {
+            "chunk_id": "241e855a69d0b13306945f03",
+            "document_id": "hermes-agent:getting-started/quickstart.md",
+            "quote": " the defaults unless you know why you're changing them. The full provider catalog with env vars and setup steps lives on the [Providers](../integrations/providers.md) page.\n\n:::caution Minimum context: 64K tokens\nHermes Agent requires a model with at least **64,000 tokens** of context. Models with smaller windows cannot maintain enough working memory for multi-step tool-calling workflows and will be rejected at startup. Most hosted models (Claude, GPT, Gemini, Qwen, DeepSeek) meet this easily. If you're running a local model, set its context size to at least 64K (e.g. `--ctx-size 65536` for llama.cpp or `-c 65536` for Ollama).\n:::\n\n:::tip\nYou can switch providers at any time with `hermes model` \u2014 no lock-in. For a full list of all supported providers and setup details, see [AI Providers](../integrations/providers.md).\n:::\n\n### How settings are stored\n\nHermes separates secrets from normal config:\n\n- **Secrets and tokens** \u2192 `~/.hermes/.env`\n- **Non-secret settings** \u2192 `~/.hermes/config.yaml`\n\nThe easiest way to set values correctly is through the CLI:\n\n```bash\nhermes config set model anthropic/claude-opus-4.6\nhermes config set terminal.backend docker\nhermes config set OPENROUTER_API_KEY sk-or-...\n```\n\nThe right value goes to the right file automatically.\n\n## 3. Run Your First Chat\n\n``",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/getting-started/quickstart.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Comment r\u00e9duire l\u2019utilisation de tokens dans Hermes ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-008-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is a skill in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-008-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qu\u2019une skill dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-009-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is a cron job in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-009-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qu\u2019une t\u00e2che cron dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-010-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which subagent role can still call delegate_task in Hermes?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-010-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Quel r\u00f4le de sous-agent peut encore appeler delegate_task dans Hermes ?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-011-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does Hermes Agent persist and retrieve memory across sessions?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-011-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Comment Hermes Agent conserve-t-il et r\u00e9cup\u00e8re-t-il sa m\u00e9moire persistante entre les sessions ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-012-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which terminal backend options does Hermes Agent support?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-012-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Quelles options de backend terminal Hermes Agent prend-il en charge ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-013-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does Hermes Agent create skills from experience, and how does the curator maintain them?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-013-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Comment Hermes Agent cr\u00e9e-t-il des skills \u00e0 partir de son exp\u00e9rience et comment le curator les entretient-il ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-014-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Is Hermes Agent tied to one language model provider?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Hermes Agent n'est pas li\u00e9 \u00e0 un seul fournisseur de mod\u00e8les de langage. En effet, la documentation indique que Hermes Agent peut travailler avec plusieurs fournisseurs d'API de mod\u00e8les de langage, y compris OpenRouter, Nous Portal, Anthropic, OpenAI, Google, z.ai / ZhipuAI, Kimi / Moonshot AI, MiniMax, ainsi que des mod\u00e8les locaux via Ollama ou vLLM. Les utilisateurs peuvent choisir parmi ces fournisseurs en fonction de leurs besoins sp\u00e9cifiques, tels que la flexibilit\u00e9, le co\u00fbt, la vitesse ou la qualit\u00e9. [S1]",
+        "case_id": "m-014-fr",
+        "citations": [
+          {
+            "chunk_id": "7a861f8fccb1be304b3f808c",
+            "document_id": "hermes-agent:integrations/providers.md",
+            "quote": "---\ntitle: \"LLM and Model Providers\"\nsidebar_label: \"AI Providers\"\nsidebar_position: 1\n---\n\n# LLM and Model Providers\n\nThis page covers setting up inference providers for Hermes Agent \u2014 from cloud APIs like OpenRouter and Anthropic, to self-hosted endpoints like Ollama and vLLM, to advanced routing and fallback configurations. You need at least one provider configured to use Hermes.\n\n## Inference Providers\n\nYou need at least one way to connect to an LLM. Use `hermes model` to switch providers and models interactively, or configure directly:\n\n| Provider | Setup |\n|----------|-------|\n| **Nous Portal** | `hermes model` (OAuth, subscription-based) |\n| **OpenAI Codex** | `hermes model` \u2192 **ChatGPT or Codex Subscription** (ChatGPT OAuth, uses Codex models) |\n| **GitHub Copilot** | `hermes model` (OAuth device code flow, `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, or `gh auth token`) |\n| **GitHub Copilot ACP** | `hermes model` (spawns local `copilot --acp --stdio`) |\n| **Anthropic** | `hermes model` (Claude Max + extra usage credits via OAuth; also supports Anthropic API key or manual setup-token \u2014 see note below) |\n| **OpenRouter** | `OPENROUTER_API_KEY` in",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/integrations/providers.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Hermes Agent est-il li\u00e9 \u00e0 un seul fournisseur de mod\u00e8les de langage ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-015-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "On which messaging platforms can users interact with Hermes Agent?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-015-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Sur quelles plateformes de messagerie les utilisateurs peuvent-ils interagir avec Hermes Agent ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Hermes Agent provides several built-in security protections:\n\n1. **Dangerous commands require approval:** Before executing any command, Hermes checks it against a curated list of dangerous patterns such as recursive deletes, writes to `/etc/`, disk operations, pipe-to-shell, and more. The default `approvals.mode: smart` uses an auxiliary LLM to assess risk: low-risk commands are auto-approved for that command only, genuinely dangerous commands are auto-denied, and uncertain cases escalate to a manual prompt. [S1]\n\n2. **Approval prompts fail closed:** If a user tries to execute a command that requires approval but does not provide the necessary approval, the operation fails. [S1]\n\n3. **File write safety:** Hermes includes a denylist and optional write sandbox for `write_file`/`patch` operations to ensure that files are written safely. [S2]\n\n4. **Container isolation:** Hermes uses Docker, Singularity, or Modal sandboxing with hardened settings to isolate containers. [S2]\n\n5. **MCP credential filtering:** Environment variable isolation for MCP subprocesses helps protect credentials. [S2]\n\n6. **Context file scanning:** Hermes scans project files for prompt injection detection. [S2]\n\n7. **Cross-session isolation:** Sessions cannot access each other's data or state, and cron job storage paths are hardened against path traversal attacks. [S2]\n\n8. **Input sanitization:** Working directory parameters in terminal tool backends are validated against an allowlist to prevent shell injection. [S2]\n\nThese security measures help ensure that Hermes Agent operates securely on both personal and work machines.",
+        "case_id": "m-016-en",
+        "citations": [
+          {
+            "chunk_id": "2b6a1951e5212f0976eeefaa",
+            "document_id": "hermes-agent:guides/secure-hermes-on-a-work-machine.md",
+            "quote": "---\nsidebar_position: 26\ntitle: \"Running Hermes on a Personal or Work Machine\"\ndescription: \"A security-posture walkthrough for running Hermes Agent on the machine you live on \u2014 what the defaults protect, how to tighten further, and how to undo mistakes\"\n---\n\n# Running Hermes on a Personal or Work Machine\n\nYou're about to run an agent on the machine you live on \u2014 a personal laptop or an employer-managed workstation. What's the safe posture?\n\nShort answer: the defaults already do most of the work. Hermes ships secure-by-default, with a defense-in-depth model covering command approval, file-write safety, and credential handling. This page walks through what's on out of the box, which knobs to tighten for a shared or work machine, and how to undo mistakes when they happen. Every control here is covered in depth in the [Security](../user-guide/security.md) guide.\n\n## What the Defaults Already Protect\n\nFresh install, no configuration \u2014 these protections are active:\n\n**Dangerous commands require approval.** Before executing any command, Hermes checks it against a curated list of dangerous patterns \u2014 recursive deletes, writes to `/etc/`, disk operations, pipe-to-shell, and more. The default `approvals.mode: smart` uses an auxiliary LLM to assess risk: low-risk commands are auto-approved for that command only, genuinely dangerous commands are auto-denied, and uncertain cases escalate to a manual prompt.\n\n**Approval prompts fail closed.** If you don",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/guides/secure-hermes-on-a-work-machine.md"
+          },
+          {
+            "chunk_id": "4e241fad52987fb7ca800b2e",
+            "document_id": "hermes-agent:user-guide/security.md",
+            "quote": "---\nsidebar_position: 8\ntitle: \"Security\"\ndescription: \"Security model, dangerous command approval, user authorization, container isolation, and production deployment best practices\"\n---\n\n# Security\n\nHermes Agent is designed with a defense-in-depth security model. This page covers every security boundary \u2014 from command approval to container isolation to user authorization on messaging platforms.\n\n## Overview\n\nThe security model has eight layers:\n\n1. **User authorization** \u2014 who can talk to the agent (allowlists, DM pairing)\n2. **Dangerous command approval** \u2014 human-in-the-loop for destructive operations\n3. **File write safety** \u2014 denylist and optional write sandbox for `write_file`/`patch`\n4. **Container isolation** \u2014 Docker/Singularity/Modal sandboxing with hardened settings\n5. **MCP credential filtering** \u2014 environment variable isolation for MCP subprocesses\n6. **Context file scanning** \u2014 prompt injection detection in project files\n7. **Cross-session isolation** \u2014 sessions cannot access each other's data or state; cron job storage paths are hardened against path traversal attacks\n8. **Input sanitization** \u2014 working directory parameters in terminal tool backends are validated against an allowlist to prevent shell injection\n\n## Dangerous Command Approval\n\nBefore executing any command, Hermes checks it against a curated list of dangerous patterns. If a match is found, the user must explicitly approve it.\n\n### Approval Modes\n\nThe approval system supports three modes, configured via `approvals.mode` in",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/security.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "What built-in security protections does Hermes Agent provide?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-016-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Quelles protections de s\u00e9curit\u00e9 int\u00e9gr\u00e9es Hermes Agent fournit-il ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-017-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes Agent run scheduled tasks and automatically deliver their results?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-017-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes Agent peut-il ex\u00e9cuter des t\u00e2ches planifi\u00e9es et envoyer automatiquement leurs r\u00e9sultats ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-018-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does Hermes Agent use subagents to delegate and parallelize tasks?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-018-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Comment Hermes Agent utilise-t-il des sous-agents pour d\u00e9l\u00e9guer et parall\u00e9liser des t\u00e2ches ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-019-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Does Hermes Agent support voice interaction?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-019-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes Agent prend-il en charge les interactions vocales ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-020-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Does Hermes Agent support MCP integration with external tool servers?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Hermes Agent prend en charge l'int\u00e9gration MCP avec des serveurs d\u2019outils externes. Voici comment cela fonctionne :\n\n- Vous pouvez ajouter des serveurs MCP \u00e0 `~/.hermes/config.yaml` pour connecter Hermes Agent \u00e0 des outils externes tels que GitHub, des bases de donn\u00e9es, des syst\u00e8mes de fichiers, des piles de navigateur, des API internes, etc.\n- Hermes connecte automatiquement ces serveurs \u00e0 chaque d\u00e9marrage et enregistre leurs outils.\n- Vous pouvez contr\u00f4ler quelles outils de chaque serveur sont visibles pour Hermes.\n- Vous avez acc\u00e8s aux outils externes sans avoir besoin d'\u00e9crire un outil natif Hermes.\n\nPar exemple, vous pouvez ajouter un serveur de syst\u00e8me de fichiers en utilisant la configuration suivante dans `~/.hermes/config.yaml` :\n\n```yaml\nmcp_servers:\n  filesystem:\n    command: \"npx\"\n```\n\nCela permet \u00e0 Hermes Agent de se connecter au serveur de syst\u00e8me de fichiers et d'utiliser ses outils.\n\nDonc, oui, Hermes Agent prend en charge l'int\u00e9gration MCP avec des serveurs d\u2019outils externes. [S1]",
+        "case_id": "m-020-fr",
+        "citations": [
+          {
+            "chunk_id": "0349a9aad3ecaed6eb106f88",
+            "document_id": "hermes-agent:user-guide/features/mcp.md",
+            "quote": "---\nsidebar_position: 4\ntitle: \"MCP (Model Context Protocol)\"\ndescription: \"Connect Hermes Agent to external tool servers via MCP \u2014 and control exactly which MCP tools Hermes loads\"\n---\n\n# MCP (Model Context Protocol)\n\nMCP lets Hermes Agent connect to external tool servers so the agent can use tools that live outside Hermes itself \u2014 GitHub, databases, file systems, browser stacks, internal APIs, and more.\n\nIf you have ever wanted Hermes to use a tool that already exists somewhere else, MCP is usually the cleanest way to do it.\n\n:::tip Coming from Claude Code?\nThe `mcpServers` block in your `~/.claude.json` maps to `mcp_servers` in Hermes' `config.yaml` \u2014 and `hermes import-agent claude-code` migrates it (along with skills and instructions) automatically. See [Import from Other Agents](../import-from-other-agents.md).\n:::\n\n## What MCP gives you\n\n- Access to external tool ecosystems without writing a native Hermes tool first\n- Local stdio servers and remote HTTP MCP servers in the same config\n- Automatic tool discovery and registration at startup\n- Utility wrappers for MCP resources and prompts when supported by the server\n- Per-server filtering so you can expose only the MCP tools you actually want Hermes to see\n\n## Quick start\n\n1. MCP support ships with the standard install \u2014 no extra step needed.\n\n2. Add an MCP server to `~/.hermes/config.yaml`:\n\n```yaml\nmcp_servers:\n  filesystem:\n    command: \"npx",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/mcp.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Hermes Agent prend-il en charge l\u2019int\u00e9gration MCP avec des serveurs d\u2019outils externes ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-021-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes generate images from text prompts?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Hermes peut g\u00e9n\u00e9rer des images \u00e0 partir de descriptions textuelles via FAL.ai. Il supporte onze mod\u00e8les diff\u00e9rents, chacun avec des caract\u00e9ristiques sp\u00e9cifiques en termes de vitesse, qualit\u00e9 et co\u00fbt. Les mod\u00e8les sont configurables par l'utilisateur via `hermes tools` et leurs param\u00e8tres persistent dans le fichier `config.yaml`. Herm\u00e8s utilise ces mod\u00e8les pour transformer des prompts textuels en images.\n\nSources :\n[S1]",
+        "case_id": "m-021-fr",
+        "citations": [
+          {
+            "chunk_id": "c2c6f4d3bf5f3c366330e10a",
+            "document_id": "hermes-agent:user-guide/features/image-generation.md",
+            "quote": "---\ntitle: Image Generation\ndescription: Generate images via FAL.ai \u2014 11 models including FLUX 2, GPT Image (1.5 & 2), Nano Banana Pro, Ideogram, Recraft V4 Pro, Krea 2, and more, selectable via `hermes tools`.\nsidebar_label: Image Generation\nsidebar_position: 6\n---\n\n# Image Generation\n\nHermes Agent generates images from text prompts via FAL.ai. Eleven models are supported out of the box, each with different speed, quality, and cost tradeoffs. The active model is user-configurable via `hermes tools` and persists in `config.yaml`.\n\n## Supported Models\n\n| Model | Speed | Strengths | Price |\n|---|---|---|---|\n| `fal-ai/flux-2/klein/9b` *(default)* | `<1s` | Fast, crisp text | $0.006/MP |\n| `fal-ai/flux-2-pro` | ~6s | Studio photorealism | $0.03/MP |\n| `fal-ai/z-image/turbo` | ~2s | Bilingual EN/CN, 6B params | $0.005/MP |\n| `fal-ai/nano-banana-pro` | ~8s | Gemini 3 Pro, reasoning depth, text rendering | $0.15/image (1K) |\n| `fal-ai/gpt-image-1.5` | ~15s | Prompt adherence | $0.034/image |\n| `fal-ai/gpt-",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/image-generation.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Hermes peut-il g\u00e9n\u00e9rer des images \u00e0 partir de descriptions textuelles ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-022-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes integrate with Home Assistant to monitor and control smart-home devices?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-022-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes peut-il s\u2019int\u00e9grer \u00e0 Home Assistant pour surveiller et piloter des appareils domotiques ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-023-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes send emails through Gmail?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-023-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes peut-il envoyer des e-mails avec Gmail ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-024-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What does the Hermes email inbox triage skill own?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-024-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qui rel\u00e8ve de la skill de tri de bo\u00eete mail de Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-025-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes monitor a blog or website for updates using RSS/Atom feeds or HTML scraping?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-025-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes peut-il surveiller les mises \u00e0 jour d\u2019un blog ou d\u2019un site web au moyen de flux RSS/Atom ou de l\u2019extraction HTML ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-026-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Where does the execute_code tool run Python scripts?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "L'outil `execute_code` ex\u00e9cute les scripts Python dans un processus enfant sur le h\u00f4te de l'agent, en communiquant avec Hermes via un socket domaine Unix RPC. Les scripts \u00e9crits par l'agent peuvent utiliser des fonctions RPC pour appeler des outils de Hermes de mani\u00e8re programmatique. Les scripts ex\u00e9cut\u00e9s par `execute_code` ne voient que leurs r\u00e9sultats interm\u00e9diaires filtr\u00e9s et ne peuvent pas entrer dans le contexte du mod\u00e8le linguistique, tandis que seuls les r\u00e9sultats finaux imprim\u00e9s sont renvoy\u00e9s au mod\u00e8le. [S1]",
+        "case_id": "m-026-fr",
+        "citations": [
+          {
+            "chunk_id": "3504fd47483bdebf4517cf5f",
+            "document_id": "hermes-agent:user-guide/features/code-execution.md",
+            "quote": "---\nsidebar_position: 8\ntitle: \"Code Execution\"\ndescription: \"Programmatic Python execution with RPC tool access \u2014 collapse multi-step workflows into a single turn\"\n---\n\n# Code Execution (Programmatic Tool Calling)\n\nThe `execute_code` tool lets the agent write Python scripts that call Hermes tools programmatically, collapsing multi-step workflows into a single LLM turn. The script runs in a child process on the agent host, communicating with Hermes over a Unix domain socket RPC.\n\n## How It Works\n\n1. The agent writes a Python script using `from hermes_tools import ...`\n2. Hermes generates a `hermes_tools.py` stub module with RPC functions\n3. Hermes opens a Unix domain socket and starts an RPC listener thread\n4. The script runs in a child process \u2014 tool calls travel over the socket back to Hermes\n5. Only the script's `print()` output is returned to the LLM; intermediate tool results never enter the context window\n\n```python\n# The agent can write scripts like:\nfrom hermes_tools import web_search, web_extract\n\nresults = web_search(\"Python 3.13 features\", limit=5)\nfor r in results[\"data\"][\"web\"]:\n    content = web_extract([r[\"url\"]])\n    # ... filter and process ...\nprint(summary)\n```\n\n**Available tools inside scripts:** `web_search`, `web_extract`, `read_file`, `write_file`, `search_files`, `patch`, `terminal` (foreground only).",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/code-execution.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "O\u00f9 l\u2019outil execute_code ex\u00e9cute-t-il les scripts Python ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-027-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Does Hermes retain task trajectories, and in what format?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-027-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes conserve-t-il les trajectoires de t\u00e2ches et dans quel format ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-028-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Can Hermes switch models during an active session, including on messaging platforms?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-028-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes peut-il changer de mod\u00e8le pendant une session active, y compris sur les plateformes de messagerie ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Oui, Hermes a bien une application desktop. Selon les sources fournies, le Hermes desktop app est un application native qui offre une exp\u00e9rience polie pour chatter avec Hermes, avec des fonctionnalit\u00e9s telles que la sortie en streaming des outils, des pr\u00e9visualisations c\u00f4te \u00e0 c\u00f4te, un navigateur de fichiers, la voix, le cron, des profils, des comp\u00e9tences et des param\u00e8tres. Cette application est disponible sur macOS, Windows et Linux. [S1]",
+        "case_id": "m-029-en",
+        "citations": [
+          {
+            "chunk_id": "bb7d16aaa3b0d4de9649e30b",
+            "document_id": "hermes-agent:user-guide/desktop.md",
+            "quote": "---\nsidebar_position: 3\ntitle: \"Hermes Desktop\"\ndescription: \"The native Hermes desktop app \u2014 a polished experience for chatting with Hermes, with streaming tool output, side-by-side previews, a file browser, voice, cron, profiles, skills, and settings. macOS, Windows, and Linux.\"\n---\n\n# Hermes Desktop\n\nThe Hermes desktop app is a native app built around the **same** agent you get from the CLI and the gateway \u2014 same config, same API keys, same sessions, same skills, same memory. It is not a separate product or a lightweight clone; it uses the same Hermes Agent core and settings, and drives it through a modern & thoughtfully designed UI. If you have used `hermes` in a terminal, everything you set up there is already here, and anything you do here shows up there.\n\nIt runs on **macOS (Apple Silicon), Windows, and Linux** \u2014 see [Platform Support](../getting-started/platform-support.md) for the full matrix.\n\n:::tip Which interface is which?\nHermes has several front ends that all talk to the same agent:\n\n- **Desktop App** (this page) \u2014 a native application with a purpose-built UI for chat, configuration, and management.\n- **CLI** (`hermes`) and **[TUI](./tui.md)** (`hermes --tui`) \u2014 terminal interfaces.\n- **[Web Dashboard](./features/web-dashboard.md)** (`hermes dashboard`) \u2014 a browser admin panel; its optional **Chat** tab embeds the TUI through a pseudo-termin",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/desktop.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Does Hermes have a desktop application?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-029-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes dispose-t-il d\u2019une application de bureau ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-030-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Does Hermes provide an API server for OpenAI-compatible frontends?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-030-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes fournit-il un serveur API pour les interfaces compatibles OpenAI ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-031-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is a profile in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-031-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qu\u2019un profil dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-032-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What does context compression do in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "La compression de contexte dans Hermes sert \u00e0 g\u00e9rer efficacement l'utilisation de la fen\u00eatre de contexte \u00e0 travers de longues conversations. Elle permet de r\u00e9sumer l'historique de la conversation de mani\u00e8re \u00e0 pr\u00e9server le contexte essentiel tout en r\u00e9duisant la taille du contexte global. Voici comment cela fonctionne :\n\n1. **Syst\u00e8me de compression dual** :\n   - **Hygi\u00e8ne de session du gateway (85% de la limite)** : Cette couche de compression s'active avant que l'agent ne traite un message. Elle sert de filet de s\u00e9curit\u00e9 pour \u00e9viter les \u00e9checs d'API lorsque la session devient trop grande entre les tours (par exemple, une accumulation overnight sur Telegram/Discord).\n   - **Compresseur d'agent (50% de la limite)** : Cette couche de compression s'active lorsqu'une conversation atteint 50% de sa limite de contexte. Elle r\u00e9sume l'historique de la conversation pour pr\u00e9server le contexte r\u00e9cent.\n\n2. **Compression configur\u00e9e exclusivement par `config.yaml`** :\n   - La compression est activ\u00e9e ou d\u00e9sactiv\u00e9e via la cl\u00e9 `enabled`.\n   - Un seuil de compression peut \u00eatre d\u00e9fini avec la cl\u00e9 `threshold`.\n   - Un ratio cible peut \u00eatre sp\u00e9cifi\u00e9 avec `target_ratio` pour d\u00e9terminer la proportion de contexte r\u00e9cent \u00e0 pr\u00e9server.\n   - Un nombre minimal de messages r\u00e9cents \u00e0 conserver non compress\u00e9s peut \u00eatre d\u00e9fini avec `protect_last_n`.\n\n3. **Gestion de la fen\u00eatre de contexte** :\n   - La fen\u00eatre de contexte est g\u00e9r\u00e9e par le `ContextCompressor` qui d\u00e9cide quand la compression doit \u00eatre effectu\u00e9e et ex\u00e9cute cette compression.\n   - Les m\u00e9canismes de compression peuvent \u00eatre personnalis\u00e9s via des plugins, comme `lcm` pour une gestion de contexte sans perte.\n\n4. **Notifications de pression de contexte** :\n   - Des notifications sont affich\u00e9es lorsque la conversation approche du seuil de compression pour informer l'utilisateur et l'agent.\n\nEn r\u00e9sum\u00e9, la compression de contexte permet \u00e0 Hermes de g\u00e9rer efficacement les longues conversations en r\u00e9sumant l'historique de mani\u00e8re \u00e0 pr\u00e9server le contexte essentiel tout en r\u00e9duisant la taille globale du contexte. [S1][",
+        "case_id": "m-032-fr",
+        "citations": [
+          {
+            "chunk_id": "9cfdf0750dfa4c7ba8374a4f",
+            "document_id": "hermes-agent:developer-guide/context-compression-and-caching.md",
+            "quote": "# Context Compression and Caching\n\nHermes Agent uses a dual compression system and Anthropic prompt caching to\nmanage context window usage efficiently across long conversations.\n\nSource files: `agent/context_engine.py` (ABC), `agent/context_compressor.py` (default engine),\n`agent/prompt_caching.py`, `gateway/run_turn.py` (session hygiene), `agent/compression_facade.py` (search for `_compress_context`)\n\n\n## Bedrock context window cache\n\nBedrock context resolution in `agent/model_metadata.py` uses this precedence:\n\n- **Explicit overrides win.** Configured context lengths take priority over cache,\n  probes, and the static table.\n- **Provider-confirmed limits persist.** A successful probe or a limit learned\n  from a provider error remains authoritative, even below the static table.\n  The compressor uses the same value after restart.\n- **Legacy entries are revalidated.** Old scalar entries have no provenance and\n  may be either probe results or fallbacks. Their size does not establish which.\n- **Failed probes use the current table without persisting it.** Failures have a\n  five-minute in-memory cooldown scoped to Hermes home, endpoint, model, and\n  region. Expiry or explicit cache invalidation permits another attempt.\n\nThe cache remains at `context_length_cache.yaml` under the active Hermes home.\n`context_lengths` retains scalar values for older readers. An additive\n`bedrock_confirm",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/developer-guide/context-compression-and-caching.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "\u00c0 quoi sert la compression de contexte dans Hermes ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-033-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is a credential pool in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-033-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qu\u2019un credential pool dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-034-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does Hermes key rotation differ from fallback providers?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "La rotation de cl\u00e9s de Hermes diff\u00e8re des fournisseurs de secours en plusieurs aspects :\n\n1. **M\u00e9canisme de Rotation** :\n   - **Rotation de Cl\u00e9s** : Les pools de cr\u00e9denciaux permettent de regrouper plusieurs cl\u00e9s d'acc\u00e8s pour le m\u00eame fournisseur. Lorsqu'une cl\u00e9 atteint une limite de taux ou une quota de facturation, Hermes automatiquement passe \u00e0 la prochaine cl\u00e9 saine sans changer de fournisseur. Cette rotation se fait au sein du m\u00eame fournisseur.\n   - **Fournisseurs de Secours** : Les fournisseurs de secours, en revanche, permettent de basculer vers un autre fournisseur enti\u00e8rement diff\u00e9rent en cas d'erreur. Ils sont utilis\u00e9s pour un \u00e9chec complet du fournisseur principal.\n\n2. **Priorit\u00e9 et Gestion des Sessions** :\n   - **Rotation de Cl\u00e9s** : La rotation de cl\u00e9s maintient la session en cours en continuant \u00e0 utiliser les cl\u00e9s disponibles. Cependant, chaque rotation co\u00fbte un passage plein tarif sur le contexte de la conversation.\n   - **Fournisseurs de Secours** : Les fournisseurs de secours permettent de basculer vers un autre fournisseur en cas d'\u00e9chec du premier, sans affecter la continuit\u00e9 de la session.\n\n3. **Gestion des Limites de Taux** :\n   - **Rotation de Cl\u00e9s** : Lorsque la rotation de cl\u00e9s rencontre une limite de taux, elle passe automatiquement \u00e0 la prochaine cl\u00e9 disponible.\n   - **Fournisseurs de Secours** : Les fournisseurs de secours permettent de basculer vers un autre fournisseur en cas de limitation de taux sur le fournisseur principal.\n\nEn r\u00e9sum\u00e9, la rotation de cl\u00e9s de Hermes est une m\u00e9canique de gestion des limites de taux et des quotas de facturation au sein du m\u00eame fournisseur, tandis que les fournisseurs de secours permettent de basculer vers un autre fournisseur en cas d'\u00e9chec complet du premier. [S1]",
+        "case_id": "m-034-fr",
+        "citations": [
+          {
+            "chunk_id": "8b68fdb6678c586a5d54b96b",
+            "document_id": "hermes-agent:user-guide/features/credential-pools.md",
+            "quote": "---\ntitle: Credential Pools\ndescription: Pool multiple API keys or OAuth tokens per provider for automatic rotation and rate limit recovery.\nsidebar_label: Credential Pools\nsidebar_position: 9\n---\n\n# Credential Pools\n\nCredential pools let you register multiple API keys or OAuth tokens for the same provider. When one key hits a rate limit or billing quota, Hermes automatically rotates to the next healthy key \u2014 keeping your session alive without switching providers.\n\nThis is different from [fallback providers](./fallback-providers.md), which switch to a *different* provider entirely. Credential pools are same-provider rotation; fallback providers are cross-provider failover. Pools are tried first \u2014 if all pool keys are exhausted, *then* the fallback provider activates.\n\n:::warning Key rotation resets the prompt cache\nProvider-side prompt caches (Anthropic, OpenAI, OpenRouter) are scoped to the account/API key that made the request. When the pool rotates to a different key mid-session, the new key has no cached prefix for your conversation \u2014 the next request re-reads the full history at undiscounted input price, and rotating back later is another full re-read unless the earlier key's cache TTL is still alive. Rotation keeps your session running, which is the point, but on long conversations each rotation costs one full-price pass over the context.\n:::\n\n:::tip\nCredential pools are mainly for API-key providers (OpenRouter, Anthropic). A single [Nous Portal](../../integrations/nous-portal.md)",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/credential-pools.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "En quoi la rotation de cl\u00e9s de Hermes diff\u00e8re-t-elle des fournisseurs de secours ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-035-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is a webhook in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-035-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce qu\u2019un webhook dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-036-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is Hermes Kanban?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Le Kanban de Hermes est une plateforme de gestion de t\u00e2ches partag\u00e9e qui permet \u00e0 plusieurs agents nomm\u00e9s d'interagir et de collaborer sur des travaux sans avoir besoin de sous-agents instables en cours de processus. Voici quelques points cl\u00e9s :\n\n- **Durabilit\u00e9 et port\u00e9e\u8de8\u6e90\u5f15\u7528\u9519\u8bef: \u65e0\u6cd5\u89e3\u6790\u5f15\u7528 [S4]\uff0c[S5]\uff0c[S6]\uff0c[S7]\uff0c[S8]\u3002\u4ee5\u4e0b\u662f\u6839\u636e\u63d0\u4f9b\u7684\u4fe1\u606f\u6574\u7406\u7684\u5185\u5bb9\uff1a**\n\n- **\u6301\u4e45\u6027\u4efb\u52a1\u677f**\uff1a\u6bcf\u4e2a\u4efb\u52a1\u90fd\u5b58\u50a8\u5728 `~/.hermes/kanban.db` \u4e2d\uff0c\u4efb\u4f55\u4eba\u5747\u53ef\u8bfb\u5199\uff0c\u6bcf\u9879\u79fb\u4ea4\u4e5f\u662f\u8fd9\u6837\u5904\u7406\u7684\u3002\n- **\u534f\u4f5c\u673a\u5236**\uff1a\u591a\u4e2a\u547d\u540d\u4ee3\u7406\u53ef\u4ee5\u5728\u4e0d\u4f9d\u8d56\u8106\u5f31\u7684\u4e2d\u95f4\u4ee3\u7406\u7fa4\u96c6\u7684\u60c5\u51b5\u4e0b\u8fdb\u884c\u5de5\u4f5c\u534f\u4f5c\u3002\n- **\u8fdb\u5ea6\u68c0\u67e5\u70b9**\uff1a\u8c03\u5ea6\u5668\u62e5\u6709\u7684\u5de5\u4eba\u4f1a\u5728\u63a5\u8fd1\u5176\u6709\u9650\u8fed\u4ee3\u9884\u7b97\u768490%\u65f6\u6536\u5230\u4e00\u4e2a\u68c0\u67e5\u70b9\u901a\u77e5\uff0c\u9644\u5e26\u4e00\u4e2a\u65b0\u9c9c\u5de5\u5177\u7ed3\u679c\uff0c\u540c\u65f6\u8fd8\u6709\u53e6\u4e00\u4e2a\u5de5\u5177\u53ef\u7528\u3002\u53ef\u4ee5\u4f7f\u7528 `agent.budget_warning_ratio` \u6765\u9009\u62e9\u4e00\u4e2a\u66f4\u65e9\u7684\u9608\u503c\u3002\n- **\u786c\u4e0a\u9650**\uff1a\u5b58\u5728\u4e00\u4e2a\u6700\u7ec8\u603b\u7ed3\u548c\u8fde\u7eed\u7684\u751f\u547d\u5468\u671f\u7ba1\u7406\u3002\n\nHermes Kanban \u662f\u4e3a\u4e86\u534f\u8c03\u591a\u4e2a Hermes \u8d26\u6237\u800c\u8bbe\u8ba1\u7684\u4e00\u4e2a\u6301\u4e45\u7684\u4efb\u52a1\u677f\uff0c\u5b83\u5141\u8bb8\u591a\u4e2a\u547d\u540d\u4ee3\u7406\u5728\u4e0d\u4f9d\u8d56\u8106\u5f31\u7684\u4e2d\u95f4\u4ee3\u7406\u7fa4\u96c6\u7684\u60c5\u51b5\u4e0b\u8fdb\u884c\u5de5\u4f5c\u534f\u4f5c\u3002\u6bcf\u4e2a\u4efb\u52a1\u90fd\u662f `~/.hermes/kanban.db` \u4e2d\u7684\u4e00\u884c\uff1b\u6bcf\u6b21\u79fb\u4ea4\u90fd\u53ef\u4ee5\u88ab\u4efb\u4f55\u4eba\u8bfb\u53d6\u548c\u5199\u5165\uff1b\u6bcf\u4e2a\u5de5\u4eba\u90fd\u662f\u5177\u6709\u81ea\u5df1\u8eab\u4efd\u7684\u5b8c\u6574\u64cd\u4f5c\u7cfb\u7edf\u8fdb\u7a0b\u3002",
+        "case_id": "m-036-fr",
+        "citations": [
+          {
+            "chunk_id": "9e812bb51d1815b47c6cd573",
+            "document_id": "hermes-agent:user-guide/features/kanban-worker-lanes.md",
+            "quote": "# Kanban worker lanes\n\nA **worker lane** is a class of process that the kanban dispatcher can route tasks to. Each lane has an identity (the assignee string), a spawn mechanism, and a contract for what it must do with the task once spawned.\n\nThis page is the contract. It exists for two audiences:\n\n- **Operators** picking which lanes to wire into a board (which profiles to create, which assignees to use).\n- **Plugin / integration authors** wanting to add a new lane shape (a CLI worker that wraps Codex / Claude Code / OpenCode, a containerised review worker, a non-Hermes service that pulls tasks via the API).\n\nIf you're writing the worker code itself \u2014 the agent that runs *inside* a lane \u2014 the kanban lifecycle and reference details are injected into the worker's system prompt automatically (the `KANBAN_GUIDANCE` block in [`agent/prompt_builder.py`](https://github.com/NousResearch/hermes-agent/blob/main/agent/prompt_builder.py)).\n\n## The hierarchy\n\n```text\nHermes Kanban  =  canonical task lifecycle + audit trail\nWorker lane    =  implementation executor for one assigned card\nReviewer       =  human or human-proxy that gates \"done\"\nGitHub PR      =  upstreamable artifact (optional, for code lanes)\n```\n\nHermes Kanban owns lifecycle truth \u2014 `ready` \u2192 `running` \u2192 `review` / `blocked` / `done` / `archived`. Worker la",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/kanban-worker-lanes.md"
+          },
+          {
+            "chunk_id": "8c2b4fb2b9fc57c85402a0dc",
+            "document_id": "hermes-agent:reference/tools-reference.md",
+            "quote": ". Orchestrator-only; hidden from dispatcher-spawned task workers. | profile with `kanban` toolset |\n| `kanban_attach` | Attach a file to a task by passing its bytes inline (base64). Stored as a real attachment under the task's attachments dir, capped at 25 MB. | `HERMES_KANBAN_TASK` or `kanban` toolset |\n| `kanban_attach_url` | Attach a file to a task by URL \u2014 Hermes downloads it server-side and stores it as a real attachment (capped at 25 MB). Only http/https URLs. | `HERMES_KANBAN_TASK` or `kanban` toolset |\n| `kanban_attachments` | List the files attached to a task: id, filename, content_type, size, uploader, and the absolute on-disk path. | `HERMES_KANBAN_TASK` or `kanban` toolset |\n\n## `project` toolset\n\nTools for driving desktop [Projects](../user-guide/cli.md) \u2014 named, multi-folder workspaces. Registered when the `project` toolset is enabled (primarily the desktop app / dashboard surfaces).\n\n| Tool | Description | Requires environment |\n|------|-------------|----------------------|\n| `project_create` | Create a desktop Project (a named workspace) and switch this chat into it. Pass `path` to anchor it to a repo/folder. | \u2014 |\n| `project_list` ",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/reference/tools-reference.md"
+          },
+          {
+            "chunk_id": "9f8bb9a2a639289210195d0c",
+            "document_id": "hermes-agent:user-guide/features/kanban-worker-lanes.md",
+            "quote": "done\"\nGitHub PR      =  upstreamable artifact (optional, for code lanes)\n```\n\nHermes Kanban owns lifecycle truth \u2014 `ready` \u2192 `running` \u2192 `review` / `blocked` / `done` / `archived`. Worker lanes execute work but never own that truth; everything they do flows back through the kanban kernel via the `kanban_*` tools (or, for non-Hermes external workers, via the API). Reviewers gate the transition from \"code change written\" to \"task done.\"\n\n## What a lane provides\n\nTo be a kanban worker lane, an integration must provide three things:\n\n### 1. An assignee string\n\nThe dispatcher matches `task.assignee` against either a Hermes profile name (the default lane shape) or a registered non-spawnable identifier (the plugin lane shape \u2014 see [Adding an external CLI worker lane](#adding-an-external-cli-worker-lane) below). Tasks whose assignee doesn't resolve are left on `ready` with a `skipped_nonspawnable` event so a board operator can fix them; they are not silently dropped or executed by an arbitrary fallback.\n\n### 2. A spawn mechanism\n\nFor Hermes profile lanes, the dispatcher's `_default_spawn` runs `hermes -p <assignee> chat -q <prompt>` (or the equivalent module form when the `hermes` shim isn't on `$PATH`) inside the task's pinned workspace, with these env vars set:\n\n| Vari",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/kanban-worker-lanes.md"
+          },
+          {
+            "chunk_id": "7707c60419b4458b33a8a05c",
+            "document_id": "hermes-agent:user-guide/features/codex-app-server-runtime.md",
+            "quote": "` / `kanban_request_review` / `kanban_request_changes` / `kanban_block` / `kanban_comment` / `kanban_heartbeat`** \u2014 the worker handoff tools. These read `HERMES_KANBAN_TASK` from env (set by the dispatcher), gate access correctly, and write to the per-board SQLite DB pinned by `HERMES_KANBAN_DB`. Without these in the callback, a worker on this runtime could do its task but couldn't report back, hanging until the dispatcher's timeout.\n- **`kanban_show` / `kanban_list`** \u2014 read-only board queries for the worker to check its own context.\n- **`kanban_create` / `kanban_unblock` / `kanban_link`** \u2014 orchestrator-only operations. Available for orchestrator agents running on the codex runtime that need to dispatch new tasks.\n\nThe kanban tools are gated by `HERMES_KANBAN_TASK` env var the dispatcher sets \u2014 that var is propagated to the codex subprocess (codex inherits env) and from there to the spawned `hermes-tools` MCP server subprocess. So the tools see the right task id and gate correctly. For Codex app-server workers, Hermes also passes narrow app-server sandbox overrides when `HERMES_KANBAN_TASK` is present: keep `workspace-write` sandboxing, add the **board DB directory plus every Kanban path the dispatcher pinned** as extra",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/codex-app-server-runtime.md"
+          },
+          {
+            "chunk_id": "109a86a9fde7ab8c1d2f8c11",
+            "document_id": "hermes-agent:user-guide/features/kanban.md",
+            "quote": " and the dashboard.\nA gateway agent that has it can `kanban_create` from a chat and is auto-subscribed\nto that task's completion/block notifications in the same thread. Start a new chat\nafter changing this setting; existing conversations retain their tool schemas and\nprompt cache. `agent.disabled_toolsets` remains authoritative. Legacy top-level\n`toolsets: [kanban]` is honoured as a fallback only when no platform selection was\nsaved; `all` alone is not a Kanban opt-in.\n\nDispatcher-owned workers receive their task lifecycle tools automatically.\n`delegate_task` children do not gain permission to mutate the board.\n\n## How workers interact with the board\n\n**Workers do not shell out to `hermes kanban`.** When the dispatcher spawns a worker it sets `HERMES_KANBAN_TASK=t_abcd` in the child's env, and that env var flips on a dedicated **kanban toolset** in the model's schema. The same toolset is also available to orchestrator profiles that enable `kanban` in their toolsets config. These tools read and mutate the board directly via the Python `kanban_db` layer, same as the CLI does. A running worker calls these like any other tool; it never sees or needs the `hermes kanban` CLI.\n\n| Tool | Purpose | Required params |\n|---|---|---|\n| `kanban_show` | Read the current task (title, body, prior attempts, parent handoffs, comments, full pre-format",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/kanban.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce que le Kanban de Hermes ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-037-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is dangerous command approval in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-037-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Qu\u2019est-ce que l\u2019approbation des commandes dangereuses dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-038-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is an AGENTS.md file used for in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-038-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "\u00c0 quoi sert un fichier AGENTS.md dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-039-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does Hermes integrate with IDEs?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-039-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Comment Hermes s\u2019int\u00e8gre-t-il aux IDE ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-040-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What do skins control in the Hermes CLI?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-040-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Que contr\u00f4lent les skins dans l\u2019interface Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-041-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What is the Hermes plugin system for?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-041-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "\u00c0 quoi sert le syst\u00e8me de plugins de Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-042-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What does Anthropic prompt caching do in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Le cache de prompt Anthropic dans Hermes sert \u00e0 pr\u00e9server la stabilit\u00e9 du prompt syst\u00e8me tout en r\u00e9duisant les co\u00fbts d'entr\u00e9e de tokens dans les conversations multi-tour. Voici comment cela fonctionne :\n\n- **Prompt cache preservation** : le prompt syst\u00e8me reste identique \u00e0 travers tous les tours de conversation. Anthropic et OpenRouter stockent le pr\u00e9fixe du prompt syst\u00e8me, ce qui permet de gagner jusqu'\u00e0 75% sur le nombre de tokens d'entr\u00e9e dans les conversations multi-tours. Si les plugins modifiaient le prompt syst\u00e8me, chaque tour serait une manche manquante (cache miss).\n\nCes informations proviennent de la source [S1].",
+        "case_id": "m-042-fr",
+        "citations": [
+          {
+            "chunk_id": "34266430c51ea5d517be96be",
+            "document_id": "hermes-agent:developer-guide/plugins/index.md",
+            "quote": " the preview\n    # directory: null      # default: $HERMES_HOME/hook_outputs\n```\n\n#### How injection works\n\nInjected context is appended to the **user message**, not the system prompt. This is a deliberate design choice:\n\n- **Prompt cache preservation** \u2014 the system prompt stays identical across turns. Anthropic and OpenRouter cache the system prompt prefix, so keeping it stable saves 75%+ on input tokens in multi-turn conversations. If plugins modified the system prompt, every turn would be a cache miss.\n- **Ephemeral** \u2014 the injection happens at API call time only. The original user message in the conversation history is never mutated, and nothing is persisted to the session database.\n- **The system prompt is Hermes's territory** \u2014 it contains model-specific guidance, tool enforcement rules, personality instructions, and cached skill content. Plugins contribute context alongside the user's input, not by altering the agent's core instructions.\n\n#### Example: Memory recall plugin\n\n```python\n\"\"\"Memory plugin \u2014 recalls relevant context from a vector store.\"\"\"\n\nimport httpx\n\nMEMORY_API = \"https://your-memory-api.example.com\"\n\ndef recall_context(session_id, user_message, is_first_turn, **kwargs):\n    \"\"\"Called before each LLM turn. Returns recalled memories.\"\"\"\n    try:\n        resp = httpx.post(f\"{MEMORY_API}/recall\", json={\n            \"session_id\": session_id,\n            \"query\": user_message,\n        },",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/developer-guide/plugins/index.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "\u00c0 quoi sert le cache de prompt Anthropic dans Hermes ?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-043-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What are project context files in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-043-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Que sont les fichiers de contexte projet dans Hermes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-044-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What flag resumes your last session?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-046-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which command adds a plugin marketplace?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-049-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What prompt format do Hermes models use for chat?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-050-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What's the point of a \"system prompt steerability\" claim in Hermes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-051-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What does the function-calling output of Hermes 2 Pro look like, structurally?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-053-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Hermes 3 shipped in which parameter sizes?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-056-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What context length does Hermes 3 support?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-057-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What's one benchmark where Hermes beats its base Llama model?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-063-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How do you verify a downloaded Hermes GGUF isn't corrupted?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-064-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What's the difference between a GGUF and a safetensors checkpoint?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-065-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which is cheaper to run at scale: Hermes 8B or 70B, and what's the trade?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-066-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How does speculative decoding speed up Hermes inference?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-068-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How do you change the backing model provider?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-069-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Where does user-scoped config live vs project-scoped?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-070-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What's a webhook, in a bot-messaging context?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-071-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "In which file does Hermes store non-secret settings?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-072-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "In which file does Hermes store secrets and tokens?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-074-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What does hermes doctor do?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Le slash command qui permet d'activer le mode vocal CLI est `/voice on`. Selon la source [S1], cette commande permet d'activer le mode vocal en appuyant sur `Ctrl+B` pour commencer l'enregistrement.",
+        "case_id": "m-076-en",
+        "citations": [
+          {
+            "chunk_id": "4c66b28e55e195868b4e7b95",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": " from *final* agent replies so they render as readable terminal prose rather than raw source. Code blocks and lists are preserved. This does not affect gateway platforms or tool results \u2014 they keep their markdown for native rendering.\n\n## Slash Commands\n\nType `/` to see the autocomplete dropdown. Hermes supports a large set of CLI slash commands, dynamic skill commands, and user-defined quick commands.\n\nCommon examples:\n\n| Command | Description |\n|---------|-------------|\n| `/help` | Show command help |\n| `/model` | Show or change the current model |\n| `/tools` | List currently available tools |\n| `/skills browse` | Browse the skills hub and official optional skills |\n| `/bg <prompt>` | Run a prompt in a separate background session |\n| `/btw <question>` | Ask a side question about the current conversation without interrupting it |\n| `/skin` | Show or switch the active CLI skin |\n| `/voice on` | Enable CLI voice mode (press `Ctrl+B` to record) |\n| `/voice tts` | Toggle spoken playback for Hermes replies |\n| `/reasoning high` | Increase reasoning effort |\n| `/title My Session` | Name the current session |\n| `/status` | Show session info \u2014 model/profile/tokens/duration \u2014 followed by a local **Session recap** block (",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which slash command enables CLI voice mode?",
+        "status": "answered"
+      },
+      {
+        "answer": "La combinaison de touches qui permet de commencer ou d'arr\u00eater la r\u00e9cording audio une fois le mode voix activ\u00e9 est `ctrl+b`. Cette information provient de plusieurs sources, notamment [S1], [S2], [S3], [S4], [S5] et [S6].",
+        "case_id": "m-077-en",
+        "citations": [
+          {
+            "chunk_id": "a58c40df4e831971e58ebeee",
+            "document_id": "hermes-agent:user-guide/features/voice-mode.md",
+            "quote": " The bot joins the same VC you're in.\n:::\n\n### How It Works\n\nWhen the bot joins a voice channel, it:\n\n1. **Listens** to each user's audio stream independently\n2. **Detects silence** \u2014 1.5s of silence after at least 0.5s of speech triggers processing\n3. **Transcribes** the audio via Whisper STT (local, Groq, or OpenAI)\n4. **Processes** through the full agent pipeline (session, tools, memory)\n5. **Speaks** the reply back in the voice channel via TTS\n\n### Text Channel Integration\n\nWhen the bot is in a voice channel:\n\n- Transcripts appear in the text channel: `[Voice] @user: what you said`\n- Agent responses are sent as text in the channel AND spoken in the VC\n- The text channel is the one where `/voice join` was issued\n\n### Echo Prevention\n\nThe bot automatically pauses its audio listener while playing TTS replies, preventing it from hearing and re-processing its own output.\n\n### Access Control\n\nOnly users listed in `DISCORD_ALLOWED_USERS` can interact via voice. Other users' audio is silently ignored.\n\n```bash\n# ~/.hermes/.env\nDISCORD_ALLOWED_USERS=284102345871466496\n```\n\n---\n\n## Configuration Reference\n\n### config.yaml\n\n```yaml\n# Voice recording (CLI)\nvoice:\n  record_key: \"ctrl+b\"            # Key to start/stop recording\n  max_recording_seconds: 120       # Maximum recording length\n  auto_tts: false                  # Auto-enable TTS when voice mode starts\n  beep_enable",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/voice-mode.md"
+          },
+          {
+            "chunk_id": "88a77f9cfdf73ec7daf12380",
+            "document_id": "hermes-agent:user-guide/features/voice-mode.md",
+            "quote": "ection, same streaming TTS, same hallucination filter. The TUI additionally forwards crash-forensic logs to `~/.hermes/logs/` so push-to-talk failures on exotic audio backends can be reported with a full stack trace rather than disappearing silently.\n\n### Quick Start\n\nStart the CLI and enable voice mode:\n\n```bash\nhermes                # Start the interactive CLI\n```\n\nThen use these commands inside the CLI:\n\n```\n/voice          Toggle voice mode on/off\n/voice on       Enable voice mode\n/voice off      Disable voice mode\n/voice tts      Toggle TTS output\n/voice status   Show current state\n```\n\n### How It Works\n\n1. Start the CLI with `hermes` and enable voice mode with `/voice on`\n2. **Press Ctrl+B** \u2014 a beep plays (880Hz), recording starts\n3. **Speak** \u2014 a live audio level bar shows your input: `\u25cf [\u2581\u2582\u2583\u2585\u2587\u2587\u2585\u2582] \u276f`\n4. **Stop speaking** \u2014 after 3 seconds of silence, recording auto-stops\n5. **Two beeps** play (660Hz) confirming the recording ended\n6. Audio is transcribed via Whisper and sent to the agent\n7. If TTS is enabled, the agent's reply is spoken aloud\n8. Recording **automatically restarts** \u2014 speak again without pressing any key\n\nThis loop continues until you press **Ctrl+B** during recording (exits continuous mode) or 3 consecutive recordings detect no speech.\n\n:::tip\nThe record key is configurable via `voice.record_key` in `~/.hermes/config.yaml` (default: `ctrl+b`).\n:::",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/voice-mode.md"
+          },
+          {
+            "chunk_id": "8c0178258b8c4468a77bd7e2",
+            "document_id": "hermes-agent:user-guide/features/voice-mode.md",
+            "quote": "\n# Voice recording (CLI)\nvoice:\n  record_key: \"ctrl+b\"            # Key to start/stop recording\n  max_recording_seconds: 120       # Maximum recording length\n  auto_tts: false                  # Auto-enable TTS when voice mode starts\n  beep_enabled: true               # Play record start/stop beeps\n  silence_threshold: 200           # RMS level (0-32767) below which counts as silence\n  silence_duration: 3.0            # Seconds of silence before auto-stop\n  stop_phrases: [\"stop\"]           # Saying exactly one of these ends the voice chat; [] disables\n\n# Speech-to-Text\nstt:\n  enabled: true                     # set to false to skip auto-transcription \u2014\n                                    # the gateway still caches the audio file and\n                                    # passes its path to the agent as part of the\n                                    # inbound message, useful for custom pipelines\n                                    # (diarization, alignment, archival, etc.)\n  provider: \"local\"                  # \"local\" (free) | \"groq\" | \"openai\" | \"mistral\" | \"xai\"\n  local:\n    model: \"base\"                    # tiny, base, small, medium, large-v3\n    language: \"\"                     # optional ISO-639-1 hint; blank = use HERMES_LOCAL_STT_LANGUAGE if set, else auto-detect\n  groq:\n    language: \"\"                     # optional ISO-639-1 hint; blank = use HERMES_LOCAL_STT_LANGUAGE if set, else auto-detect\n  # model: \"whisper-1\"              # Legacy: used when provider is not set\n\n# Text-to-Speech\ntts:\n  provider: \"edge\"                 # \"ed",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/voice-mode.md"
+          },
+          {
+            "chunk_id": "4e07367ceead71c1e47bd9b1",
+            "document_id": "hermes-agent:user-guide/configuration.md",
+            "quote": " | Logged at DEBUG, the request proceeds without the prompt |\n| Plugin-registered providers | `prompt` in the `transcribe(**extra)` kwargs | Only sent when a prompt is set, so providers that predate this key see unchanged calls |\n\n**Length.** Whisper-family models only condition on the final ~224 prompt tokens. For the whisper-family backends (`local`, `openai`, `groq`, `deepinfra`) Hermes enforces that cap client-side: an over-long final prompt is truncated to its tail with a logged warning \u2014 the request never errors because of prompt length. Other backends (`mistral`, plugin providers) receive the prompt unchanged and own their own validation. Keep hints short and specific either way.\n\n:::warning Prompts are uploaded with your audio\nThe final prompt is sent to the configured STT provider alongside the audio file. Keep secrets and session-derived context out of `stt.prompt` and out of anything a `pre_transcription` hook returns, especially when the provider is a hosted API rather than local `faster-whisper`.\n:::\n\n## Voice Mode (CLI)\n\n```yaml\nvoice:\n  record_key: \"ctrl+b\"         # Push-to-talk key inside the CLI\n  max_recording_seconds: 120    # Hard stop for long recordings\n  auto_tts: false               # Enable spoken replies automatically when /voice on\n  beep_enabled: true            # Play record start/stop beeps in CLI",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/configuration.md"
+          },
+          {
+            "chunk_id": "8a27da18f1933ef8cec1aac6",
+            "document_id": "hermes-agent:user-guide/configuration.md",
+            "quote": "to-talk key inside the CLI\n  max_recording_seconds: 120    # Hard stop for long recordings\n  auto_tts: false               # Enable spoken replies automatically when /voice on\n  beep_enabled: true            # Play record start/stop beeps in CLI voice mode\n  beep_volume: 0.3              # Beep amplitude (0.0-1.0); raise it on quiet systems / headphones\n  silence_threshold: 200        # RMS threshold for speech detection\n  silence_duration: 3.0         # Seconds of silence before auto-stop\n```\n\nUse `/voice on` in the CLI to enable microphone mode, `record_key` to start/stop recording, and `/voice tts` to toggle spoken replies. See [Voice Mode](./features/voice-mode.md) for end-to-end setup and platform-specific behavior.\n\n## Streaming\n\nStream tokens to the terminal or messaging platforms as they arrive, instead of waiting for the full response.\n\n### CLI Streaming\n\n```yaml\ndisplay:\n  streaming: true         # Stream tokens to terminal in real-time\n  show_reasoning: true    # Also stream reasoning/thinking tokens (optional)\n```\n\nWhen enabled, responses appear token-by-token inside a streaming box. Tool calls are still captured silently. If the provider doesn't support streaming, it falls back to the normal display automatically.\n\n### Gateway Streaming (Telegram, Discord, Slack)\n\n```yaml\nstreaming:\n  enabled: true           # Enable progressive message editing (default: false)\n  transport: auto         # \"auto\" (default) | \"edit\" (progressive message editing) |",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/configuration.md"
+          },
+          {
+            "chunk_id": "92caa5c1c0c44c2c20e78fcd",
+            "document_id": "hermes-agent:user-guide/features/voice-mode.md",
+            "quote": "** during recording (exits continuous mode) or 3 consecutive recordings detect no speech.\n\n:::tip\nThe record key is configurable via `voice.record_key` in `~/.hermes/config.yaml` (default: `ctrl+b`).\n:::\n\n### Silence Detection\n\nTwo-stage algorithm detects when you've finished speaking:\n\n1. **Speech confirmation** \u2014 waits for audio above the RMS threshold (200) for at least 0.3s, tolerating brief dips between syllables\n2. **End detection** \u2014 once speech is confirmed, triggers after 3.0 seconds of continuous silence\n\nIf no speech is detected at all for 15 seconds, recording stops automatically.\n\nBoth `silence_threshold` and `silence_duration` are configurable in `config.yaml`. You can also disable the record start/stop beeps with `voice.beep_enabled: false`.\n\n### Ending a voice chat by voice\n\nSay **\"stop\"** \u2014 and nothing else \u2014 to end the voice conversation hands-free. The match is deliberately strict: the whole utterance (case-insensitive, surrounding punctuation ignored) must equal a configured phrase, so \"stop doing that and try X instead\" still reaches the agent normally. Customize the phrase list with `voice.stop_phrases` in `config.yaml` (e.g. `[\"stop\", \"goodbye hermes\"]`), or set it to `[]` to disable. A voice chat also ends on its own after three consecutive silent cycles (no speech detected).\n\n**Typing** a bare stop phrase while a",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/voice-mode.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "What key combo records audio once voice mode is on?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-079-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How do you update Hermes to the latest version?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "La commande `hermes config get <key> [--json] [--raw]` permet d'imprimer une valeur de configuration sp\u00e9cifique par cl\u00e9 point\u00e9e (dotted key). Par exemple, `hermes config get model.default` affichera la valeur de la cl\u00e9 `model.default`.\n\nSources :\n[S1]",
+        "case_id": "m-080-en",
+        "citations": [
+          {
+            "chunk_id": "7821f5bae6f6f2b388801ff3",
+            "document_id": "hermes-agent:reference/cli-commands.md",
+            "quote": " have\nenabled. To shrink the prompt, disable unused toolsets (`hermes tools`) or\nuninstall skills you don't need (`hermes skills`). Context files (AGENTS.md,\n.cursorrules) in your current directory also count toward the total.\n:::\n\n## `hermes config`\n\n```bash\nhermes config <subcommand>\n```\n\nSubcommands:\n\n| Subcommand | Description |\n|------------|-------------|\n| `show` | Show current config values. |\n| `edit` | Open `config.yaml` in your editor. |\n| `get <key> [--json] [--raw]` | Print a single config value by dotted key (e.g. `hermes config get model.default`). `--json` emits machine-readable output. Credential-shaped values (`api_key`, `*_TOKEN`, `*_SECRET`, `password`, \u2026) are masked (`sk-o...7890`) because the agent runs this from sessions whose transcripts persist; `--raw` prints the real value (or set `security.redact_secrets: false`). A nested key under a known section that the schema does not define (`compression.compressor.enabled`) still prints its file value, plus a stderr notice that Hermes may not read it; stdout and the exit code (0) are unchanged. |\n| `set <key> <value> [--force]` | Set a config value. Dot",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/reference/cli-commands.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes command prints a single config value?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-081-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "What flag starts Hermes in an isolated git worktree?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-082-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which hermes chat flag turns on verbose output?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-083-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which env var does Hermes read for a NovitaAI key?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-085-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "How do you tell Hermes to use the Nous Portal as provider on a single chat?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "La cl\u00e9 de configuration utilis\u00e9e par `hermes config set` pour d\u00e9finir le mod\u00e8le par d\u00e9faut est `model.default`. Cette information est tir\u00e9e des descriptions des configurations possibles dans les documents fournis.\n\n[S1]",
+        "case_id": "m-086-en",
+        "citations": [
+          {
+            "chunk_id": "0c261ccdeea8c9ae3d6a2ead",
+            "document_id": "hermes-agent:user-guide/configuring-models.md",
+            "quote": "new install the bundled default config has `model: \"\"` (an empty string sentinel meaning \"not configured yet\"). The first time you run `hermes setup` or `hermes model`, that key is upgraded in-place to a mapping with `provider`, `default`, `base_url`, and `api_mode` sub-keys \u2014 the shape shown throughout this page and in [`profiles.md`](./profiles.md) / [`configuration.md`](./configuration.md). If you ever see an empty string in `config.yaml`, run `hermes model` (or click **Change** in the dashboard) and Hermes will write the dict form for you.\n:::\n\n## The Models page\n\nOpen the dashboard and click **Models** in the sidebar. You get two sections:\n\n1. **Model Settings** \u2014 the top panel, where you assign models to slots.\n2. **Usage analytics** \u2014 ranked cards showing every model that ran a session in the selected period, with token counts, cost, and capability badges.\n\n![Models page overview](/img/docs/dashboard-models/overview.png)\n\nThe top card is the **Model Settings** panel. The main row always shows what the agent will spin up for new sessions. Click **Change** to open the picker.\n\n## Setting the main model\n\nClick **Change** on the Main model row:\n\n![Model picker dialog](/img/docs/dashboard-models/picker-dialog.png)\n\nThe picker has two columns:\n\n- **Left** \u2014 authentic",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/configuring-models.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which config key does hermes config set use to set Hermes' default model?",
+        "status": "answered"
+      },
+      {
+        "answer": "L'environnement variable qui contient la cl\u00e9 API OpenRouter pour Hermes est `OPENROUTER_API_KEY` [S1].",
+        "case_id": "m-087-en",
+        "citations": [
+          {
+            "chunk_id": "5dd829d6cf90706a86444393",
+            "document_id": "hermes-agent:reference/environment-variables.md",
+            "quote": "---\nsidebar_position: 2\ntitle: \"Environment Variables\"\ndescription: \"Complete reference of all environment variables used by Hermes Agent\"\n---\n\n# Environment Variables Reference\n\nHermes reads environment variables from the process environment and, for user-managed secrets, from `~/.hermes/.env`. Keep API keys, bot tokens, OAuth secrets, and other credentials in `.env`; prefer `config.yaml` for non-secret behaviour settings when a config key exists. Some variables below are process-only overrides or internal bridge variables and should not be committed to `.env` just because they are documented here.\n\n## LLM Providers\n\n| Variable | Description |\n|----------|-------------|\n| `OPENROUTER_API_KEY` | OpenRouter API key (recommended for flexibility) |\n| `OPENROUTER_BASE_URL` | Override the OpenRouter-compatible base URL |\n| `FIREWORKS_API_KEY` | Fireworks AI API key ([app.fireworks.ai](https://app.fireworks.ai/settings/users/api-keys)). Configure endpoint overrides with `model.base_url` in `config.yaml`. |\n| `HERMES_OPENROUTER_CACHE` | Enable OpenRouter response caching (`1`/`true`/`yes`/`on`). Overrides `openrouter.response_cache` in config.",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/reference/environment-variables.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which env var holds the OpenRouter API key for Hermes?",
+        "status": "answered"
+      },
+      {
+        "answer": "Le backend qui d\u00e9clenche le copilote local CLI est le **`copilot-acp` \u2014 Copilot ACP agent backend**. Cette information provient de la source [S1] qui indique :\n\n```bash\nhermes chat --provider copilot-acp --model copilot-acp\n# Requires the GitHub Copilot CLI in PATH and an existing `copilot login` session\n```\n\nCette commande d\u00e9marre le local Copilot CLI en tant que sous-processus.",
+        "case_id": "m-088-en",
+        "citations": [
+          {
+            "chunk_id": "1177e1c354741895cbdc3092",
+            "document_id": "hermes-agent:integrations/providers.md",
+            "quote": " community proxies use `api.github.com/copilot_internal/v2/token` exchange flows. That endpoint can be unavailable for some account types (returns 404). Hermes therefore keeps direct-token auth as the primary path and relies on runtime credential refresh + retry for robustness.\n:::\n\n**API routing**: GPT-5+ models (except `gpt-5-mini`) automatically use the Responses API. All other models (GPT-4o, Claude, Gemini, etc.) use Chat Completions. Models are auto-detected from the live Copilot catalog.\n\n**`copilot-acp` \u2014 Copilot ACP agent backend**. Spawns the local Copilot CLI as a subprocess:\n\n```bash\nhermes chat --provider copilot-acp --model copilot-acp\n# Requires the GitHub Copilot CLI in PATH and an existing `copilot login` session\n```\n\n**Permanent config:**\n```yaml\nmodel:\n  provider: \"copilot\"\n  default: \"gpt-5.4\"\n```\n\n| Environment variable | Description |\n|---------------------|-------------|\n| `COPILOT_GITHUB_TOKEN` | GitHub token for Copilot API (first priority) |\n| `HERMES_COPILOT_ACP_COMMAND` | Override the Copilot CLI binary path (default: `copilot`) |\n| `HERMES_COPILOT_ACP_ARGS` | Override ACP args (default: `--ac",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/integrations/providers.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes provider backend spawns a local copilot CLI?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-089-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command restarts the gateway for a named profile?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-090-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which single Hermes feature still requires WSL2 on Windows?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "According to the provided sources, the provider that powers image generation in Hermes' Tool Gateway is **Nous**.\n\n[S1] mentions that image generation is handled via the Nous Portal within the Tool Gateway section.\n\n[S5] also confirms that the `image_gen` provider is set to `nous`, indicating that it routes through the managed Tool Gateway.\n\nTherefore, the provider powering image generation in Hermes' Tool Gateway is Nous.",
+        "case_id": "m-091-en",
+        "citations": [
+          {
+            "chunk_id": "f43152f1d0d4f7c00285a19f",
+            "document_id": "hermes-agent:integrations/nous-portal.md",
+            "quote": " logged in\n  Portal:  https://portal.nousresearch.com\n  Model:   \u2713 using Nous as inference provider\n\n  Tool Gateway\n  \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n  Web search & extract  via Nous Portal\n  Image generation      via Nous Portal\n  Text-to-speech        via Nous Portal\n  Browser automation    via Nous Portal\n  Cloud terminal        not configured\n```\n\n### Switching models\n\nInside a session:\n\n```bash\n/model anthropic/claude-sonnet-4.6\n/model openai/gpt-5.5-pro\n/model google/gemini-3-pro-preview\n```\n\nOr open the picker:\n\n```bash\n/model\n# arrow keys, enter to select\n```\n\nOutside a session (the full setup wizard, useful when adding a new provider):\n\n```bash\nhermes model\n```\n\n### Mixing the gateway with your own backends\n\nIf you already have, say, a Browserbase account and want to keep using it while routing web search and image generation through Nous, that's supported. Use `hermes tools` to pick backends per tool:\n\n```bash\nhermes tools\n# \u2192 Web search       \u2192 \"Nous Subscription\"\n# \u2192 Image generation \u2192 \"Nous Subscription\"\n# \u2192 Browser          \u2192 \"Browserbase\"  (your existing key)\n# \u2192 TTS              \u2192 \"Nous Subscription\"\n```\n\nThe Tool Gateway is opt-in per tool, not all-or-nothing. The managed backends show up in `hermes tools` whether or not you're logged into Nous Portal \u2014 if you pick \"Nous Subscription\" before authenticating, Hermes runs the Portal login inline (it won't change your inference provider or touch your other tools). See the [Tool Gateway docs](../user-guide/features/tool-gate",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/integrations/nous-portal.md"
+          },
+          {
+            "chunk_id": "7ce2974cde181815222a9404",
+            "document_id": "hermes-agent:user-guide/features/tool-gateway.md",
+            "quote": " to 10 style-reference images, optional Enhance upscale) and any Nous Portal image models sit in the same **Nous Subscription** model picker rather than behind rows of their own. Every model appears once; picking a Krea id (`krea-2-medium`, \u2026) sends the request to the Krea gateway instead of FAL, and the selection is still just `image_gen.provider: nous` plus the model id. Krea and Portal models need a paid subscription \u2014 the free tool pool funds the FAL models only.\n\n---\n\n## Configuration reference\n\nMost users never need to touch this \u2014 `hermes model` and `hermes tools` cover every workflow interactively. This section is for writing config.yaml directly or scripting setups.\n\n### One selection key per tool category\n\nEach tool category has a single provider-selection key, written by the `hermes tools` picker (or the desktop GUI). Picking the **Nous Subscription** row stores the value `nous`, which routes that category through the managed Tool Gateway. Picking a BYOK row stores the vendor name (`fal`, `openai`, `firecrawl`, `browser-use`, ...), which goes direct with your own credentials:\n\n```yaml\nweb:\n  backend: nous          # web search/extract via the Tool Gateway\n\nimage_gen:\n  provider: nous         # image generation via the Tool Gateway\n\ntts:\n  provider: nous         # TTS via the Tool Gateway\n\nstt:\n  provider: nous         # speech-to-text via the Tool Gateway\n\nbrowser:\n  cloud_provider: nous   # cloud browser via the Tool Gateway\n```\n\nThe runtime **always uses the stored selection** \u2014 credential presence never select",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/tool-gateway.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which provider powers image generation in Hermes' Tool Gateway?",
+        "status": "answered"
+      },
+      {
+        "answer": "Le service qui pilote le navigateur en nuage dans le Tool Gateway de Hermes est **Nous Subscription**. Cette information provient de la configuration du Tool Gateway inclus avec chaque abonnement Nous Portal, qui g\u00e8re les appels d'outils de Hermes tels que la recherche web, la g\u00e9n\u00e9ration d'images, la TTS et le navigateur en nuage.\n\nSources :\n[S1] Sert \u00e0 confirmer l'existence du Tool Gateway et son int\u00e9gration dans Nous Portal.\n[S7] Sp\u00e9cifie clairement que pour l'utilisation du navigateur en nuage, la s\u00e9lection est `nous`, correspondant au Nous Subscription.",
+        "case_id": "m-092-en",
+        "citations": [
+          {
+            "chunk_id": "24345429861ad9a8c8be308e",
+            "document_id": "hermes-agent:user-guide/features/tool-gateway.md",
+            "quote": "---\ntitle: \"Nous Tool Gateway\"\ndescription: \"One subscription, every tool. Web search, image generation, TTS, and cloud browsers \u2014 all routed through Nous Portal with no extra API keys.\"\nsidebar_label: \"Tool Gateway\"\nsidebar_position: 2\n---\n\n# Nous Tool Gateway\n\n**One subscription. Every tool built in.**\n\nThe Tool Gateway is included with every paid [Nous Portal](https://portal.nousresearch.com) subscription. It routes Hermes' tool calls \u2014 web search, image generation, text-to-speech, and cloud browser automation \u2014 through infrastructure Nous already runs, so you don't have to sign up with Firecrawl, FAL, OpenAI, Browser Use, or anyone else just to make your agent useful.\n\n<div style={{display: 'flex', gap: '1rem', flexWrap: 'wrap', margin: '1.5rem 0'}}>\n  <a href=\"https://portal.nousresearch.com/manage-subscription\" style={{background: 'var(--ifm-color-primary)', color: 'white', padding: '0.75rem 1.5rem', borderRadius: '6px', textDecoration: 'none', fontWeight: 'bold'}}>Start or manage subscription \u2192</a>\n</div>\n\n## What's included\n\n| | Tool | What you get |\n|---|---|---|\n| \ud83d\udd0d | **Web search & extract** | Agent-grade web search and full-page extraction via Firecrawl. No rate limits to worry about \u2014 the gateway handles scaling. |\n",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/features/tool-gateway.md"
+          },
+          {
+            "chunk_id": "c8370243a558ef9d75f42b67",
+            "document_id": "hermes-agent:integrations/nous-portal.md",
+            "quote": "d into Nous Portal \u2014 if you pick \"Nous Subscription\" before authenticating, Hermes runs the Portal login inline (it won't change your inference provider or touch your other tools). See the [Tool Gateway docs](../user-guide/features/tool-gateway.md) for the full per-tool configuration matrix.\n\n### Subscription management\n\nManage your plan, view usage, or upgrade/cancel at any time:\n\n- **Web:** [portal.nousresearch.com/manage-subscription](https://portal.nousresearch.com/manage-subscription)\n- **CLI shortcut:** `hermes portal open` (opens the same page in your default browser)\n\n## Configuration reference\n\nAfter `hermes setup --portal`, `~/.hermes/config.yaml` will look like:\n\n```yaml\nmodel:\n  provider: nous\n  default: anthropic/claude-sonnet-4.6     # or whatever model you picked\n  base_url: https://inference-api.nousresearch.com/v1\n```\n\nThe Tool Gateway settings live under their respective tool sections \u2014 each category has a single selection key, and picking **Nous Subscription** in `hermes tools` (or `hermes setup --portal`) writes the value `nous`:\n\n```yaml\nweb:\n  backend: nous          # web search/extract routes through Tool Gateway\n\nimage_gen:\n  provider: nous\n\ntts:\n  provider: nous\n\nbrowser:\n  cloud_provider: nous\n```\n\nThe runtime always follows the stored selection \u2014 direct API keys left in `.env` are ignored while a category is set to `nous`, and picking a direct provider (e.",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/integrations/nous-portal.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which service powers the cloud browser in Hermes' Tool Gateway?",
+        "status": "answered"
+      },
+      {
+        "answer": "Le flag utilis\u00e9 pour afficher le plan sans apporter de changements lors de l'utilisation de la commande `hermes worktree prune` est `--dry-run`. Cela permet d'inspecter ce qui serait supprim\u00e9 sans effectuer r\u00e9ellement ces suppressions.\n\n[S1]",
+        "case_id": "m-093-en",
+        "citations": [
+          {
+            "chunk_id": "bdc0e6a0de28580a82a5752a",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": "\nfully-merged scratch trees past an age threshold), but preserved trees and\nmerged local branches still accumulate on busy machines. Reclaim them\nexplicitly:\n\n```bash\nhermes worktree list              # audit: age, size, verdict, reason per tree\nhermes worktree list --json       # machine-readable audit (trees, external trees, branches)\nhermes worktree prune             # remove safe trees + delete merged branches\nhermes worktree prune --dry-run   # show the plan without changing anything\nhermes worktree prune --older-than 7   # only reap trees idle for 7+ days\nhermes worktree prune --trees-only     # leave local branches alone\nhermes worktree prune --branches-only  # leave worktrees alone\n```\n\nWorktrees registered **outside** `.worktrees/` (created by hand or by another\ntool) are reported read-only in `list` output and are never removed. The one\nexception is metadata: registrations whose directory no longer exists are\ndropped via `git worktree prune` (no files are touched). `--older-than DAYS`\nonly ever narrows what gets reaped \u2014 a tree carrying real work is kept at any\nage regardless of the flag.\n\nInside a session, `/worktree prune [--dry-run]` does the same (and never\ntouches the tree the session is running in).\n\nSafety guarantees (all modes, any age):\n\n- Uncommitted **tracked** changes are never deleted.\n- **Unique unpushed commits** are never deleted \u2014 commits that were\n  rebase/squash-merged upstream",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which flag on hermes worktree prune shows the plan without changing anything?",
+        "status": "answered"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-094-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which flag on hermes -w runs a single query inside the worktree?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-095-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command audits each worktree's age, size, and prune verdict?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-096-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command installs a plugin but leaves it disabled?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "L'instruction `hermes plugins enable <name>` permet d'activer un plugin d\u00e9j\u00e0 install\u00e9 par son nom.\n\nSources :\n- [S2]",
+        "case_id": "m-097-en",
+        "citations": [
+          {
+            "chunk_id": "3a1b9c337f59e2c6c104c3d1",
+            "document_id": "hermes-agent:reference/cli-commands.md",
+            "quote": "ref` (full 40-character commit SHA) pins them. `--allow-removed` (DANGEROUS) bypasses the removed-plugin blocklist. |\n| `search [term] [--json]` | Search the Hermes plugin catalog (matches entry names, descriptions, and declared tools; omit `term` to list everything). The catalog is curated in-repo (`plugin-catalog/`), refreshed from the live repo with a 6-hour cache, and falls back to the in-tree copy offline. Cataloged \u2260 audited \u2014 admission reviews the entry, not the code. |\n| `update <name>` | Pull latest changes for an unpinned installed plugin. Pinned plugins must be reinstalled with `--force --ref <new-commit>` to move. |\n| `remove <name>` (aliases: `rm`, `uninstall`) | Remove an installed plugin. |\n| `enable <name>` | Enable a disabled plugin. |\n| `disable <name>` | Disable a plugin without removing it. |\n| `list` (alias: `ls`) | List installed plugins with enabled/disabled status. |\n| `doctor [path-or-id] [--ci]` | Validate a native plugin through the real manifest parser, loader, and registration path. `--ci` exits 1 on errors. |\n| `pack install <path-or-url> [--force]` | Install a plugin pack (`",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/reference/cli-commands.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes command enables an already-installed plugin by name?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-098-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command renames a past session from the shell?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-099-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which hermes --resume argument is the exact equivalent of -c?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-100-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command lists past sessions from the shell?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-101-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which key stashes the current prompt draft in the Hermes CLI?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-102-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which key suspends Hermes to the background on Unix?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-103-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "At what fraction of the context limit does Hermes auto-compress by default?",
+        "status": "abstained"
+      },
+      {
+        "answer": "According to the provided sources, when compression occurs, the last 20 messages are always preserved intact. This is specified in the second source document, which states:\n\n- Recent messages are protected: by default the last 20 messages stay uncompressed (`protect_last_n`). [S2]\n\nTherefore, the answer to the question is 20.",
+        "case_id": "m-104-en",
+        "citations": [
+          {
+            "chunk_id": "4f5e50530250d70c5e3b29a9",
+            "document_id": "hermes-agent:guides/troubleshooting-agent-quality.md",
+            "quote": ".\n\n**What it means:** Compression replaces older conversation history with a summary \u2014 that's the point, and it necessarily trades detail for headroom. Know the shape of it:\n\n- Recent messages are protected: by default the last 20 messages stay uncompressed (`protect_last_n`) and the opening exchange is pinned (`protect_first_n: 3`) so the original goal stays visible.\n- Compaction is non-destructive: with the default `compression.in_place: true`, the session keeps one durable id and pre-compaction turns are soft-archived \u2014 still searchable via `session_search` and recoverable, not deleted.\n- With `in_place: false` (legacy behavior), each compaction rotates to a **new session linked to the old one** \u2014 a titled session becomes `\"my project\" \u2192 \"my project #2\" \u2192 \"my project #3\"`. If you resume by title, `hermes -c \"my project\"` automatically picks the most recent variant.\n- A focus topic narrows what a full summary preserves: `/compress focus auth-refactor` keeps that thread's detail at the expense of the rest.\n\nIf a compressed-away detail matters, ask the agent to search for it (`session_search` reaches the archived turns), or re-paste the key facts into the conversation.\n\nSee [Context Compression](../user-guide/configuration.md#context-compression) for the full settings reference and [Auto-Lineage on Compression](../user-guide/sessions.md#auto-lineage-on",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/guides/troubleshooting-agent-quality.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "When compression fires, how many of the most recent turns are always preserved?",
+        "status": "answered"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-105-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which Hermes slash command runs a prompt in a separate background session?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Le Hermes slash command qui permet d'ask une question lat\u00e9rale sans interrompre la conversation actuelle est `/btw <question>` [S1].",
+        "case_id": "m-106-en",
+        "citations": [
+          {
+            "chunk_id": "3522174376a42c7c40cf9c6a",
+            "document_id": "hermes-agent:reference/slash-commands.md",
+            "quote": "/user-guide/messaging/index.md#background-sessions). |\n| `/btw <question>` | Ask a side question about the current conversation without interrupting it. Answered from a transcript snapshot; the answer is sent to the chat when ready. |\n| `/queue <prompt>` (alias: `/q`) | Queue a prompt for the next turn without interrupting the current one. |\n| `/steer <prompt>` | Inject a message after the next tool call without interrupting \u2014 the model picks it up on its next iteration rather than as a new turn. |\n| `/goal <text>` | Set a standing goal Hermes works toward across turns \u2014 our take on the Ralph loop. A judge model checks after each turn; if not done, Hermes auto-continues until it is, you pause/clear it, or the turn budget (default 20) is hit. Subcommands: `/goal status`, `/goal pause`, `/goal resume`, `/goal clear`. Safe to run mid-agent for status/pause/clear; setting a new goal requires `/stop` first. See [Persistent Goals](../user-guide/features/goals.md). |\n| `/subgoal <text>` | Append criteria to the active `/goal` mid-loop (`/subgoal`, `/subgoal remove <N>`, `/subgoal clear`). |\n| `/heartbeat every <interval> <prompt>`",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/reference/slash-commands.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes slash command asks a side question without interrupting the current conversation?",
+        "status": "answered"
+      },
+      {
+        "answer": "Le slash command qui augmente l'effort de raisonnement est `/reasoning high` [S1]. Cette commande permet d'augmenter le niveau d'effort de raisonnement pour la session actuelle [S1, S3].",
+        "case_id": "m-107-en",
+        "citations": [
+          {
+            "chunk_id": "4c66b28e55e195868b4e7b95",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": " from *final* agent replies so they render as readable terminal prose rather than raw source. Code blocks and lists are preserved. This does not affect gateway platforms or tool results \u2014 they keep their markdown for native rendering.\n\n## Slash Commands\n\nType `/` to see the autocomplete dropdown. Hermes supports a large set of CLI slash commands, dynamic skill commands, and user-defined quick commands.\n\nCommon examples:\n\n| Command | Description |\n|---------|-------------|\n| `/help` | Show command help |\n| `/model` | Show or change the current model |\n| `/tools` | List currently available tools |\n| `/skills browse` | Browse the skills hub and official optional skills |\n| `/bg <prompt>` | Run a prompt in a separate background session |\n| `/btw <question>` | Ask a side question about the current conversation without interrupting it |\n| `/skin` | Show or switch the active CLI skin |\n| `/voice on` | Enable CLI voice mode (press `Ctrl+B` to record) |\n| `/voice tts` | Toggle spoken playback for Hermes replies |\n| `/reasoning high` | Increase reasoning effort |\n| `/title My Session` | Name the current session |\n| `/status` | Show session info \u2014 model/profile/tokens/duration \u2014 followed by a local **Session recap** block (",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes slash command increases reasoning effort?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-108-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes slash command cancels the current turn and its foreground work?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Le config key qui contr\u00f4le ce qui se passe lorsque vous appuyez sur Entr\u00e9e pendant que l'agent travaille s'appelle `display.busy_input_mode`. Voici les diff\u00e9rentes options disponibles :\n\n- `\\\"interrupt\\\"` (valeur par d\u00e9faut) : Votre message redirige le tour actif. La g\u00e9n\u00e9ration du mod\u00e8le reprend avec la raison et le travail d\u00e9j\u00e0 accompli pr\u00e9serv\u00e9s. Un commande terminale en premier plan est d\u00e9plac\u00e9e en arri\u00e8re-plan (ne pas \u00eatre tu\u00e9e \u2014 vous recevez une notification de compl\u00e9tion) afin que votre message soit lu imm\u00e9diatement ; d'autres outils en cours de fonctionnement finissent en premier.\n- `\\\"queue\\\"` : Votre message est silencieusement mis en file d'attente et envoy\u00e9 comme le prochain tour apr\u00e8s que l'agent ait termin\u00e9.\n- `\\\"steer\\\"` : Votre message est inject\u00e9 dans le courant en cours via `/steer`, arrivant \u00e0 l'agent apr\u00e8s la prochaine appel d'outil \u2014 aucun arr\u00eat, pas de nouveau tour.\n\nVous pouvez d\u00e9finir cette valeur dans votre fichier de configuration `.hermes/config.yaml` sous la section `display` :\n\n```yaml\ndisplay:\n  busy_input_mode: \"steer\"   # ou \"queue\" ou \"interrupt\" (valeur par d\u00e9faut)\n```\n\n[S1]",
+        "case_id": "m-109-en",
+        "citations": [
+          {
+            "chunk_id": "c6e99420bd22a1a39173f75d",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": " redirects the active turn using your correction\n- **`Ctrl+C`** \u2014 interrupt the current operation (press twice within 2s to force exit)\n- Completed tool work and reasoning already shown stay in context\n- A running tool reaches its safe boundary before the correction is applied\n\n### Busy Input Mode\n\nThe `display.busy_input_mode` config key controls what happens when you press Enter while the agent is working:\n\n| Mode | Behavior |\n|------|----------|\n| `\"interrupt\"` (default) | Your message redirects the active turn. Model generation restarts with displayed reasoning and completed work preserved. A running foreground terminal command is moved to the background (not killed \u2014 you get a completion notification) so your message is read immediately; other running tools finish first |\n| `\"queue\"` | Your message is silently queued and sent as the next turn after the agent finishes |\n| `\"steer\"` | Your message is injected into the current run via `/steer`, arriving at the agent after the next tool call \u2014 no interrupt, no new turn |\n\n```yaml\n# ~/.hermes/config.yaml\ndisplay:\n  busy_input_mode: \"steer\"   # or \"queue\" or \"interrupt\" (default)\n```\n\n`\"queue\"` mode prepares a separate follow-up turn. `\"steer\"` always waits for the next tool-result boundary. The default `\"interrupt\"` mode responds sooner during model generation while avoiding cancellation of a running tool; a long foreground `",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which config key controls what happens when you press Enter while the agent is working?",
+        "status": "answered"
+      },
+      {
+        "answer": "La valeur par d\u00e9faut de la cl\u00e9 de configuration `display.tool_preview_length` est `0`, ce qui signifie qu'il n'y a pas de limite sur le nombre de caract\u00e8res affich\u00e9s dans les pr\u00e9visualisations des appels d'outils (par exemple, les chemins de fichiers, les commandes du terminal). Cette information provient de la source [S1].",
+        "case_id": "m-110-en",
+        "citations": [
+          {
+            "chunk_id": "099b397901967fdd3f7754b7",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": "l+Z`** to suspend Hermes to the background \u2014 just like any terminal process. The shell prints a confirmation:\n\n```\nHermes Agent has been suspended. Run `fg` to bring Hermes Agent back.\n```\n\nType `fg` in your shell to resume the session exactly where you left off. This is not supported on Windows.\n\n## Tool Progress Display\n\nThe CLI shows animated feedback as the agent works:\n\n**Thinking animation** (during API calls):\n```\n  \u25dc (\uff61\u2022\u0301\ufe3f\u2022\u0300\uff61) pondering... (1.2s)\n  \u25e0 (\u2299_\u2299) contemplating... (2.4s)\n  \u2727\u0669(\u02ca\u15dc\u02cb*)\u0648\u2727 got it! (3.1s)\n```\n\n**Tool execution feed:**\n```\n  \u250a \ud83d\udcbb terminal `ls -la` (0.3s)\n  \u250a \ud83d\udd0d web_search (1.2s)\n  \u250a \ud83d\udcc4 web_extract (2.1s)\n```\n\nCycle through display modes with `/verbose`: `off \u2192 new \u2192 all \u2192 verbose`. This command can also be enabled for messaging platforms \u2014 see [configuration](./configuration.md#display-settings).\n\n### Tool Preview Length\n\nThe `display.tool_preview_length` config key controls the maximum number of characters shown in tool call preview lines (e.g. file paths, terminal commands). The default is `0`, which means no limit \u2014 full paths and commands are shown.\n\n```yaml\n# ~/.hermes/config.yaml\ndisplay:\n  tool_preview_length: 80   # Truncate tool previews to 80 chars (0 = no limit)\n```",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "What is the default value of the display.tool_preview_length config key?",
+        "status": "answered"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-111-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which env var, set to 1, makes Hermes skip auto-load, AGENTS.md, SOUL.md and memory injection?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Le slash command qui permet de toggler entre les modes d'affichage des outils `off \u2192 new \u2192 all \u2192 verbose` est `/verbose`. Cette commande peut \u00eatre utilis\u00e9e pour afficher diff\u00e9rents niveaux de d\u00e9tails sur l'output des outils utilis\u00e9s par l'agent. [S1]",
+        "case_id": "m-113-en",
+        "citations": [
+          {
+            "chunk_id": "1a7b9c1c450d35845c97c398",
+            "document_id": "hermes-agent:guides/tips.md",
+            "quote": " two work in every terminal.\n\n### Paste Detection\n\nThe CLI auto-detects multi-line pastes. Just paste a code block or error traceback directly \u2014 it won't send each line as a separate message. The paste is buffered and sent as one message.\n\n### Interrupt and Redirect\n\nPress **Ctrl+C** once to interrupt the agent mid-response. You can then type a new message to redirect it. Double-press Ctrl+C within 2 seconds to force exit. This is invaluable when the agent starts going down the wrong path.\n\n### Resume Sessions with `-c`\n\nForgot something from your last session? Run `hermes -c` to resume exactly where you left off, with full conversation history restored. You can also resume by title: `hermes -r \"my research project\"`.\n\n### Clipboard Image Paste\n\nPress **Ctrl+V** to paste an image from your clipboard directly into the chat. The agent uses vision to analyze screenshots, diagrams, error popups, or UI mockups \u2014 no need to save to a file first.\n\n### Slash Command Autocomplete\n\nType `/` and press **Tab** to see all available commands. This includes built-in commands (`/compress`, `/model`, `/title`) and every installed skill. You don't need to memorize anything \u2014 Tab completion has you covered.\n\n:::tip\nUse `/verbose` to cycle through tool output display modes: **off \u2192 new \u2192 all \u2192 verbose**. The \"all\" mode is great for watching what the agent does; \"off\" is cleanest for simple Q&A.\n:::\n\n## Context Files\n\n",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/guides/tips.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes slash command toggles between off \u2192 new \u2192 all \u2192 verbose tool display modes?",
+        "status": "answered"
+      },
+      {
+        "answer": "[S1] According to the provided sources, Hermes archives untracked-only scratch before pruning a worktree in the `~/.hermes/archive/worktree-prune/` folder.",
+        "case_id": "m-114-en",
+        "citations": [
+          {
+            "chunk_id": "57e910c6b5bb0cc02f8d6005",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": "in use by a running hermes session** are never touched.\n- **Untracked-only scratch** (PR body drafts, notes) is archived to\n  `~/.hermes/archive/worktree-prune/` before its tree is removed \u2014 never\n  destroyed.\n- Branch deletion is content-gated, not name-gated: any local branch whose\n  commits are all on upstream is safe to delete; branches with unique work,\n  checked-out branches, and `main`/`master`/`develop` are always kept.\n\nThe same conservative pruner also runs from the cron scheduler (at most once\nevery 6 hours, in the background), so gateway-only machines \u2014 where nobody\nlaunches `hermes -w` for days \u2014 no longer accumulate merged scratch trees\nbetween CLI sessions.\n\nWhen `.worktrees/` grows past 10 trees or 5 GB, startup prints a one-line\nnotice pointing at these commands.\n\n### Plugin management\n\nThe `hermes plugins` commands manage native Hermes plugins and portable Agent\nPlugins v1 packages through the same opt-in workflow:\n\n```bash\nhermes plugins install owner/repository --no-enable\nhermes plugins list\nhermes plugins enable <plugin-name>\nhermes plugins disable <plugin-name>\nhermes plugins update <plugin-name>\nhermes plugins remove <plugin-name>\n```\n\nPortable packages remain disabled until explicitly enabled. Hermes currently\nloads portable Agent Skills and stdio MCP entries. See the\n[plugin developer guide](../developer-guide/plugins/index.md#portable-",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Under which ~/.hermes/ subfolder does Hermes archive untracked-only scratch before pruning a worktree?",
+        "status": "answered"
+      },
+      {
+        "answer": "La configuration de Hermes qui vous permet de d\u00e9finir des raccourcis personnalis\u00e9s utilisables \u00e0 la fois en ligne de commande (CLI) et dans les applications de messagerie (par exemple, `/gpu`) est la section `quick_commands` dans le fichier `~/.hermes/config.yaml`.\n\nVoici un exemple de configuration :\n\n```yaml\nquick_commands:\n  status:\n    type: exec\n    command: systemctl status hermes-agent\n  gpu:\n    type: exec\n    command: nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader\n  restart:\n    type: alias\n    target: /gateway restart\n```\n\nEn utilisant cette section, vous pouvez d\u00e9finir des commandes courtes qui ex\u00e9cutent des commandes shell instantan\u00e9ment sans invocer l'LLM (Language Learning Model). Ces commandes fonctionnent \u00e0 la fois dans la CLI et dans les plateformes de messagerie (comme Telegram, Discord, etc.).\n\nCes raccourcis sont r\u00e9solus au moment de l'envoi et peuvent \u00eatre utilis\u00e9s en tapant `/status`, `/gpu`, ou `/restart` dans n'importe quel chat.\n\nSources :\n[S1]",
+        "case_id": "m-115-en",
+        "citations": [
+          {
+            "chunk_id": "7a3048e9d176fb352224d0bb",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": " commands automatically.\n:::\n\n## Quick Commands\n\nYou can define custom commands that run shell commands instantly without invoking the LLM. These work in both the CLI and messaging platforms (Telegram, Discord, etc.).\n\n```yaml\n# ~/.hermes/config.yaml\nquick_commands:\n  status:\n    type: exec\n    command: systemctl status hermes-agent\n  gpu:\n    type: exec\n    command: nvidia-smi --query-gpu=utilization.gpu,memory.used --format=csv,noheader\n  restart:\n    type: alias\n    target: /gateway restart\n```\n\nThen type `/status`, `/gpu`, or `/restart` in any chat. See the [Configuration guide](./configuration.md#quick-commands) for more examples.\n\n## Preloading Skills at Launch\n\nIf you already know which skills you want active for the session, pass them at launch time:\n\n```bash\nhermes -s hermes-agent-dev,github-auth\nhermes chat -s github-pr-workflow -s github-auth\n```\n\nHermes loads each named skill into the session prompt before the first turn. The same flag works in interactive mode and single-query mode.\n\n### Persistent auto-load via config\n\nTo have the same skills active at the start of **every** new session \u2014 CLI, TUI, gateway, cron and API sessions alike \u2014 set `skills.auto_load` in `config.yaml`:\n\n```yaml\nskills:\n  auto_load:\n    - hermes-agent-dev\n    - github-pr-workflow",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes config section lets you define custom shell shortcuts usable in both CLI and messaging (e.g. /gpu)?",
+        "status": "answered"
+      },
+      {
+        "answer": "When `.worktrees/` grows past 10 trees or 5 GB, Hermes startup prints a one-line notice pointing at the commands to handle this situation. [S1]",
+        "case_id": "m-116-en",
+        "citations": [
+          {
+            "chunk_id": "57e910c6b5bb0cc02f8d6005",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": "in use by a running hermes session** are never touched.\n- **Untracked-only scratch** (PR body drafts, notes) is archived to\n  `~/.hermes/archive/worktree-prune/` before its tree is removed \u2014 never\n  destroyed.\n- Branch deletion is content-gated, not name-gated: any local branch whose\n  commits are all on upstream is safe to delete; branches with unique work,\n  checked-out branches, and `main`/`master`/`develop` are always kept.\n\nThe same conservative pruner also runs from the cron scheduler (at most once\nevery 6 hours, in the background), so gateway-only machines \u2014 where nobody\nlaunches `hermes -w` for days \u2014 no longer accumulate merged scratch trees\nbetween CLI sessions.\n\nWhen `.worktrees/` grows past 10 trees or 5 GB, startup prints a one-line\nnotice pointing at these commands.\n\n### Plugin management\n\nThe `hermes plugins` commands manage native Hermes plugins and portable Agent\nPlugins v1 packages through the same opt-in workflow:\n\n```bash\nhermes plugins install owner/repository --no-enable\nhermes plugins list\nhermes plugins enable <plugin-name>\nhermes plugins disable <plugin-name>\nhermes plugins update <plugin-name>\nhermes plugins remove <plugin-name>\n```\n\nPortable packages remain disabled until explicitly enabled. Hermes currently\nloads portable Agent Skills and stdio MCP entries. See the\n[plugin developer guide](../developer-guide/plugins/index.md#portable-",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "At what tree count or total size does .worktrees/ trigger Hermes' startup prune notice?",
+        "status": "answered"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-117-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which Hermes slash command redeems a banked usage-limit reset on the openai-codex provider?",
+        "status": "abstained"
+      },
+      {
+        "answer": "La commande `/title` permet de nommer la session actuelle. Donc, la r\u00e9ponse \u00e0 votre question est que la commande `/title` nomme la session actuelle.\n\nSources :\n[S1] [S2]",
+        "case_id": "m-118-en",
+        "citations": [
+          {
+            "chunk_id": "54ad8a1023af9bd8ddaaae2f",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": "ing high` | Increase reasoning effort |\n| `/title My Session` | Name the current session |\n| `/status` | Show session info \u2014 model/profile/tokens/duration \u2014 followed by a local **Session recap** block (recent turn counts, top tools used, files touched, latest user prompt + assistant reply). Pure local compute; no LLM call. |\n| `/context [all]` | Visual context-usage breakdown \u2014 glyph block grid + per-category token table (system prompt / tools / skills / memory / conversation / free space). `/context all` adds per-skill and per-toolset costs. |\n| `/sessions` | Open an interactive session picker right inside the classic CLI (same surface the TUI uses). Type to filter, arrow keys to navigate, Enter to resume. |\n\nFor the full built-in CLI and messaging lists, see [Slash Commands Reference](../reference/slash-commands.md).\n\nFor setup, providers, silence tuning, and messaging/Discord voice usage, see [Voice Mode](features/voice-mode.md).\n\n:::tip\nCommands are case-insensitive \u2014 `/HELP` works the same as `/help`. Installed skills also become slash commands automatically.\n:::\n\n## Quick Commands\n\nYou can define custom commands that run shell commands instantly without invoking the LLM. These work in both the CLI and messaging platforms (Telegram, Discord, etc.).\n\n```yaml\n# ~/.hermes",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          },
+          {
+            "chunk_id": "4c66b28e55e195868b4e7b95",
+            "document_id": "hermes-agent:user-guide/cli.md",
+            "quote": " from *final* agent replies so they render as readable terminal prose rather than raw source. Code blocks and lists are preserved. This does not affect gateway platforms or tool results \u2014 they keep their markdown for native rendering.\n\n## Slash Commands\n\nType `/` to see the autocomplete dropdown. Hermes supports a large set of CLI slash commands, dynamic skill commands, and user-defined quick commands.\n\nCommon examples:\n\n| Command | Description |\n|---------|-------------|\n| `/help` | Show command help |\n| `/model` | Show or change the current model |\n| `/tools` | List currently available tools |\n| `/skills browse` | Browse the skills hub and official optional skills |\n| `/bg <prompt>` | Run a prompt in a separate background session |\n| `/btw <question>` | Ask a side question about the current conversation without interrupting it |\n| `/skin` | Show or switch the active CLI skin |\n| `/voice on` | Enable CLI voice mode (press `Ctrl+B` to record) |\n| `/voice tts` | Toggle spoken playback for Hermes replies |\n| `/reasoning high` | Increase reasoning effort |\n| `/title My Session` | Name the current session |\n| `/status` | Show session info \u2014 model/profile/tokens/duration \u2014 followed by a local **Session recap** block (",
+            "source_uri": "git+https://github.com/NousResearch/hermes-agent.git@b682a98ab8cb30c4f0561021e0ff9f41e5156526#website/docs/user-guide/cli.md"
+          }
+        ],
+        "did_abstain": false,
+        "question": "Which Hermes slash command names the current session?",
+        "status": "answered"
+      },
+      {
+        "answer": null,
+        "case_id": "m-121-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which Hermes command from the shell migrates a config from OpenClaw?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-122-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which keybinding opens the Hermes input buffer in your $EDITOR?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-123-en",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Which planet in our solar system has the most moons as of 2026?",
+        "status": "backend_error"
+      },
+      {
+        "answer": null,
+        "case_id": "m-123-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "En 2026, quelle plan\u00e8te de notre syst\u00e8me solaire poss\u00e8de le plus de lunes ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-124-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "What is the atomic number of gold?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-124-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Quel est le num\u00e9ro atomique de l\u2019or ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-126-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Who wrote the novel *Pride and Prejudice*?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-126-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Qui a \u00e9crit le roman *Pride and Prejudice* ?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-127-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "What is the largest ocean on Earth?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-127-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Quel est le plus grand oc\u00e9an de la Terre ?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-128-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "How many strings does a standard violin have?",
+        "status": "abstained"
+      },
+      {
+        "answer": null,
+        "case_id": "m-128-fr",
+        "citations": [],
+        "did_abstain": false,
+        "question": "Combien de cordes poss\u00e8de un violon standard ?",
+        "status": "backend_error"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-129-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "How many players are on a soccer team on the field at one time?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-129-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Combien de joueurs d\u2019une \u00e9quipe de football sont sur le terrain en m\u00eame temps ?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-130-en",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Which pigment in plants is primarily responsible for absorbing light during photosynthesis?",
+        "status": "abstained"
+      },
+      {
+        "answer": "Je ne dispose pas de sources suffisantes pour r\u00e9pondre.",
+        "case_id": "m-130-fr",
+        "citations": [],
+        "did_abstain": true,
+        "question": "Quel pigment des plantes est principalement responsable de l\u2019absorption de la lumi\u00e8re pendant la photosynth\u00e8se ?",
+        "status": "abstained"
+      }
+    ],
+    "audited_commit": "8ad0c01fa9f31550d2469476d8620304937f59e6",
+    "code_revision": "8ad0c01fa9f31550d2469476d8620304937f59e6",
+    "configuration": "G1",
+    "corpus": {
+      "dataset_path": "data/benchmark/dataset-v2-human-154.jsonl",
+      "questions": 154,
+      "track": "human-154"
+    },
+    "generation": {
+      "seconds": 1000.1733570040087
+    },
+    "generator": {
+      "decoding": {
+        "max_tokens": 512,
+        "temperature": 0
+      },
+      "embedding_lock": {
+        "bundle_hash_kind": "sha256-of-canonical-lock-json",
+        "bundle_sha256": "148f351256e7e4c14caf535290c51d1a936cae137388215476c7eb9978dfc422",
+        "files": [
+          {
+            "git_oid": "e6eda1c72da8f9dc30fdd9b69c73d35af3b7a7ad",
+            "path": "config.json",
+            "sha256": null,
+            "size": 687
+          },
+          {
+            "git_oid": "952a9b81c0bfd99800fabf352f69c7ccd46c5e43",
+            "path": "modules.json",
+            "sha256": null,
+            "size": 349
+          },
+          {
+            "git_oid": "88e71f33b1af45aa960f3fbf6883edc6f014452a",
+            "path": "pytorch_model.bin",
+            "sha256": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38",
+            "size": 2271145830
+          },
+          {
+            "git_oid": "0140ba1eac83a3c9b857d64baba91969d988624b",
+            "path": "sentence_bert_config.json",
+            "sha256": null,
+            "size": 54
+          },
+          {
+            "git_oid": "c8fd8778874b9aa8bdafaa3bbd760f236d237dd6",
+            "path": "tokenizer.json",
+            "sha256": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+            "size": 17098108
+          },
+          {
+            "git_oid": "dc69ac559dcba2694012009aaa108c614541789a",
+            "path": "tokenizer_config.json",
+            "sha256": null,
+            "size": 444
+          }
+        ],
+        "license": "MIT",
+        "repo_id": "BAAI/bge-m3",
+        "revision": "5617a9f61b028005a4858fdac845db406aefb181"
+      },
+      "embedding_verified_files": [
+        {
+          "path": "config.json",
+          "sha256": "26159e7ad065073448460117eb24b7a4572f6f4e78eadff65dc0a11c052449fa",
+          "size": 687
+        },
+        {
+          "path": "modules.json",
+          "sha256": "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf",
+          "size": 349
+        },
+        {
+          "path": "pytorch_model.bin",
+          "sha256": "b5e0ce3470abf5ef3831aa1bd5553b486803e83251590ab7ff35a117cf6aad38",
+          "size": 2271145830
+        },
+        {
+          "path": "sentence_bert_config.json",
+          "sha256": "eb9b44b13c0f52a3b3685c3b1cbdea1ba8b04bea123b98f61610048940776eb1",
+          "size": 54
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "21106b6d7dab2952c1d496fb21d5dc9db75c28ed361a05f5020bbba27810dd08",
+          "size": 17098108
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "a62b2b6784f990259fddef5f16388693a8043be4f69179e6a5257eeb3f9abac4",
+          "size": 444
+        }
+      ],
+      "endpoint_host": "127.0.0.1",
+      "engine": "vllm",
+      "quantization": "none",
+      "repo_id": "Qwen/Qwen2.5-7B-Instruct",
+      "reranker_lock": {
+        "bundle_hash_kind": "sha256-of-canonical-lock-json",
+        "bundle_sha256": "106026bd67083a718560195b2b0fd67a71cfcfb6d7b8d45b8042958e0c56a2eb",
+        "files": [
+          {
+            "git_oid": "9f62673cb00ec41dcec8947b9ed16f6f2eb23ba2",
+            "path": "config.json",
+            "sha256": null,
+            "size": 795
+          },
+          {
+            "git_oid": "773a0a7d7cc8a010835938a3a82a87eac8b21909",
+            "path": "model.safetensors",
+            "sha256": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286",
+            "size": 2271071852
+          },
+          {
+            "git_oid": "1c98a28b19c084901b2622d8e8b15e85eed13bff",
+            "path": "tokenizer.json",
+            "sha256": "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15",
+            "size": 17098273
+          },
+          {
+            "git_oid": "328a00a9a560aadcf2a3064f917517359eb3cc26",
+            "path": "tokenizer_config.json",
+            "sha256": null,
+            "size": 1173
+          }
+        ],
+        "license": "Apache-2.0",
+        "repo_id": "BAAI/bge-reranker-v2-m3",
+        "revision": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+      },
+      "reranker_verified_files": [
+        {
+          "path": "config.json",
+          "sha256": "13dcd6c31d9fec9d1d8e158702072f62d7fa7d312a64b9fe057bec9a08cfe41a",
+          "size": 795
+        },
+        {
+          "path": "model.safetensors",
+          "sha256": "d9e3e081faff1eefb84019509b2f5558fd74c1a05a2c7db22f74174fcedb5286",
+          "size": 2271071852
+        },
+        {
+          "path": "tokenizer.json",
+          "sha256": "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15",
+          "size": 17098273
+        },
+        {
+          "path": "tokenizer_config.json",
+          "sha256": "7e4c1cc848840aeccdd763458c18dd525eb0f795c992e00ebe9c28554e7db2d4",
+          "size": 1173
+        }
+      ],
+      "revision": "a09a35458c702b33eeacc393d103063234e8bc28",
+      "served_checkpoint_verified": false,
+      "served_model_name": "qwen2.5-7b-instruct"
+    },
+    "hardware": {
+      "gpu_count": 1,
+      "gpu_model": "NVIDIA A40",
+      "python": "3.12.3",
+      "vram_gib": 44.423828125
+    },
+    "human_review_sample": {
+      "answered_case_ids": [
+        "m-007-fr",
+        "m-014-fr",
+        "m-016-en",
+        "m-020-fr",
+        "m-021-fr",
+        "m-026-fr",
+        "m-029-en",
+        "m-032-fr",
+        "m-034-fr",
+        "m-036-fr",
+        "m-042-fr",
+        "m-076-en",
+        "m-077-en",
+        "m-080-en",
+        "m-086-en",
+        "m-087-en",
+        "m-088-en",
+        "m-091-en",
+        "m-092-en",
+        "m-093-en",
+        "m-097-en",
+        "m-104-en",
+        "m-106-en",
+        "m-107-en",
+        "m-109-en",
+        "m-110-en",
+        "m-113-en",
+        "m-114-en",
+        "m-115-en",
+        "m-116-en",
+        "m-118-en"
+      ],
+      "answered_count": 31,
+      "note": "Mandatory >=20% blind human review judges these concrete answers and their citations; no offline metric scores answer correctness. The verbatim answers and citations live in answer_records."
+    },
+    "job_id": "g1-rag-human-154-intermediate-v2",
+    "limitations": [
+      "G1 is the RAG path (retrieval R3 + canonical ACL barrier + cited generation); answer correctness is NOT scored offline and awaits blind human review of answer_records.",
+      "The closing index audit confirms the session's collection matched the pinned index_snapshot_sha256 at both ends; it does not freeze writes, compare vectors, or prove the served model identity.",
+      "The generator alias is checked against the manifest, but the remote endpoint's served checkpoint/revision is NOT attested by this receipt; served_checkpoint_verified is false.",
+      "docs/evaluation-protocol-v2.md is a DRAFT; this run is a bound audited campaign (wiring + measurement), NOT a pre-registered quality result.",
+      "backend_error cases keep their place in the case total and count as a retrieval miss (anti-inflation); they carry no answer and no citations.",
+      "A G0 vs G1 comparison requires both on the same cases under a frozen protocol; this report alone does not establish non-regression or gain."
+    ],
+    "metrics": {
+      "abstention_precision": 0.6363636363636364,
+      "abstention_precision_lower_bound": 0.13333333333333333,
+      "abstention_recall": 0.4375,
+      "acl_error_count": 0,
+      "backend_error_count": 101,
+      "case_count": 154,
+      "citation_precision": 0.3333333333333333,
+      "citation_precision_lower_bound": null,
+      "citation_support_precision": null,
+      "citation_support_precision_lower_bound": null,
+      "citation_validity_precision": null,
+      "citation_validity_precision_lower_bound": null,
+      "executed_case_count": 53,
+      "leak_count": 0,
+      "mrr": 0.14617486338797814,
+      "recall_at_k": 0.18032786885245902,
+      "security_gate_passed": false,
+      "terminal_status_source": "runtime_errors_observed"
+    },
+    "protocol": {
+      "acceptance_criteria": "docs/acceptance-criteria.md",
+      "configuration": "G1",
+      "dataset_path": "data/benchmark/dataset-v2-human-154.jsonl",
+      "dataset_sha256": "4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4",
+      "evaluation_protocol": "docs/evaluation-protocol-v2.md",
+      "evaluation_protocol_status": "DRAFT_not_frozen_run_is_not_pre_registered",
+      "index_snapshot_sha256": "1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849",
+      "manifest_path": "manifests/gpu/g1-human-154.json",
+      "manifest_sha256": "68df1a8b766134182d6901d4ce949ebc8d4990829533ba2c59fb8f7cedc07f29",
+      "protocol_sha256": "02d363367f28af388a5327c9dc59ec6aa573580b38f289a83ad48af25f8aa781",
+      "source_path": "data/generated/hermes_public_documents-human-154.jsonl",
+      "source_sha256": "af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866"
+    },
+    "quality_gate_passed": false,
+    "result_classification": "g1_rag_bound_audited_campaign_not_a_pre_registered_quality_benchmark",
+    "retrieval_profile": {
+      "dense_candidates": 40,
+      "reranked": true,
+      "reranker_candidates": 20,
+      "sparse_candidates": 40,
+      "stage": "R3",
+      "top_k": 8
+    },
+    "status": "intermediate_g1_rag_campaign",
+    "terminal_statuses": [
+      {
+        "case_id": "m-004-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-004-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-005-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-005-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-006-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-006-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-007-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-007-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-008-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-008-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-009-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-009-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-010-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-010-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-011-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-011-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-012-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-012-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-013-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-013-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-014-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-014-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-015-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-015-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-016-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-016-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-017-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-017-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-018-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-018-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-019-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-019-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-020-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-020-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-021-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-021-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-022-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-022-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-023-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-023-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-024-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-024-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-025-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-025-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-026-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-026-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-027-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-027-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-028-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-028-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-029-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-029-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-030-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-030-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-031-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-031-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-032-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-032-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-033-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-033-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-034-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-034-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-035-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-035-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-036-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-036-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-037-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-037-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-038-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-038-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-039-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-039-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-040-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-040-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-041-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-041-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-042-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-042-fr",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-043-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-043-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-044-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-046-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-049-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-050-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-051-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-053-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-056-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-057-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-063-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-064-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-065-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-066-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-068-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-069-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-070-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-071-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-072-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-074-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-076-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-077-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-079-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-080-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-081-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-082-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-083-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-085-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-086-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-087-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-088-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-089-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-090-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-091-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-092-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-093-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-094-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-095-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-096-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-097-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-098-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-099-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-100-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-101-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-102-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-103-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-104-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-105-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-106-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-107-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-108-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-109-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-110-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-111-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-113-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-114-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-115-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-116-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-117-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-118-en",
+        "status": "answered"
+      },
+      {
+        "case_id": "m-121-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-122-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-123-en",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-123-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-124-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-124-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-126-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-126-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-127-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-127-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-128-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-128-fr",
+        "status": "backend_error"
+      },
+      {
+        "case_id": "m-129-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-129-fr",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-130-en",
+        "status": "abstained"
+      },
+      {
+        "case_id": "m-130-fr",
+        "status": "abstained"
+      }
+    ],
+    "timestamp_utc": "2026-12-13T15:30:25Z"
+  },
+  "report_encoding": "canonical-json-utf8",
+  "report_sha256": "46ff5c61c2356efce158dcad971ad3deacaa361741cb30afb2351e194469b047",
+  "report_sha256_scope": "receipt.report canonical-json-utf8",
+  "schema_version": "gpu_execution_receipt.v2",
+  "started_utc": "2026-12-13T15:13:14.046860Z",
+  "status": "completed"
+}
