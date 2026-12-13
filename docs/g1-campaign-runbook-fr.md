@@ -15,6 +15,18 @@ R3 + barrière ACL canonique + génération citée) sur la piste humaine immuabl
   (`answered`/`abstained`), ou aucune réponse pour un `backend_error`. Les écarts
   de provenance/ACL, les mutations de passage et un composant qui forge un statut
   terminal avortent toute la campagne sans rapport (voir `test_g1_bound_campaign.py`).
+  Pour les nouvelles exécutions, chaque échec `backend_error` porte aussi un
+  `failure_code` borné (`empty_window`, `zero_valid_citations`,
+  `invalid_or_missing_citations`, `invalid_citation`, `generator_unavailable`,
+  `other_generation_error`) ; les cas réussis portent `null`. Aucun texte brut
+  d'exception ni réponse rejetée ne sort dans ce champ. Le code qualifie un
+  symptôme local, pas une preuve indépendante de cause : un composant injecté
+  peut lever une `GenerationError` dont le message ressemble à celui du
+  générateur fourni. Un record exact mais fabriqué peut également substituer
+  un autre code autorisé : le contrôle de publication ne certifie que le
+  vocabulaire et l'alignement des statuts, jamais la cause. Aucun verdict ou
+  seuil de qualité ne doit dépendre de ce diagnostic. Les anciens reçus restent
+  inchangés et ne doivent pas recevoir de codes déduits a posteriori.
 - `rag_hermes/g1_report.build_g1_report` assemble le corps du rapport G1 (fonction
   pure, sans IO) : métriques du scoreur, `answer_records` (réponse + citations par
   cas), provenance (manifeste, dataset, source, protocole), `quality_gate_passed=False`

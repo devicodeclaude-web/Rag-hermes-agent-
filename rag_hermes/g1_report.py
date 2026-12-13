@@ -19,7 +19,7 @@ import time
 from typing import Mapping, Sequence
 
 from .evaluation import EvaluationReport
-from .g1_audited_candidates import G1AnswerRecord
+from .g1_audited_candidates import G1AnswerRecord, G1_FAILURE_CODES
 
 
 def _serialize_record(record: G1AnswerRecord) -> dict[str, object]:
@@ -27,6 +27,7 @@ def _serialize_record(record: G1AnswerRecord) -> dict[str, object]:
         "case_id": record.case_id,
         "question": record.question,
         "status": record.status,
+        "failure_code": record.failure_code,
         "did_abstain": record.abstained,
         "answer": record.answer,
         "citations": [
@@ -66,6 +67,11 @@ def build_g1_report(
     """
     if type(report) is not EvaluationReport:
         raise ValueError("report must be an EvaluationReport")
+    # Materialize the sequence once and refuse a subclass whose fields can
+    # change between validation and serialization (notably failure_code).
+    records = tuple(records)
+    if any(type(record) is not G1AnswerRecord for record in records):
+        raise ValueError("answer records must be exact G1AnswerRecord instances")
     if re.fullmatch(r"[0-9a-f]{64}", index_snapshot_sha256) is None:
         raise ValueError("index_snapshot_sha256 must be 64 lowercase hex")
     protocol_raw = manifest.get("protocol")
@@ -89,6 +95,18 @@ def build_g1_report(
             raise ValueError(
                 "answer record status disagrees with the scored terminal status"
             )
+        if record.status == "backend_error":
+            if record.abstained is not False or record.answer is not None or (
+                type(record.citations) is not tuple or len(record.citations) != 0
+            ):
+                raise ValueError("backend error record must not publish an answer")
+            if (
+                type(record.failure_code) is not str
+                or record.failure_code not in G1_FAILURE_CODES
+            ):
+                raise ValueError("backend error record has invalid failure code")
+        elif record.failure_code is not None:
+            raise ValueError("successful answer record cannot carry failure code")
     answered = [record for record in records if record.status == "answered"]
     return {
         "job_id": manifest["job_id"],

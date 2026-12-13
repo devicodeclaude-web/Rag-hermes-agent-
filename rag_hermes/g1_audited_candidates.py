@@ -43,6 +43,36 @@ class G1ProvenanceError(ValueError):
     """A query/generator candidate diverged from the audited manifest."""
 
 
+_GENERATION_FAILURE_MESSAGES = MappingProxyType({
+    "generated answer resolved to zero valid citations": "zero_valid_citations",
+    "generator response has invalid or missing citations": (
+        "invalid_or_missing_citations"
+    ),
+    "generated answer contains an invalid citation": "invalid_citation",
+    "generator is unavailable": "generator_unavailable",
+})
+G1_FAILURE_CODES = frozenset({
+    "empty_window", "other_generation_error",
+    *_GENERATION_FAILURE_MESSAGES.values(),
+})
+
+
+def _failure_code(exc: GenerationError, candidates: Sequence[object]) -> str:
+    """Classify fixed local messages only; never publish an exception's raw text.
+
+    A component can raise a lookalike GenerationError, so this is diagnostic
+    telemetry, not independent evidence that its reported cause is truthful.
+    """
+    if not candidates:
+        return "empty_window"
+    if type(exc) is not GenerationError or len(exc.args) != 1:
+        return "other_generation_error"
+    message = exc.args[0]
+    if type(message) is not str:
+        return "other_generation_error"
+    return _GENERATION_FAILURE_MESSAGES.get(message, "other_generation_error")
+
+
 @dataclass(frozen=True)
 class G1AnswerRecord:
     """Per-case verbatim answer and citations captured during a bound campaign.
@@ -60,6 +90,7 @@ class G1AnswerRecord:
     abstained: bool
     answer: str | None
     citations: tuple[Citation, ...]
+    failure_code: str | None = None
 
 
 def _audited_points(report: object) -> str:
@@ -601,6 +632,7 @@ def run_bound_audited_g1_campaign_with_records(
         scoring_documents=documents,
     )
     answered_records: dict[str, G1AnswerRecord] = {}
+    failure_codes: dict[str, str] = {}
     questions: dict[str, str] = {}
 
     def answer(
@@ -641,6 +673,7 @@ def run_bound_audited_g1_campaign_with_records(
             _assert_candidates_unchanged(
                 candidates, snapshots, runtime.require_manifest_member,
             )
+            failure_codes[case_id] = _failure_code(exc, candidates)
             raise CaseExecutionError(
                 "backend_error", "generation backend failed"
             ) from exc
@@ -678,6 +711,7 @@ def run_bound_audited_g1_campaign_with_records(
             record = G1AnswerRecord(
                 case_id=case_id, question=questions.get(case_id, ""),
                 status=status, abstained=False, answer=None, citations=(),
+                failure_code=failure_codes.get(case_id),
             )
         records.append(record)
     return report, tuple(records)
