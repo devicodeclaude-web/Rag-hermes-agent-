@@ -162,17 +162,39 @@ class OpenAICompatibleGenerator:
 # backend_error rather than publish a citation-shaped lookalike. "(9)" and digits
 # inside words are unaffected.
 _SOURCE_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])[Ss]\s*\d")
+_COMBINING_CATEGORIES = frozenset({"Mn", "Mc", "Me"})
+
+
+def _citation_skeleton(text: str) -> str:
+    """NFKD-fold and strip combining marks so decorated/compatibility glyphs
+    collapse to their base letters before the ASCII source-token check.
+
+    This makes _SOURCE_TOKEN_RE catch every Latin S homoglyph that decomposes to
+    an ASCII "S"/"s" — accented S letters (Ś ş š ș …, all in the allowed Latin
+    range) and compatibility forms (fullwidth Ｓ, modifier ˢ) — which the ASCII
+    class [Ss] alone would miss. Used ONLY for detection; the original text is
+    what gets published. Residual, accepted as human-review's job: exotic Latin
+    letters merely shaped like a digit (e.g. U+01BB) do not decompose to ASCII
+    and spelled-out references ("source 9") carry no compact token.
+    """
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(
+        character
+        for character in decomposed
+        if unicodedata.category(character) not in _COMBINING_CATEGORIES
+    )
 # Positive, Latin-only allowlist for a rendered claim's text. A character is
 # accepted ONLY if it is ASCII letter/digit/space, OR a precomposed Latin
 # accented letter (U+00C0–U+024F, letter categories — covers French/German/
-# Spanish/… é û ç ñ ü ß …), OR one of the explicitly safe prose punctuation /
-# space marks below. Restricting the ALPHABET to Latin is what makes the ASCII
-# source-token regex above airtight: every homoglyph "S" lives in another script
-# or in the fullwidth/compatibility blocks and is therefore rejected here, as is
+# Spanish/… é û ç ñ ü ß œ …), OR one of the explicitly safe prose punctuation /
+# space marks below. This is the FIRST of two layers against a fake citation:
+# it rejects every non-Latin script (CJK, Arabic, Cyrillic incl. the Ѕ homoglyph),
 # every non-Latin digit, every bracket family (Ps/Pe/Sm/So), angle bracket,
-# brace, combining mark (boxed/struck glyphs) and control/format/separator char.
-# Non-Latin scripts (CJK, Arabic, Cyrillic, …) fail closed to backend_error;
-# decomposed (NFD) accents likewise fail closed rather than publish.
+# brace, combining mark (boxed/struck glyphs) and control/format/separator char,
+# and fullwidth/compatibility forms. Accented *Latin* S letters (Ś ş š ș …) ARE
+# in this range and pass here; the SECOND layer (_citation_skeleton + the ASCII
+# source-token regex) NFKD-folds them back to "S" and rejects any "S"+digit
+# token. Decomposed (NFD) input also fails closed on the combining mark here.
 _LATIN_SUPPLEMENT_RANGE = (0x00C0, 0x024F)
 _ALLOWED_CLAIM_PUNCT = frozenset(
     " .,;:!?-'\"()/%&@#+=*°|~_"
@@ -353,7 +375,7 @@ class StructuredCitedGenerator:
             # source-token check below is complete.
             if any(not _is_allowed_claim_char(character) for character in text):
                 raise GenerationError("structured claim text has a disallowed character")
-            if _SOURCE_TOKEN_RE.search(text):
+            if _SOURCE_TOKEN_RE.search(_citation_skeleton(text)):
                 raise GenerationError("structured claim text must not contain a source-reference token")
             if type(refs) is not list or not refs or len(refs) > len(ids):
                 raise GenerationError("structured claim citations are invalid")

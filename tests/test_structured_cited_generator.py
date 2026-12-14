@@ -291,6 +291,44 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
                 with self.assertRaises(GenerationError):
                     generator("Question", two_chunks())
 
+    def test_claim_text_with_accented_s_source_token_is_rejected(self) -> None:
+        for s_letter in "\u015a\u015b\u015e\u015f\u0160\u0161\u0218\u0219":
+            bad_text = "Le taux est " + s_letter + "9"
+            with self.subTest(s_letter=s_letter):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_accented_s_without_digit_is_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {"abstain": False, "claims": [{"text": "La ville de Kra\u015bnik est petite.", "source_ids": ["S1"]}]}
+            ),
+        )
+        self.assertEqual(
+            generator("Question", two_chunks()), "La ville de Kra\u015bnik est petite. [S1]"
+        )
+
+    def test_eszett_and_oe_ligature_prose_is_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {"abstain": False, "claims": [{"text": "Le c\u0153ur et la gro\u00dfe rue.", "source_ids": ["S2"]}]}
+            ),
+        )
+        self.assertEqual(
+            generator("Question", two_chunks()), "Le c\u0153ur et la gro\u00dfe rue. [S2]"
+        )
+
     def test_claim_text_with_source_token_in_any_enclosure_is_rejected(self) -> None:
         for bad_text in (
             "Le chiffre a baisse \u1438S9\u1433",   # arrowhead Lo letters rendering as <S9>
