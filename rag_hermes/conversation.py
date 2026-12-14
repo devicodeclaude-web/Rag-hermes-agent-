@@ -1,17 +1,21 @@
-"""Prototype local de conversations documentaires (mémoire du processus uniquement).
+"""Prototype local de conversations documentaires et chat général explicite.
 
-Ni historique persistant, ni streaming, ni chat libre : chaque tour réutilise la
-barrière ACL du service RAG avec le contexte authentifié de la requête courante.
+État en mémoire du processus : pas de persistance ni de streaming. Le mode
+« documents » garde sa barrière ACL ; le mode « general » ne consulte aucun
+document et exige un générateur configuré explicitement.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+import re
 import secrets
 from threading import Lock, RLock
 from time import monotonic
 
 from .acl import AuthorizationContext
 from .answering import AnswerResponse
+from .generator import GenerationError
 from .service import RagService
 
 
@@ -39,8 +43,9 @@ class ConversationReply:
 
 
 class _Session:
-    def __init__(self, owner: tuple[str, str, tuple[str, ...], int]) -> None:
+    def __init__(self, owner: tuple[str, str, tuple[str, ...], int], mode: str) -> None:
         self.owner = owner
+        self.mode = mode
         self.questions: list[str] = []
         self.lock = RLock()
         # Protected from eviction from lookup until answer() returns.
@@ -50,7 +55,10 @@ class _Session:
 
 class ConversationService:
     def __init__(self, service: RagService, *, max_sessions: int = 128,
-                 max_turns: int = 8, max_sessions_per_owner: int = 8) -> None:
+                 max_turns: int = 8, max_sessions_per_owner: int = 8,
+                 general_generator: Callable[[str], str] | None = None) -> None:
+        if general_generator is not None and not callable(general_generator):
+            raise ValueError("general_generator must be callable")
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be positive")
         if type(max_turns) is not int or max_turns < 1:
@@ -58,6 +66,7 @@ class ConversationService:
         if type(max_sessions_per_owner) is not int or max_sessions_per_owner < 1:
             raise ValueError("max_sessions_per_owner must be positive")
         self._service = service
+        self._general_generator = general_generator
         self._sessions: dict[str, _Session] = {}
         self._lock = Lock()
         self._max_sessions = max_sessions
@@ -80,12 +89,18 @@ class ConversationService:
             mode: str, conversation_id: str | None = None,
             follow_up: bool = False,
             standalone_question: str | None = None) -> ConversationReply:
-        if mode != "documents" or type(question) is not str or not question.strip() or len(question) > 4000:
+        if (type(mode) is not str or mode not in {"documents", "general"}
+                or (mode == "general" and self._general_generator is None)
+                or type(question) is not str or not question.strip()
+                or len(question) > 4000):
             raise ValueError("invalid conversation request")
         if type(follow_up) is not bool:
             raise ValueError("follow_up must be boolean")
+        if follow_up and mode != "documents":
+            raise ValueError("follow_up is only valid in documents mode")
         if standalone_question is not None and (
-            not follow_up or type(standalone_question) is not str
+            mode != "documents" or not follow_up
+            or type(standalone_question) is not str
             or not standalone_question.strip() or len(standalone_question) > 4000
         ):
             raise ValueError("standalone_question requires a valid follow-up")
@@ -116,7 +131,7 @@ class ConversationService:
                 conversation_id = secrets.token_urlsafe(24)
                 while conversation_id in self._sessions:
                     conversation_id = secrets.token_urlsafe(24)
-                session = _Session(owner)
+                session = _Session(owner, mode)
                 self._sessions[conversation_id] = session
                 created = True
             else:
@@ -125,6 +140,8 @@ class ConversationService:
                 session = self._sessions.get(conversation_id)
                 if session is None or session.owner != owner:
                     raise ConversationNotFound()
+                if session.mode != mode:
+                    raise ValueError("conversation mode cannot change")
             # Reservation under the same lock as eviction. A waiter for the
             # per-session lock is still active and cannot disappear meanwhile.
             session.active += 1
@@ -134,11 +151,25 @@ class ConversationService:
                     raise ConversationCapacityError()
                 if follow_up and not session.questions:
                     raise ValueError("follow-up requires a prior turn")
-                # Never concatenate an earlier question: unrelated terms can
-                # dilute the retrieval score into a false abstention. A user
-                # may supply a standalone rewrite explicitly; no model yet.
-                retrieval_question = (standalone_question or question).strip()
-                response = self._service.answer(retrieval_question, context=context)
+                if mode == "documents":
+                    # No previous question is sent to retrieval automatically.
+                    retrieval_question = (standalone_question or question).strip()
+                    response = self._service.answer(retrieval_question, context=context)
+                else:
+                    # Explicit general mode has no document retrieval, history
+                    # injection or citations. It is not a G0 evaluation run.
+                    try:
+                        answer = self._general_generator(question.strip())
+                    except GenerationError:
+                        raise
+                    except Exception as exc:
+                        raise GenerationError("general chat generator failed") from exc
+                    if (type(answer) is not str or not answer.strip()
+                            or len(answer) > 16_384):
+                        raise GenerationError("general chat response is invalid")
+                    if re.search(r"\[S\d+\]", answer):
+                        raise GenerationError("general chat response has document citations")
+                    response = AnswerResponse(answer.strip(), False, ())
                 session.questions.append(question.strip())
                 session.last_used = monotonic()
                 return ConversationReply(conversation_id, mode, len(session.questions), response)

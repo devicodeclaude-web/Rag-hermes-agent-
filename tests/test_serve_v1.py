@@ -14,13 +14,27 @@ import unittest
 from urllib import request as urllib_request
 from urllib import error as urllib_error
 
-from scripts.serve_v1 import validate_bind_host
+from scripts.serve_v1 import build_general_generator, validate_bind_host
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class ServeV1Tests(unittest.TestCase):
+    def test_general_chat_requires_explicit_complete_configuration(self) -> None:
+        self.assertIsNone(build_general_generator({}))
+        for config in ({"RAG_CHAT_BASE_URL": "http://127.0.0.1:8000/v1"},
+                       {"RAG_CHAT_MODEL": "local-chat"},
+                       {"RAG_CHAT_API_KEY": "placeholder"}):
+            with self.subTest(config=config), self.assertRaisesRegex(ValueError, "RAG_CHAT"):
+                build_general_generator(config)
+        chat = build_general_generator({
+            "RAG_CHAT_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_CHAT_MODEL": "local-chat",
+        })
+        self.assertIsNotNone(chat)
+        self.assertEqual(chat._model, "local-chat")
+
     def test_help_documents_local_host_and_port(self) -> None:
         completed = subprocess.run(
             [sys.executable, "scripts/serve_v1.py", "--help"],

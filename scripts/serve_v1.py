@@ -18,6 +18,19 @@ from rag_hermes.auth import (
     load_authenticator_from_file,
 )
 from rag_hermes.http_api import make_app
+from rag_hermes.general_chat import GeneralChatGenerator
+
+
+def build_general_generator(env):
+    """Enable general chat only with an explicit endpoint AND model."""
+    base_url = env.get("RAG_CHAT_BASE_URL", "").strip()
+    model = env.get("RAG_CHAT_MODEL", "").strip()
+    api_key = env.get("RAG_CHAT_API_KEY", "")
+    if not base_url and not model and not api_key:
+        return None
+    if not base_url or not model:
+        raise ValueError("RAG_CHAT_BASE_URL and RAG_CHAT_MODEL are required together")
+    return GeneralChatGenerator(base_url=base_url, model=model, api_key=api_key)
 
 
 def validate_bind_host(value: str) -> str:
@@ -78,6 +91,7 @@ def main() -> int:
     app = make_app(
         build_service(env=os.environ),
         authenticator=build_authenticator(os.environ),
+        general_generator=build_general_generator(os.environ),
     )
     with make_server(args.host, args.port, app) as server:
         backend = "Qdrant" if os.environ.get("RAG_QDRANT_URL", "").strip() else "mémoire"
