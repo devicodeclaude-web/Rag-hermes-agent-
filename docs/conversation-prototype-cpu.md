@@ -11,19 +11,45 @@ Corps JSON (jeton Bearer V1 obligatoire) :
 - Tour suivant : `{"mode":"documents","conversation_id":"<id opaque renvoyé>","question":"Et avec quel outil ?","follow_up":true,"standalone_question":"Avec quel outil installer Hermes ?"}`.
 - Premier tour général, uniquement si un backend est configuré : `{"mode":"general","question":"Bonjour"}`. Une session créée dans un mode ne peut pas changer de mode ; changer le sélecteur dans l'interface démarre une nouvelle session et tente de fermer la précédente.
 - Réponse : `conversation_id`, `mode`, `turn_index`, `response` avec `answer`,
-  `abstained` et `citations` propres à CE tour.
+  `abstained` et `citations` propres à CE tour, plus `retrieval_question` :
+  la requête réellement envoyée à la recherche quand elle diffère du tour de
+  l'utilisateur (reformulation mesurée ou `standalone_question` explicite),
+  sinon `null`. La reformulation reste ainsi visible, jamais cachée.
 - Fermeture authentifiée : `POST /api/conversations/close` avec
   `{"conversation_id":"<id opaque renvoyé>"}` répond `{"closed":true}` et
   libère immédiatement une place. Une session étrangère ou inconnue répond 404,
   une session dont un tour est en cours répond 409 sans perdre son ID.
 
-`follow_up=true` marque le tour, mais ne concatène PAS la question précédente :
+`follow_up=true` marque le tour, mais ne concatène JAMAIS la question précédente :
 cela pouvait diluer le score et provoquer une fausse abstention. La recherche
-utilise la question actuelle, ou `standalone_question` si l'utilisateur fournit
-explicitement sa reformulation. Ce n'est **pas** une reformulation automatique ;
-sans reformulation, une ellipse peut être manquée. Une
-question documentaire sans preuve reste une abstention ; elle ne bascule jamais
-en chat libre. Sans configuration générale explicite, `mode=general` est refusé.
+utilise, par ordre de priorité : la `standalone_question` si l'utilisateur
+fournit explicitement sa reformulation ; sinon, si un reformulateur est configuré
+(opt-in), une reformulation **mesurée** du suivi ; sinon la question actuelle
+telle quelle. Sans reformulateur configuré, le comportement est identique à
+avant (question brute ou `standalone_question`), et une ellipse peut être
+manquée. Une question documentaire sans preuve reste une abstention ; elle ne
+bascule jamais en chat libre. Sans configuration générale explicite,
+`mode=general` est refusé.
+
+Reformulation **mesurée** (jamais une dégradation silencieuse) : quand il est
+configuré, le reformulateur propose une question autonome à partir des seuls
+tours précédents de CETTE session (pour résoudre les références implicites,
+sans inventer de fait ni concaténer l'historique). Le service compare ensuite
+les résultats : la reformulation n'est retenue que si elle ramène des preuves.
+Si elle aboutit à une abstention alors que le tour brut, lui, ramène des preuves,
+c'est une **fausse abstention** : le tour brut l'emporte. Si les deux
+s'abstiennent, l'abstention est légitime et la reformulation est conservée. Un
+reformulateur en panne ou produisant une sortie invalide n'interrompt pas le
+tour : on retombe sur le tour brut. L'ACL est revalidée à chaque appel de
+recherche. Garde-fou mesuré uniquement contre les fausses abstentions : il ne
+détecte pas une reformulation qui ramènerait le MAUVais document (cela exige des
+étiquettes gold).
+
+Pour activer le reformulateur de suivi, fournir ensemble
+`RAG_REFORMULATOR_BASE_URL` (URL de base OpenAI-compatible) et
+`RAG_REFORMULATOR_MODEL`. Facultatif : `RAG_REFORMULATOR_API_KEY`. Mêmes règles
+de transport que le chat général (HTTP seulement en loopback, aucun secret dans
+l'URL). Désactivé par défaut.
 
 Pour activer le chat général sur le serveur local, fournir ensemble
 `RAG_CHAT_BASE_URL` (URL de base OpenAI-compatible, par exemple
@@ -64,11 +90,14 @@ moins 60 secondes de ce principal est évincée ; sinon la création répond 429
 8 tours par
 conversation,
 4000 caractères par question ; pas de stockage PostgreSQL, de streaming, de
-routeur automatique, de véritable reformulateur ni d'outils. Le chat général
+routeur automatique ni d'outils. Le reformulateur de suivi est opt-in,
+injectable et désactivé sans configuration du modèle ; sa qualité réelle n'est
+pas garantie par ces tests CPU (seul le garde-fou anti-fausse-abstention l'est).
+Le chat général
 est injectable et désactivé sans configuration du modèle ; aucun backend réel
 ni qualité de ses réponses n'est garanti par ces tests CPU.
 Ces limites excluent tout déploiement multi-worker ou exposé au public. Pour la
 suite : stockage transactionnel avec politiques d'accès et de rétention, gestion
-de révocation et revalidation avant lecture d'historique, reformulation évaluée
-sur questions de suivi, puis benchmark des modes séparément. Ne pas tirer de
-conclusion G1 ou de qualité du modèle de ce prototype CPU.
+de révocation et revalidation avant lecture d'historique, benchmark de la
+reformulation et des modes séparément, puis routeur automatique sûr. Ne pas
+tirer de conclusion G1 ou de qualité du modèle de ce prototype CPU.

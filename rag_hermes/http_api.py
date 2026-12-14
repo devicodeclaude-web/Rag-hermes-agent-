@@ -152,7 +152,8 @@ def _javascript_response(start_response: Callable[..., Any]) -> Iterable[bytes]:
 
 
 def make_app(service: RagService, *, authenticator,
-             general_generator: Callable[[str], str] | None = None):
+             general_generator: Callable[[str], str] | None = None,
+             reformulator: Callable[[tuple[str, ...], str], str] | None = None):
     """Construit l'application WSGI.
 
     `authenticator` doit exposer `authenticate(environ) -> AuthorizationContext`
@@ -160,7 +161,8 @@ def make_app(service: RagService, *, authenticator,
     contexte d'autorisation est TOUJOURS dérivé du jeton, jamais du corps.
     """
 
-    conversations = ConversationService(service, general_generator=general_generator)
+    conversations = ConversationService(
+        service, general_generator=general_generator, reformulator=reformulator)
 
     def app(environ: dict[str, Any], start_response: Callable[..., Any]):
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()

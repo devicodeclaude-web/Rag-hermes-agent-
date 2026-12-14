@@ -19,6 +19,7 @@ from rag_hermes.auth import (
 )
 from rag_hermes.http_api import make_app
 from rag_hermes.general_chat import GeneralChatGenerator
+from rag_hermes.followup_reformulator import FollowupReformulator
 
 
 def build_general_generator(env):
@@ -31,6 +32,24 @@ def build_general_generator(env):
     if not base_url or not model:
         raise ValueError("RAG_CHAT_BASE_URL and RAG_CHAT_MODEL are required together")
     return GeneralChatGenerator(base_url=base_url, model=model, api_key=api_key)
+
+
+def build_reformulator(env):
+    """Enable the measured follow-up reformulator only when explicitly set.
+
+    Uses its own RAG_REFORMULATOR_* endpoint/model; disabled by default so the
+    follow-up path stays identical (explicit standalone question or raw turn)
+    until an operator opts in.
+    """
+    base_url = env.get("RAG_REFORMULATOR_BASE_URL", "").strip()
+    model = env.get("RAG_REFORMULATOR_MODEL", "").strip()
+    api_key = env.get("RAG_REFORMULATOR_API_KEY", "")
+    if not base_url and not model and not api_key:
+        return None
+    if not base_url or not model:
+        raise ValueError(
+            "RAG_REFORMULATOR_BASE_URL and RAG_REFORMULATOR_MODEL are required together")
+    return FollowupReformulator(base_url=base_url, model=model, api_key=api_key)
 
 
 def validate_bind_host(value: str) -> str:
@@ -92,6 +111,7 @@ def main() -> int:
         build_service(env=os.environ),
         authenticator=build_authenticator(os.environ),
         general_generator=build_general_generator(os.environ),
+        reformulator=build_reformulator(os.environ),
     )
     with make_server(args.host, args.port, app) as server:
         backend = "Qdrant" if os.environ.get("RAG_QDRANT_URL", "").strip() else "mémoire"
