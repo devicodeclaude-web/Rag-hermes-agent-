@@ -44,6 +44,10 @@ class ConversationReply:
     # (explicit standalone question or a measured reformulation). None when the
     # raw turn was searched — keeps the reformulation visible, never hidden.
     retrieval_question: str | None = None
+    # Concrete mode that produced this answer. Equals `mode` for explicit
+    # documents/general; for `auto` it is the resolved "documents" or "general"
+    # so a fallback to free chat is never disguised as a documentary answer.
+    resolved_mode: str | None = None
 
 
 class _Session:
@@ -96,22 +100,27 @@ class ConversationService:
     def ask(self, question: str, *, context: AuthorizationContext,
             mode: str, conversation_id: str | None = None,
             follow_up: bool = False,
-            standalone_question: str | None = None) -> ConversationReply:
-        if (type(mode) is not str or mode not in {"documents", "general"}
+            standalone_question: str | None = None,
+            allow_general_fallback: bool = False) -> ConversationReply:
+        if (type(mode) is not str or mode not in {"documents", "general", "auto"}
                 or (mode == "general" and self._general_generator is None)
                 or type(question) is not str or not question.strip()
                 or len(question) > 4000):
             raise ValueError("invalid conversation request")
         if type(follow_up) is not bool:
             raise ValueError("follow_up must be boolean")
-        if follow_up and mode != "documents":
-            raise ValueError("follow_up is only valid in documents mode")
+        if follow_up and mode not in {"documents", "auto"}:
+            raise ValueError("follow_up is only valid in documentary modes")
         if standalone_question is not None and (
-            mode != "documents" or not follow_up
+            mode not in {"documents", "auto"} or not follow_up
             or type(standalone_question) is not str
             or not standalone_question.strip() or len(standalone_question) > 4000
         ):
             raise ValueError("standalone_question requires a valid follow-up")
+        if type(allow_general_fallback) is not bool:
+            raise ValueError("allow_general_fallback must be boolean")
+        if allow_general_fallback and mode != "auto":
+            raise ValueError("allow_general_fallback is only valid in auto mode")
         owner = (context.tenant_id, context.user_id, context.groups, context.clearance)
         created = False
         with self._lock:
@@ -160,7 +169,7 @@ class ConversationService:
                 if follow_up and not session.questions:
                     raise ValueError("follow-up requires a prior turn")
                 reply_retrieval_question: str | None = None
-                if mode == "documents":
+                if mode in {"documents", "auto"}:
                     # A previous question is NEVER auto-concatenated into the
                     # query (foreign terms dilute the score and cause false
                     # abstentions). The retrieval query is the explicit
@@ -176,28 +185,30 @@ class ConversationService:
                     else:
                         retrieval_question = user_question
                         response = self._service.answer(user_question, context=context)
-                    if retrieval_question != user_question:
-                        reply_retrieval_question = retrieval_question
+                    # Auto routing is documents-first and fail-safe: an empty
+                    # retrieval stays a documentary abstention. It degrades to
+                    # free chat ONLY on explicit opt-in AND a configured general
+                    # backend, and is then labeled general (no documentary
+                    # citation), never disguised as a documentary answer.
+                    if (mode == "auto" and response.abstained
+                            and allow_general_fallback
+                            and self._general_generator is not None):
+                        response = self._general_answer(user_question)
+                        resolved_mode = "general"
+                    else:
+                        resolved_mode = "documents"
+                        if retrieval_question != user_question:
+                            reply_retrieval_question = retrieval_question
                 else:
                     # Explicit general mode has no document retrieval, history
                     # injection or citations. It is not a G0 evaluation run.
-                    try:
-                        answer = self._general_generator(question.strip())
-                    except GenerationError:
-                        raise
-                    except Exception as exc:
-                        raise GenerationError("general chat generator failed") from exc
-                    if (type(answer) is not str or not answer.strip()
-                            or len(answer) > 16_384):
-                        raise GenerationError("general chat response is invalid")
-                    if re.search(r"\[S\d+\]", answer):
-                        raise GenerationError("general chat response has document citations")
-                    response = AnswerResponse(answer.strip(), False, ())
+                    response = self._general_answer(question.strip())
+                    resolved_mode = "general"
                 session.questions.append(question.strip())
                 session.last_used = monotonic()
                 return ConversationReply(
                     conversation_id, mode, len(session.questions), response,
-                    reply_retrieval_question)
+                    reply_retrieval_question, resolved_mode)
         except BaseException:
             if created:
                 with self._lock:
@@ -206,6 +217,26 @@ class ConversationService:
         finally:
             with self._lock:
                 session.active -= 1
+
+    def _general_answer(self, question: str) -> AnswerResponse:
+        """Explicit free chat: no retrieval, history, citation or identity.
+
+        A provider failure becomes a backend failure without leaking detail; a
+        forged documentary marker like [S1] is rejected. Shared by explicit
+        general mode and the auto-router's opt-in fallback.
+        """
+        try:
+            answer = self._general_generator(question)
+        except GenerationError:
+            raise
+        except Exception as exc:
+            raise GenerationError("general chat generator failed") from exc
+        if (type(answer) is not str or not answer.strip()
+                or len(answer) > 16_384):
+            raise GenerationError("general chat response is invalid")
+        if re.search(r"\[S\d+\]", answer):
+            raise GenerationError("general chat response has document citations")
+        return AnswerResponse(answer.strip(), False, ())
 
     def _measured_documents_answer(self, prior: tuple[str, ...],
                                    user_question: str, context):

@@ -10,11 +10,15 @@ Corps JSON (jeton Bearer V1 obligatoire) :
 - Premier tour documentaire : `{"mode":"documents","question":"Comment installer Hermes ?"}`.
 - Tour suivant : `{"mode":"documents","conversation_id":"<id opaque renvoyé>","question":"Et avec quel outil ?","follow_up":true,"standalone_question":"Avec quel outil installer Hermes ?"}`.
 - Premier tour général, uniquement si un backend est configuré : `{"mode":"general","question":"Bonjour"}`. Une session créée dans un mode ne peut pas changer de mode ; changer le sélecteur dans l'interface démarre une nouvelle session et tente de fermer la précédente.
+- Mode automatique (routeur) : `{"mode":"auto","question":"…"}`. Documents-first et fail-safe (voir ci-dessous). Repli chat libre uniquement avec `"allow_general_fallback":true` ET un backend général configuré.
 - Réponse : `conversation_id`, `mode`, `turn_index`, `response` avec `answer`,
   `abstained` et `citations` propres à CE tour, plus `retrieval_question` :
   la requête réellement envoyée à la recherche quand elle diffère du tour de
   l'utilisateur (reformulation mesurée ou `standalone_question` explicite),
-  sinon `null`. La reformulation reste ainsi visible, jamais cachée.
+  sinon `null`. La reformulation reste ainsi visible, jamais cachée. Le champ
+  `resolved_mode` donne le mode CONCRET ayant produit la réponse (`documents` ou
+  `general`) : pour `auto` il révèle le choix du routeur, pour les modes
+  explicites il égale `mode`.
 - Fermeture authentifiée : `POST /api/conversations/close` avec
   `{"conversation_id":"<id opaque renvoyé>"}` répond `{"closed":true}` et
   libère immédiatement une place. Une session étrangère ou inconnue répond 404,
@@ -65,6 +69,20 @@ porte `citations=[]` et reste sans attribution documentaire ; un marqueur
 invitation à lire des documents. C'est un chat sans historique contextuel,
 non une promesse de vérité factuelle.
 
+Mode automatique (`mode=auto`) — routeur **documents-first et fail-safe**. Il
+tente d'abord la recherche documentaire (avec la même logique de reformulation
+mesurée qu'en mode documents). Si elle ramène des preuves, la réponse est
+documentaire avec citations (`resolved_mode=documents`). Si elle s'abstient,
+l'abstention documentaire est **conservée** par défaut : aucune bascule
+silencieuse vers le chat libre. Le repli vers le chat libre n'a lieu QUE si la
+requête porte `allow_general_fallback=true` ET qu'un backend général est
+configuré ; la réponse est alors étiquetée `resolved_mode=general`, sans citation
+documentaire, jamais maquillée en réponse documentaire. Si le repli est demandé
+mais qu'aucun backend général n'est configuré, l'abstention documentaire est
+renvoyée (côté sûr). L'arbitre est le **signal d'abstention existant** du service,
+pas un seuil de score maison non calibré. `allow_general_fallback` n'est accepté
+qu'en mode `auto`.
+
 L'ID opaque est lié au tenant, à l'utilisateur, aux groupes et au niveau d'accès
 issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au
@@ -89,8 +107,9 @@ création d'une neuvième, seule la plus ancienne session inactive depuis au
 moins 60 secondes de ce principal est évincée ; sinon la création répond 429),
 8 tours par
 conversation,
-4000 caractères par question ; pas de stockage PostgreSQL, de streaming, de
-routeur automatique ni d'outils. Le reformulateur de suivi est opt-in,
+4000 caractères par question ; pas de stockage PostgreSQL, de streaming ni
+d'outils. Le routeur `auto` est documents-first et fail-safe mais non benchmarké ;
+le reformulateur de suivi est opt-in,
 injectable et désactivé sans configuration du modèle ; sa qualité réelle n'est
 pas garantie par ces tests CPU (seul le garde-fou anti-fausse-abstention l'est).
 Le chat général
@@ -99,5 +118,6 @@ ni qualité de ses réponses n'est garanti par ces tests CPU.
 Ces limites excluent tout déploiement multi-worker ou exposé au public. Pour la
 suite : stockage transactionnel avec politiques d'accès et de rétention, gestion
 de révocation et revalidation avant lecture d'historique, benchmark de la
-reformulation et des modes séparément, puis routeur automatique sûr. Ne pas
-tirer de conclusion G1 ou de qualité du modèle de ce prototype CPU.
+reformulation, des modes et du routage séparément, puis passerelle d'outils en
+lecture seule. Ne pas tirer de conclusion G1 ou de qualité du modèle de ce
+prototype CPU.

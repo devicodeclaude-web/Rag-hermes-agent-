@@ -246,6 +246,7 @@ def make_app(service: RagService, *, authenticator,
                     conversation_id=payload.get("conversation_id"),
                     follow_up=payload.get("follow_up", False),
                     standalone_question=payload.get("standalone_question"),
+                    allow_general_fallback=payload.get("allow_general_fallback", False),
                 )
                 return _json_response(start_response, "200 OK", asdict(result))
             question = _string(payload["question"], "question")
