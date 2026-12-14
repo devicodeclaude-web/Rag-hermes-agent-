@@ -151,6 +151,25 @@ class OpenAICompatibleGenerator:
 
 
 _MARKER_IN_TEXT_RE = re.compile(r"\[\s*[Ss]\s*\d+\s*\]")
+# Positive allowlist for a rendered claim's text. Characters are accepted only
+# when their Unicode category is a letter/mark/decimal-digit/space, OR they are
+# one of these explicitly safe prose punctuation marks. Everything else — every
+# bracket family (ASCII "[]{}", fullwidth, CJK, math corner brackets in Ps/Pe/
+# Sm/So), angle brackets "<>", control/format/separator chars — is rejected, so
+# no bracket-shaped lookalike citation can ever be painted into the answer. Only
+# the renderer appends the real ASCII "[Sn]" markers after this check.
+_ALLOWED_CLAIM_CATEGORIES = frozenset(
+    {"Ll", "Lu", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Zs"}
+)
+_ALLOWED_CLAIM_PUNCT = frozenset(
+    " .,;:!?-'\"()/%&@#+=*°|~_"
+    "\u00ab\u00bb"  # « »
+    "\u2018\u2019"  # ' '
+    "\u201c\u201d"  # " "
+    "\u2013\u2014"  # – —
+    "\u2026"  # …
+    "\u20ac\u00a3\u0024"  # € £ $
+)
 _MAX_STRUCTURED_CLAIMS = 12
 _STRUCTURED_SYSTEM_PROMPT = (
     _SYSTEM_PROMPT
@@ -300,18 +319,17 @@ class StructuredCitedGenerator:
             refs = claim["source_ids"]
             if type(text) is not str or not text.strip():
                 raise GenerationError("structured claim text is invalid")
-            # Allowlist-style rejection so no lookalike citation can be painted
-            # into the visible answer. Control/format/surrogate and line/paragraph
-            # separators are refused outright; any bracket character (categories
-            # Ps/Pe) other than ASCII round parentheses is refused, which blocks
-            # ASCII "[", unicode brackets (［］【】⟦⟧...) and therefore every
-            # bracketed homoglyph marker. Only the renderer appends real [Sn].
+            # Positive allowlist (see _ALLOWED_CLAIM_* above): accept only safe
+            # letters/marks/digits/spaces and explicit prose punctuation. This
+            # rejects every bracket family (Ps/Pe/Sm/So), angle brackets and
+            # control/format/separator chars outright, so no bracket-shaped
+            # lookalike citation can survive into the published answer.
             for character in text:
-                category = unicodedata.category(character)
-                if category in {"Cc", "Cf", "Cs", "Zl", "Zp"}:
-                    raise GenerationError("structured claim text has control or format chars")
-                if category in {"Ps", "Pe"} and character not in "()":
-                    raise GenerationError("structured claim text has bracket characters")
+                if (
+                    unicodedata.category(character) not in _ALLOWED_CLAIM_CATEGORIES
+                    and character not in _ALLOWED_CLAIM_PUNCT
+                ):
+                    raise GenerationError("structured claim text has a disallowed character")
             if _MARKER_IN_TEXT_RE.search(text):
                 raise GenerationError("structured claim text must not embed markers")
             if type(refs) is not list or not refs or len(refs) > len(ids):

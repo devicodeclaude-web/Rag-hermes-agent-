@@ -196,6 +196,11 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
             "Selon \u3010S9\u3011 la reponse",
             "Selon \u27e6S9\u27e7 la reponse",
             "Selon [\u04059] la reponse",
+            "Selon \u23a1S9\u23a4 la reponse",
+            "Selon \u231cS9\u231d la reponse",
+            "Selon \u231eS9\u231f la reponse",
+            "Selon <S9> la reponse",
+            "Selon {S9} la reponse",
         ):
             with self.subTest(bad_text=bad_text):
                 generator = StructuredCitedGenerator(
@@ -207,6 +212,28 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
                 )
                 with self.assertRaises(GenerationError):
                     generator("Question", two_chunks())
+
+    def test_claim_text_with_typographic_prose_is_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {
+                    "abstain": False,
+                    "claims": [
+                        {
+                            "text": "Hermès coûte 5 € ; « l'agent » s'installe \u2014 simplement.",
+                            "source_ids": ["S1"],
+                        }
+                    ],
+                }
+            ),
+        )
+        answer = generator("Question", two_chunks())
+        self.assertEqual(
+            answer,
+            "Hermès coûte 5 € ; « l'agent » s'installe \u2014 simplement. [S1]",
+        )
 
     def test_claim_text_with_line_or_paragraph_separator_is_rejected(self) -> None:
         for bad_text in ("Ligne un\u2028Ligne deux sans source", "Para un\u2029Para deux"):
