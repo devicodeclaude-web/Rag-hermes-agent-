@@ -147,3 +147,169 @@ class OpenAICompatibleGenerator:
             if any(value not in allowed_markers for value in markers):
                 raise GenerationError("generator response has out-of-window citations")
         return answer
+
+
+_MARKER_IN_TEXT_RE = re.compile(r"\[S\d+\]")
+_MAX_STRUCTURED_CLAIMS = 12
+_STRUCTURED_SYSTEM_PROMPT = (
+    _SYSTEM_PROMPT
+    + " Réponds UNIQUEMENT par un objet JSON conforme au schéma imposé. "
+    "Si les sources permettent de répondre, mets abstain=false et liste dans "
+    "claims les faits de la réponse ; chaque fait porte dans source_ids au "
+    "moins un identifiant de source (par ex. S1) RÉELLEMENT présent dans le "
+    "JSON de la question et qui étaye ce fait. N'écris aucun marqueur de "
+    "citation dans le champ text. Ne cite aucune source non pertinente et "
+    "n'invente aucun identifiant. Si aucune réponse appuyée n'est possible, "
+    "mets abstain=true et claims=[]."
+)
+
+
+class StructuredCitedGenerator:
+    """OpenAI-compatible generator that asks for cited claims as JSON, then renders.
+
+    The model is constrained with a json_schema response_format whose
+    ``source_ids`` enum is exactly the window's identifiers. The parsed claims
+    are rendered into ``text [Sn]`` lines, so the result still flows through the
+    downstream strict citation gate (`answer_from_evidence`) unchanged — this
+    class NEVER relaxes that gate. Every shape, type, bound and citation-window
+    violation fails closed with a fixed message that never echoes model text.
+    This moves the common "fluent answer without markers" failure from a hard
+    error toward a cited answer OR an honest abstention; it does NOT establish
+    answer correctness, which still requires blind human review.
+    """
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        model: str,
+        api_key: str = "",
+        timeout: float = 60.0,
+        transport: Transport = _default_transport,
+    ) -> None:
+        self._url = validate_endpoint(base_url, api_key)
+        self._model = model
+        self._api_key = api_key
+        self._timeout = timeout
+        self._transport = transport
+
+    def __call__(self, question: str, evidence: tuple[Chunk, ...]) -> str:
+        if not evidence:
+            raise GenerationError("structured generator requires a non-empty window")
+        ids = [f"S{index}" for index in range(1, len(evidence) + 1)]
+        allowed = set(ids)
+        schema = {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["abstain", "claims"],
+            "properties": {
+                "abstain": {"type": "boolean"},
+                "claims": {
+                    "type": "array",
+                    "maxItems": _MAX_STRUCTURED_CLAIMS,
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["text", "source_ids"],
+                        "properties": {
+                            "text": {"type": "string"},
+                            "source_ids": {
+                                "type": "array",
+                                "minItems": 1,
+                                "items": {"type": "string", "enum": ids},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+        prompt = {
+            "question": question,
+            "sources": [
+                {"id": marker, "text": chunk.text}
+                for marker, chunk in zip(ids, evidence)
+            ],
+        }
+        payload = {
+            "model": self._model,
+            "temperature": 0,
+            "max_tokens": 512,
+            "messages": [
+                {"role": "system", "content": _STRUCTURED_SYSTEM_PROMPT},
+                {"role": "user", "content": json.dumps(prompt, ensure_ascii=False)},
+            ],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": "cited_claims", "schema": schema},
+            },
+        }
+        headers = {"Content-Type": "application/json"}
+        if self._api_key:
+            headers["Authorization"] = f"Bearer {self._api_key}"
+        request = Request(
+            self._url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        try:
+            raw = self._transport(request, timeout=self._timeout)
+        except (OSError, HTTPException) as exc:
+            close = getattr(exc, "close", None)
+            if callable(close):
+                close()
+            raise GenerationError("generator is unavailable") from exc
+        if not isinstance(raw, bytes) or len(raw) > _MAX_RESPONSE_BYTES:
+            raise GenerationError("generator response is too large or invalid")
+        try:
+            response = json.loads(raw.decode("utf-8"))
+            content = response["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError, ValueError, UnicodeDecodeError) as exc:
+            raise GenerationError("generator response is malformed") from exc
+        if not isinstance(content, str) or not content.strip():
+            raise GenerationError("generator response content is empty or invalid")
+        if len(content) > _MAX_ANSWER_CHARS:
+            raise GenerationError("generator response content is too large")
+        try:
+            parsed = json.loads(content)
+        except ValueError as exc:
+            raise GenerationError("generator response is not valid structured JSON") from exc
+        return self._render(parsed, allowed, ids)
+
+    @staticmethod
+    def _render(parsed: object, allowed: set[str], ids: list[str]) -> str:
+        if type(parsed) is not dict or set(parsed) != {"abstain", "claims"}:
+            raise GenerationError("structured response shape is invalid")
+        abstain = parsed["abstain"]
+        claims = parsed["claims"]
+        if type(abstain) is not bool or type(claims) is not list:
+            raise GenerationError("structured response types are invalid")
+        if abstain:
+            if claims:
+                raise GenerationError("structured abstention must carry no claims")
+            return ABSTENTION_ANSWER
+        if not claims or len(claims) > _MAX_STRUCTURED_CLAIMS:
+            raise GenerationError("structured answer has an invalid claim count")
+        order = {marker: position for position, marker in enumerate(ids)}
+        lines: list[str] = []
+        for claim in claims:
+            if type(claim) is not dict or set(claim) != {"text", "source_ids"}:
+                raise GenerationError("structured claim shape is invalid")
+            text = claim["text"]
+            refs = claim["source_ids"]
+            if type(text) is not str or not text.strip():
+                raise GenerationError("structured claim text is invalid")
+            if _MARKER_IN_TEXT_RE.search(text):
+                raise GenerationError("structured claim text must not embed markers")
+            if type(refs) is not list or not refs or len(refs) > len(ids):
+                raise GenerationError("structured claim citations are invalid")
+            if any(type(ref) is not str or ref not in allowed for ref in refs):
+                raise GenerationError("structured claim cites a source outside the window")
+            if len(set(refs)) != len(refs):
+                raise GenerationError("structured claim repeats a source id")
+            ordered = sorted(set(refs), key=lambda ref: order[ref])
+            lines.append(text.strip() + " " + " ".join(f"[{ref}]" for ref in ordered))
+        rendered = "\n".join(lines)
+        if len(rendered) > _MAX_ANSWER_CHARS:
+            raise GenerationError("structured answer content is too large")
+        return rendered
