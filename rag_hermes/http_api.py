@@ -158,7 +158,9 @@ def _javascript_response(start_response: Callable[..., Any]) -> Iterable[bytes]:
 def make_app(service: RagService, *, authenticator,
              general_generator: Callable[[str], str] | None = None,
              reformulator: Callable[[tuple[str, ...], str], str] | None = None,
-             attachment_answerer: Callable[[str, str], str] | None = None):
+             attachment_answerer: Callable[[str, str], str] | None = None,
+             web_search: Callable[[str], tuple] | None = None,
+             web_answerer: Callable[[str, tuple], str] | None = None):
     """Construit l'application WSGI.
 
     `authenticator` doit exposer `authenticate(environ) -> AuthorizationContext`
@@ -171,7 +173,8 @@ def make_app(service: RagService, *, authenticator,
     attachment_store = AttachmentStore() if attachment_answerer is not None else None
     conversations = ConversationService(
         service, general_generator=general_generator, reformulator=reformulator,
-        attachment_store=attachment_store, attachment_answerer=attachment_answerer)
+        attachment_store=attachment_store, attachment_answerer=attachment_answerer,
+        web_search=web_search, web_answerer=web_answerer)
 
     def app(environ: dict[str, Any], start_response: Callable[..., Any]):
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()

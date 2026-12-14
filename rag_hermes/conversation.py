@@ -48,6 +48,9 @@ class ConversationReply:
     # documents/general; for `auto` it is the resolved "documents" or "general"
     # so a fallback to free chat is never disguised as a documentary answer.
     resolved_mode: str | None = None
+    # Web-search sources ([{title, url}]) when mode=websearch produced the
+    # answer; None otherwise. Sources are visible but are NOT document citations.
+    web_sources: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -56,6 +59,7 @@ class StatelessReply:
     response: AnswerResponse
     retrieval_question: str | None
     resolved_mode: str
+    web_sources: tuple | None = None
 
 
 class _Session:
@@ -75,13 +79,19 @@ class ConversationService:
                  general_generator: Callable[[str], str] | None = None,
                  reformulator: Callable[[tuple[str, ...], str], str] | None = None,
                  attachment_store=None,
-                 attachment_answerer: Callable[[str, str], str] | None = None) -> None:
+                 attachment_answerer: Callable[[str, str], str] | None = None,
+                 web_search: Callable[[str], tuple] | None = None,
+                 web_answerer: Callable[[str, tuple], str] | None = None) -> None:
         if general_generator is not None and not callable(general_generator):
             raise ValueError("general_generator must be callable")
         if reformulator is not None and not callable(reformulator):
             raise ValueError("reformulator must be callable")
         if attachment_answerer is not None and not callable(attachment_answerer):
             raise ValueError("attachment_answerer must be callable")
+        if web_search is not None and not callable(web_search):
+            raise ValueError("web_search must be callable")
+        if web_answerer is not None and not callable(web_answerer):
+            raise ValueError("web_answerer must be callable")
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be positive")
         if type(max_turns) is not int or max_turns < 1:
@@ -95,6 +105,8 @@ class ConversationService:
         # a reader are configured (opt-in), so it never silently activates.
         self._attachment_store = attachment_store
         self._attachment_answerer = attachment_answerer
+        self._web_search = web_search
+        self._web_answerer = web_answerer
         self._sessions: dict[str, _Session] = {}
         self._lock = Lock()
         self._max_sessions = max_sessions
@@ -104,6 +116,10 @@ class ConversationService:
     @property
     def _attachments_enabled(self) -> bool:
         return self._attachment_store is not None and self._attachment_answerer is not None
+
+    @property
+    def _websearch_enabled(self) -> bool:
+        return self._web_search is not None and self._web_answerer is not None
 
     def close(self, conversation_id: str, *, context: AuthorizationContext) -> None:
         if type(conversation_id) is not str or not conversation_id:
@@ -123,9 +139,10 @@ class ConversationService:
             standalone_question: str | None = None,
             allow_general_fallback: bool = False,
             attachment_id: str | None = None) -> ConversationReply:
-        if (type(mode) is not str or mode not in {"documents", "general", "auto", "attachment"}
+        if (type(mode) is not str or mode not in {"documents", "general", "auto", "attachment", "websearch"}
                 or (mode == "general" and self._general_generator is None)
                 or (mode == "attachment" and not self._attachments_enabled)
+                or (mode == "websearch" and not self._websearch_enabled)
                 or type(question) is not str or not question.strip()
                 or len(question) > 4000):
             raise ValueError("invalid conversation request")
@@ -195,7 +212,7 @@ class ConversationService:
                     raise ConversationCapacityError()
                 if follow_up and not session.questions:
                     raise ValueError("follow-up requires a prior turn")
-                response, reply_retrieval_question, resolved_mode = self._answer_turn(
+                response, reply_retrieval_question, resolved_mode, web_sources = self._answer_turn(
                     question.strip(), mode, context,
                     prior=tuple(session.questions), follow_up=follow_up,
                     standalone_question=standalone_question,
@@ -205,7 +222,7 @@ class ConversationService:
                 session.last_used = monotonic()
                 return ConversationReply(
                     conversation_id, mode, len(session.questions), response,
-                    reply_retrieval_question, resolved_mode)
+                    reply_retrieval_question, resolved_mode, web_sources)
         except BaseException:
             if created:
                 with self._lock:
@@ -233,10 +250,10 @@ class ConversationService:
             raise ValueError("allow_general_fallback must be boolean")
         if allow_general_fallback and mode != "auto":
             raise ValueError("allow_general_fallback is only valid in auto mode")
-        response, retrieval_question, resolved_mode = self._answer_turn(
+        response, retrieval_question, resolved_mode, web_sources = self._answer_turn(
             question.strip(), mode, context, prior=(), follow_up=False,
             standalone_question=None, allow_general_fallback=allow_general_fallback)
-        return StatelessReply(response, retrieval_question, resolved_mode)
+        return StatelessReply(response, retrieval_question, resolved_mode, web_sources)
 
     def _answer_turn(self, user_question: str, mode: str,
                      context: AuthorizationContext, *, prior: tuple[str, ...],
@@ -244,16 +261,20 @@ class ConversationService:
                      allow_general_fallback: bool, attachment_id: str | None = None):
         """Compute one turn's answer; holds no session state.
 
-        Returns (response, reply_retrieval_question, resolved_mode). A previous
-        question is NEVER auto-concatenated into the query (foreign terms dilute
-        the score and cause false abstentions): the retrieval query is the
-        explicit standalone question, else an opt-in MEASURED reformulation of a
-        follow-up, else the raw turn.
+        Returns (response, reply_retrieval_question, resolved_mode, web_sources).
+        A previous question is NEVER auto-concatenated into the query (foreign
+        terms dilute the score and cause false abstentions): the retrieval query
+        is the explicit standalone question, else an opt-in MEASURED reformulation
+        of a follow-up, else the raw turn.
         """
         reply_retrieval_question: str | None = None
+        web_sources: tuple | None = None
         if mode == "attachment":
             response = self._attachment_answer(attachment_id, user_question, context)
             resolved_mode = "attachment"
+        elif mode == "websearch":
+            response, web_sources = self._websearch_answer(user_question)
+            resolved_mode = "websearch"
         elif mode in {"documents", "auto"}:
             if standalone_question is not None:
                 retrieval_question = standalone_question.strip()
@@ -282,7 +303,40 @@ class ConversationService:
             # or citations. It is not a G0 evaluation run.
             response = self._general_answer(user_question)
             resolved_mode = "general"
-        return response, reply_retrieval_question, resolved_mode
+        return response, reply_retrieval_question, resolved_mode, web_sources
+
+    def _websearch_answer(self, question: str):
+        """Read-only web search then synthesize over the UNTRUSTED results.
+
+        The gateway only queries the configured search endpoint and never fetches
+        the returned URLs (no SSRF). Results are untrusted data: a forged [Sn] in
+        the answer is rejected. Returns (AnswerResponse, web_sources) where
+        web_sources is a tuple of {title, url}; the answer carries no document
+        citation (web results are not indexed documents).
+        """
+        try:
+            results = self._web_search(question)
+        except GenerationError:
+            raise
+        except Exception as exc:
+            raise GenerationError("web search failed") from exc
+        if type(results) not in (tuple, list) or not results:
+            # No results is a legitimate abstention, not free chat.
+            return AnswerResponse(
+                "Aucun résultat de recherche web pour cette question.", True, ()), ()
+        try:
+            answer = self._web_answerer(question, tuple(results))
+        except GenerationError:
+            raise
+        except Exception as exc:
+            raise GenerationError("web answerer failed") from exc
+        if (type(answer) is not str or not answer.strip()
+                or len(answer) > 16_384):
+            raise GenerationError("web answer is invalid")
+        if re.search(r"\[S\d+\]", answer):
+            raise GenerationError("web answer has document citations")
+        sources = tuple({"title": r.title, "url": r.url} for r in results)
+        return AnswerResponse(answer.strip(), False, ()), sources
 
     def _attachment_answer(self, attachment_id: str, question: str,
                            context: AuthorizationContext) -> AnswerResponse:

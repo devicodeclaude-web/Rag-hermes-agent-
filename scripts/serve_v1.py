@@ -21,6 +21,8 @@ from rag_hermes.http_api import make_app
 from rag_hermes.general_chat import GeneralChatGenerator
 from rag_hermes.followup_reformulator import FollowupReformulator
 from rag_hermes.attachment_reader import AttachmentReader
+from rag_hermes.web_search import WebSearchClient
+from rag_hermes.web_answerer import WebAnswerer
 
 
 def build_general_generator(env):
@@ -69,6 +71,30 @@ def build_attachment_answerer(env):
         raise ValueError(
             "RAG_ATTACHMENT_BASE_URL and RAG_ATTACHMENT_MODEL are required together")
     return AttachmentReader(base_url=base_url, model=model, api_key=api_key)
+
+
+def build_web_search(env):
+    """Enable the read-only web-search gateway only when explicitly set.
+
+    Requires a search endpoint (RAG_WEBSEARCH_*) AND a synthesizer model
+    (RAG_WEB_ANSWERER_*); both groups must be complete and present together, else
+    the web-search tool stays entirely off.
+    """
+    search_url = env.get("RAG_WEBSEARCH_BASE_URL", "").strip()
+    search_key = env.get("RAG_WEBSEARCH_API_KEY", "")
+    ans_url = env.get("RAG_WEB_ANSWERER_BASE_URL", "").strip()
+    ans_model = env.get("RAG_WEB_ANSWERER_MODEL", "").strip()
+    ans_key = env.get("RAG_WEB_ANSWERER_API_KEY", "")
+    provided = any((search_url, search_key, ans_url, ans_model, ans_key))
+    if not provided:
+        return None, None
+    if not search_url or not ans_url or not ans_model:
+        raise ValueError(
+            "RAG_WEBSEARCH_BASE_URL, RAG_WEB_ANSWERER_BASE_URL and "
+            "RAG_WEB_ANSWERER_MODEL are required together")
+    web_search = WebSearchClient(base_url=search_url, api_key=search_key)
+    web_answerer = WebAnswerer(base_url=ans_url, model=ans_model, api_key=ans_key)
+    return web_search, web_answerer
 
 
 def validate_bind_host(value: str) -> str:
@@ -126,12 +152,15 @@ def main() -> int:
     args = parse_args()
     if not 0 <= args.port <= 65535:
         raise SystemExit("--port doit être compris entre 0 et 65535")
+    web_search, web_answerer = build_web_search(os.environ)
     app = make_app(
         build_service(env=os.environ),
         authenticator=build_authenticator(os.environ),
         general_generator=build_general_generator(os.environ),
         reformulator=build_reformulator(os.environ),
         attachment_answerer=build_attachment_answerer(os.environ),
+        web_search=web_search,
+        web_answerer=web_answerer,
     )
     with make_server(args.host, args.port, app) as server:
         backend = "Qdrant" if os.environ.get("RAG_QDRANT_URL", "").strip() else "mémoire"
