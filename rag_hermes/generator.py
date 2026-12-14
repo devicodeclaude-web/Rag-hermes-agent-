@@ -155,33 +155,46 @@ class OpenAICompatibleGenerator:
 # it appears in a claim's text, regardless of the surrounding delimiter — this is
 # delimiter-agnostic on purpose, because enumerating enclosures (brackets «» <> |
 # / arrowhead letters …) is an endless game. Only the renderer appends the real
-# ASCII "[Sn]" markers, AFTER this check. Trade-off: a legitimate standalone
-# token like "S3" in prose fails closed to backend_error rather than publish a
-# citation-shaped lookalike. "(9)" and digits inside words are unaffected.
+# ASCII "[Sn]" markers, AFTER this check. This ASCII token regex is COMPLETE only
+# because claim text is restricted to a Latin alphabet below, so no homoglyph "S"
+# (fullwidth Ｓ, cyrillic Ѕ, modifier ˢ) and no non-ASCII digit can appear.
+# Trade-off: a legitimate standalone token like "S3" in prose fails closed to
+# backend_error rather than publish a citation-shaped lookalike. "(9)" and digits
+# inside words are unaffected.
 _SOURCE_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])[Ss]\s*\d")
-# Positive allowlist for a rendered claim's text. Characters are accepted only
-# when their Unicode category is a letter/decimal-digit/space, OR they are one
-# of these explicitly safe prose punctuation marks. Combining marks are NOT
-# allowed: enclosing marks (Me) and overlay nonspacing marks (Mn, e.g. the
-# solidus overlay) can paint a boxed/circled/struck number that reads as a fake
-# out-of-window citation, so no combining category is admitted. Precomposed
-# accented letters (é, û, ç, …) are single Ll/Lu code points and stay allowed;
-# decomposed (NFD) accents fail closed to backend_error rather than publish.
-# Everything else — every bracket family (Ps/Pe/Sm/So), angle brackets, braces,
-# control/format/separator chars — is rejected. Only the renderer appends the
-# real ASCII "[Sn]" markers after this check.
-_ALLOWED_CLAIM_CATEGORIES = frozenset(
-    {"Ll", "Lu", "Lt", "Lm", "Lo", "Nd", "Zs"}
-)
+# Positive, Latin-only allowlist for a rendered claim's text. A character is
+# accepted ONLY if it is ASCII letter/digit/space, OR a precomposed Latin
+# accented letter (U+00C0–U+024F, letter categories — covers French/German/
+# Spanish/… é û ç ñ ü ß …), OR one of the explicitly safe prose punctuation /
+# space marks below. Restricting the ALPHABET to Latin is what makes the ASCII
+# source-token regex above airtight: every homoglyph "S" lives in another script
+# or in the fullwidth/compatibility blocks and is therefore rejected here, as is
+# every non-Latin digit, every bracket family (Ps/Pe/Sm/So), angle bracket,
+# brace, combining mark (boxed/struck glyphs) and control/format/separator char.
+# Non-Latin scripts (CJK, Arabic, Cyrillic, …) fail closed to backend_error;
+# decomposed (NFD) accents likewise fail closed rather than publish.
+_LATIN_SUPPLEMENT_RANGE = (0x00C0, 0x024F)
 _ALLOWED_CLAIM_PUNCT = frozenset(
     " .,;:!?-'\"()/%&@#+=*°|~_"
-    "\u00ab\u00bb"  # « »
+    "\u00a0\u202f"  # NBSP, narrow NBSP (French typography)
+    "\u00ab\u00bb\u2039\u203a"  # « » ‹ ›
     "\u2018\u2019"  # ' '
     "\u201c\u201d"  # " "
     "\u2013\u2014"  # – —
     "\u2026"  # …
     "\u20ac\u00a3\u0024"  # € £ $
 )
+
+
+def _is_allowed_claim_char(character: str) -> bool:
+    if character in _ALLOWED_CLAIM_PUNCT:
+        return True
+    code_point = ord(character)
+    if code_point < 128:  # ASCII letters, digits (printable set); other ASCII
+        return character.isalnum() and character.isascii()
+    if _LATIN_SUPPLEMENT_RANGE[0] <= code_point <= _LATIN_SUPPLEMENT_RANGE[1]:
+        return unicodedata.category(character)[0] == "L"
+    return False
 _MAX_STRUCTURED_CLAIMS = 12
 _STRUCTURED_SYSTEM_PROMPT = (
     _SYSTEM_PROMPT
@@ -331,17 +344,15 @@ class StructuredCitedGenerator:
             refs = claim["source_ids"]
             if type(text) is not str or not text.strip():
                 raise GenerationError("structured claim text is invalid")
-            # Positive allowlist (see _ALLOWED_CLAIM_* above): accept only safe
-            # letters/marks/digits/spaces and explicit prose punctuation. This
-            # rejects every bracket family (Ps/Pe/Sm/So), angle brackets and
-            # control/format/separator chars outright, so no bracket-shaped
-            # lookalike citation can survive into the published answer.
-            for character in text:
-                if (
-                    unicodedata.category(character) not in _ALLOWED_CLAIM_CATEGORIES
-                    and character not in _ALLOWED_CLAIM_PUNCT
-                ):
-                    raise GenerationError("structured claim text has a disallowed character")
+            # Latin-only positive allowlist (see _is_allowed_claim_char): accept
+            # only ASCII alphanumerics, precomposed Latin accents and explicit
+            # safe prose punctuation/space. This rejects every non-Latin script,
+            # homoglyph "S", non-ASCII digit, bracket family (Ps/Pe/Sm/So), angle
+            # bracket, brace, combining mark and control/format/separator char, so
+            # no bracket- or homoglyph-shaped lookalike can survive, and the ASCII
+            # source-token check below is complete.
+            if any(not _is_allowed_claim_char(character) for character in text):
+                raise GenerationError("structured claim text has a disallowed character")
             if _SOURCE_TOKEN_RE.search(text):
                 raise GenerationError("structured claim text must not contain a source-reference token")
             if type(refs) is not list or not refs or len(refs) > len(ids):

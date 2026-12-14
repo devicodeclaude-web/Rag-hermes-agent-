@@ -259,6 +259,38 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
         )
         self.assertEqual(generator("Question", two_chunks()), "Voir la note (9) plus bas. [S1]")
 
+    def test_claim_text_with_homoglyph_or_fullwidth_s_token_is_rejected(self) -> None:
+        for bad_text in (
+            "Le taux est \uff33\uff19",      # fullwidth S + fullwidth 9
+            "Le taux est \uff339",          # fullwidth S + ASCII 9
+            "Le taux est \u04059",          # cyrillic Ѕ + 9
+            "Le taux est \u02e29",          # modifier letter small s + 9
+            "Le taux est \u0455 9",         # cyrillic dze small + 9
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_non_latin_script_is_rejected(self) -> None:
+        for bad_text in ("Texte \u4e2d\u6587 ici", "Mot \u0633\u0644\u0627\u0645"):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
     def test_claim_text_with_source_token_in_any_enclosure_is_rejected(self) -> None:
         for bad_text in (
             "Le chiffre a baisse \u1438S9\u1433",   # arrowhead Lo letters rendering as <S9>
