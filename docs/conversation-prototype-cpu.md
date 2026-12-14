@@ -162,6 +162,29 @@ facultatives). Sinon le mode est refusé (requête invalide).
   un basculement vers le chat libre. Une panne du backend de recherche ou de la
   synthèse est une panne backend (502), jamais une réponse inventée.
 
+## Écritures avec approbation humaine (`/api/writes`)
+
+Capacité de MUTATION, **désactivée par défaut**. Le garde-fou (et ses endpoints)
+n'existe que si un exécuteur est injecté dans le code (`write_executor`) ; c'est
+volontairement **non activable par variable d'environnement**, pour éviter
+d'activer les écritures par accident. Flux à **deux phases** :
+
+- **Proposer** : `POST /api/writes` avec `{"action_name":"…","params":{…}}` →
+  `201 {"action_id":"…","action_name":"…","status":"pending","result":null}`.
+  **Rien n'est exécuté** à ce stade.
+- **Approuver** : `POST /api/writes/approve` avec `{"action_id":"…"}` — SEULEMENT
+  là l'exécuteur injecté tourne, **exactement une fois**. → `status:"applied"`
+  avec `result`. Une action déjà résolue (approuvée/rejetée/échouée) est
+  **terminale** : ré-approuver répond 409 et n'exécute pas.
+- **Rejeter** : `POST /api/writes/reject` avec `{"action_id":"…"}` →
+  `status:"rejected"`, jamais exécutée.
+- **ACL fort** : une action appartient au seul principal qui l'a proposée ;
+  approbation/rejet par ce même principal uniquement (id étranger/inconnu → 404).
+- **Panne de l'exécuteur** : l'action passe `failed` (terminal, 502) et n'est
+  **jamais retentée en silence** ; il faut une nouvelle proposition.
+- Allowlist facultative (`allowed_write_actions`) : seules les actions déclarées
+  peuvent être proposées. `params` doit être un objet JSON borné.
+
 L'ID opaque est lié au tenant, à l'utilisateur, aux groupes et au niveau d'accès
 issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au
@@ -197,8 +220,8 @@ ni qualité de ses réponses n'est garanti par ces tests CPU.
 Ces limites excluent tout déploiement multi-worker ou exposé au public. Pour la
 suite : stockage transactionnel avec politiques d'accès et de rétention, gestion
 de révocation et revalidation avant lecture d'historique, benchmark de la
-reformulation, des modes et du routage séparément, puis les écritures d'outils
-avec approbation, enfin l'exécution isolée après modèle de menace. Les outils de
-lecture seule (fichiers déposés, recherche web) sont livrés (opt-in, non
-benchmarkés). Ne pas tirer de conclusion G1 ou de qualité du modèle de ce
-prototype CPU.
+reformulation, des modes et du routage séparément, puis l'exécution isolée
+(sandbox) après modèle de menace. Les outils de lecture seule (fichiers déposés,
+recherche web) et l'écriture avec approbation humaine à deux phases (désactivée
+par défaut) sont livrés (opt-in, non benchmarkés). Ne pas tirer de conclusion G1
+ou de qualité du modèle de ce prototype CPU.
