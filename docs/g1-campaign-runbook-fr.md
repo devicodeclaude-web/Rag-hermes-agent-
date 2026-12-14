@@ -31,6 +31,16 @@ R3 + barrière ACL canonique + génération citée) sur la piste humaine immuabl
   vocabulaire et l'alignement des statuts, jamais la cause. Aucun verdict ou
   seuil de qualité ne doit dépendre de ce diagnostic. Les anciens reçus restent
   inchangés et ne doivent pas recevoir de codes déduits a posteriori.
+  Pour lire un reçu v2 **local** sans afficher les questions, réponses, passages
+  ni identifiants de cas, utiliser
+  `PYTHONPATH=. python scripts/summarize_g1_receipt.py --receipt <fichier>`. Ce
+  résumé vérifie l'enveloppe et la cohérence des statuts/comptes du rapport,
+  mais pas l'identité du modèle ni la cause réelle des erreurs ; il affiche
+  seulement les comptes, jamais les portes de sécurité ou de qualité. Un ancien
+  reçu sans champ `failure_code` renvoie `diagnostics_available=false` et
+  `failure_codes=null` : aucune classification rétroactive n'est produite. Ne
+  jamais passer de fichier privé `data/review/` à cet outil ; ne jamais publier
+  le reçu complet ou une sortie brute contenant des réponses.
 - `rag_hermes/g1_report.build_g1_report` assemble le corps du rapport G1 (fonction
   pure, sans IO) : métriques du scoreur, `answer_records` (réponse + citations par
   cas), provenance (manifeste, dataset, source, protocole), `quality_gate_passed=False`
