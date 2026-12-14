@@ -48,6 +48,10 @@ _GENERATION_FAILURE_MESSAGES = MappingProxyType({
     "generator response has invalid or missing citations": (
         "invalid_or_missing_citations"
     ),
+    "generator response is missing citations": "generator_missing_citations",
+    "generator response has out-of-window citations": (
+        "generator_out_of_window_citations"
+    ),
     "generated answer contains an invalid citation": "invalid_citation",
     "generator is unavailable": "generator_unavailable",
 })

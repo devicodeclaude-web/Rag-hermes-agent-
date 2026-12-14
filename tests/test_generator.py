@@ -263,6 +263,30 @@ class OpenAICompatibleGeneratorTests(unittest.TestCase):
 
         self.assertTrue(error.closed)
 
+    def test_missing_source_marker_has_distinct_fixed_error(self) -> None:
+        generator = OpenAICompatibleGenerator(
+            base_url="http://127.0.0.1:8000/v1", model="qwen-local",
+            transport=CapturingTransport(
+                {"choices": [{"message": {"content": "Utilisez pipx."}}]}
+            ),
+        )
+        with self.assertRaises(GenerationError) as caught:
+            generator("Question", (evidence_chunk(),))
+        self.assertEqual(str(caught.exception), "generator response is missing citations")
+        self.assertNotIn("Utilisez pipx.", str(caught.exception))
+
+    def test_out_of_window_marker_has_distinct_fixed_error(self) -> None:
+        generator = OpenAICompatibleGenerator(
+            base_url="http://127.0.0.1:8000/v1", model="qwen-local",
+            transport=CapturingTransport(
+                {"choices": [{"message": {"content": "Utilisez pipx [S1] [S42]."}}]}
+            ),
+        )
+        with self.assertRaises(GenerationError) as caught:
+            generator("Question", (evidence_chunk(),))
+        self.assertEqual(str(caught.exception), "generator response has out-of-window citations")
+        self.assertNotIn("Utilisez pipx", str(caught.exception))
+
     def test_non_abstaining_answer_requires_valid_source_marker(self) -> None:
         invalid_answers = (
             "Utilisez pipx.",

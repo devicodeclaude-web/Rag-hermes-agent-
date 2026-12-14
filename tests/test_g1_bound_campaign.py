@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext
 from rag_hermes.evaluation_runner import CaseExecutionError
-from rag_hermes.generator import GenerationError
+from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator
 from rag_hermes.g1_audited_candidates import (
     G1ProvenanceError,
     run_bound_audited_g1_campaign,
@@ -260,6 +260,38 @@ class BoundAuditedG1CampaignTests(unittest.TestCase):
         report, records = self.run_campaign_with_records(generator=generator)
         self.assertEqual(report.backend_error_count, 1)
         self.assertEqual(records[0].failure_code, "other_generation_error")
+
+    def test_real_generator_missing_citation_is_diagnosed_through_g1(self):
+        def transport(request, *, timeout):
+            return json.dumps({
+                "choices": [{"message": {"content": "Sans source"}}]
+            }).encode("utf-8")
+
+        generator = OpenAICompatibleGenerator(
+            base_url="http://127.0.0.1:8000/v1", model="test-model",
+            transport=transport,
+        )
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "generator_missing_citations")
+        self.assertIsNone(records[0].answer)
+        self.assertEqual(records[0].citations, ())
+
+    def test_real_generator_out_of_window_citation_is_diagnosed_through_g1(self):
+        def transport(request, *, timeout):
+            return json.dumps({
+                "choices": [{"message": {"content": "Réponse [S1] [S42]"}}]
+            }).encode("utf-8")
+
+        generator = OpenAICompatibleGenerator(
+            base_url="http://127.0.0.1:8000/v1", model="test-model",
+            transport=transport,
+        )
+        report, records = self.run_campaign_with_records(generator=generator)
+        self.assertEqual(report.backend_error_count, 1)
+        self.assertEqual(records[0].failure_code, "generator_out_of_window_citations")
+        self.assertIsNone(records[0].answer)
+        self.assertEqual(records[0].citations, ())
 
     def test_empty_window_has_distinct_failure_code_and_no_generator_call(self):
         self.query.points = []
