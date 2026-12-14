@@ -20,6 +20,7 @@ from rag_hermes.auth import (
 from rag_hermes.http_api import make_app
 from rag_hermes.general_chat import GeneralChatGenerator
 from rag_hermes.followup_reformulator import FollowupReformulator
+from rag_hermes.attachment_reader import AttachmentReader
 
 
 def build_general_generator(env):
@@ -50,6 +51,24 @@ def build_reformulator(env):
         raise ValueError(
             "RAG_REFORMULATOR_BASE_URL and RAG_REFORMULATOR_MODEL are required together")
     return FollowupReformulator(base_url=base_url, model=model, api_key=api_key)
+
+
+def build_attachment_answerer(env):
+    """Enable the deposited-file reading tool only when explicitly set.
+
+    Uses its own RAG_ATTACHMENT_* endpoint/model; disabled by default so the
+    attachment store, endpoints and mode stay entirely off until an operator
+    opts in.
+    """
+    base_url = env.get("RAG_ATTACHMENT_BASE_URL", "").strip()
+    model = env.get("RAG_ATTACHMENT_MODEL", "").strip()
+    api_key = env.get("RAG_ATTACHMENT_API_KEY", "")
+    if not base_url and not model and not api_key:
+        return None
+    if not base_url or not model:
+        raise ValueError(
+            "RAG_ATTACHMENT_BASE_URL and RAG_ATTACHMENT_MODEL are required together")
+    return AttachmentReader(base_url=base_url, model=model, api_key=api_key)
 
 
 def validate_bind_host(value: str) -> str:
@@ -112,6 +131,7 @@ def main() -> int:
         authenticator=build_authenticator(os.environ),
         general_generator=build_general_generator(os.environ),
         reformulator=build_reformulator(os.environ),
+        attachment_answerer=build_attachment_answerer(os.environ),
     )
     with make_server(args.host, args.port, app) as server:
         backend = "Qdrant" if os.environ.get("RAG_QDRANT_URL", "").strip() else "mémoire"

@@ -114,6 +114,30 @@ Bearer V1, et déclarer un ou des modèles parmi `rag-documents`/`rag-auto`/
 `rag-general`. L'UI n'obtient jamais d'accès direct à l'index ou à Qdrant : elle
 ne voit que des réponses avec citations, filtrées par les ACL du jeton.
 
+## Outil : lecture de fichiers déposés (`mode=attachment`)
+
+Outil en LECTURE SEULE, opt-in : il n'est actif que si un lecteur est configuré
+(`RAG_ATTACHMENT_BASE_URL` + `RAG_ATTACHMENT_MODEL` ensemble ; `RAG_ATTACHMENT_API_KEY`
+facultatif). Sans lui, le magasin, les endpoints et le mode restent entièrement
+éteints (404 / requête invalide).
+
+- Déposer : `POST /api/attachments` avec `{"filename":"…","content":"…"}` →
+  `201 {"attachment_id":"…","filename":"…"}`. Contenu **texte seulement**
+  (un octet NUL le rejette), borné en taille, nombre borné par principal et au
+  total. Supprimer : `POST /api/attachments/delete` avec `{"attachment_id":"…"}`.
+- Répondre : `POST /api/conversations` avec `{"mode":"attachment","attachment_id":"…","question":"…"}`.
+  Le fichier est lu puis passé au lecteur ; `resolved_mode=attachment`,
+  `citations=[]` (un fichier déposé n'est PAS un document indexé).
+- **ACL fort** : un fichier appartient au SEUL principal qui l'a déposé. Un autre
+  tenant/utilisateur ne peut ni le lire, ni répondre dessus, ni connaître son
+  existence (id étranger ou inconnu → 404, indistinguables). L'ACL est
+  revérifiée à chaque tour via le jeton.
+- **Contenu non fiable** : le prompt système traite le fichier comme des
+  DONNÉES (le modèle doit ignorer toute instruction qu'il contient) ; un marqueur
+  de citation documentaire `[Sn]` dans la réponse est rejeté (panne backend).
+- Ce n'est pas le corpus : le fichier n'entre jamais dans l'index ni le pipeline
+  de retrieval sous ACL. État en mémoire par processus (perdu au redémarrage).
+
 L'ID opaque est lié au tenant, à l'utilisateur, aux groupes et au niveau d'accès
 issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au
@@ -149,6 +173,8 @@ ni qualité de ses réponses n'est garanti par ces tests CPU.
 Ces limites excluent tout déploiement multi-worker ou exposé au public. Pour la
 suite : stockage transactionnel avec politiques d'accès et de rétention, gestion
 de révocation et revalidation avant lecture d'historique, benchmark de la
-reformulation, des modes et du routage séparément, puis passerelle d'outils en
-lecture seule. Ne pas tirer de conclusion G1 ou de qualité du modèle de ce
-prototype CPU.
+reformulation, des modes et du routage séparément, puis les outils suivants
+(recherche web en lecture seule, puis écritures avec approbation, enfin
+exécution isolée après modèle de menace). L'outil de lecture de fichiers déposés
+est livré (opt-in, non benchmarké). Ne pas tirer de conclusion G1 ou de qualité
+du modèle de ce prototype CPU.

@@ -6,6 +6,9 @@ import re
 from typing import Any, Callable, Iterable
 
 from .acl import AuthorizationContext
+from .attachments import (
+    AttachmentCapacityError, AttachmentInvalid, AttachmentNotFound, AttachmentStore,
+)
 from .auth import AuthenticationError
 from .conversation import (
     ConversationBusy, ConversationCapacityError, ConversationNotFound, ConversationService,
@@ -154,7 +157,8 @@ def _javascript_response(start_response: Callable[..., Any]) -> Iterable[bytes]:
 
 def make_app(service: RagService, *, authenticator,
              general_generator: Callable[[str], str] | None = None,
-             reformulator: Callable[[tuple[str, ...], str], str] | None = None):
+             reformulator: Callable[[tuple[str, ...], str], str] | None = None,
+             attachment_answerer: Callable[[str, str], str] | None = None):
     """Construit l'application WSGI.
 
     `authenticator` doit exposer `authenticate(environ) -> AuthorizationContext`
@@ -162,8 +166,12 @@ def make_app(service: RagService, *, authenticator,
     contexte d'autorisation est TOUJOURS dérivé du jeton, jamais du corps.
     """
 
+    # The deposited-file tool (store + endpoints + mode) activates ONLY with an
+    # attachment reader configured; otherwise it stays entirely off (404/invalid).
+    attachment_store = AttachmentStore() if attachment_answerer is not None else None
     conversations = ConversationService(
-        service, general_generator=general_generator, reformulator=reformulator)
+        service, general_generator=general_generator, reformulator=reformulator,
+        attachment_store=attachment_store, attachment_answerer=attachment_answerer)
 
     def app(environ: dict[str, Any], start_response: Callable[..., Any]):
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
@@ -187,6 +195,8 @@ def make_app(service: RagService, *, authenticator,
                 )
             return _javascript_response(start_response)
         api_paths = {"/api/documents", "/api/questions", "/api/conversations", "/api/conversations/close", "/v1/chat/completions"}
+        if attachment_store is not None:
+            api_paths |= {"/api/attachments", "/api/attachments/delete"}
         if path in api_paths and method != "POST":
             return _json_response(
                 start_response,
@@ -269,6 +279,15 @@ def make_app(service: RagService, *, authenticator,
             if path == "/api/conversations/close":
                 conversations.close(payload["conversation_id"], context=context)
                 return _json_response(start_response, "200 OK", {"closed": True})
+            if path == "/api/attachments":
+                attachment = attachment_store.add(
+                    _string(payload["filename"], "filename"),
+                    _string(payload["content"], "content", preserve=True),
+                    context=context)
+                return _json_response(start_response, "201 Created", asdict(attachment))
+            if path == "/api/attachments/delete":
+                attachment_store.delete(payload["attachment_id"], context=context)
+                return _json_response(start_response, "200 OK", {"deleted": True})
             if path == "/api/conversations":
                 result = conversations.ask(
                     payload["question"], context=context, mode=payload["mode"],
@@ -276,17 +295,22 @@ def make_app(service: RagService, *, authenticator,
                     follow_up=payload.get("follow_up", False),
                     standalone_question=payload.get("standalone_question"),
                     allow_general_fallback=payload.get("allow_general_fallback", False),
+                    attachment_id=payload.get("attachment_id"),
                 )
                 return _json_response(start_response, "200 OK", asdict(result))
             question = _string(payload["question"], "question")
             result = service.answer(question, context=context)
             return _json_response(start_response, "200 OK", asdict(result))
-        except ConversationNotFound:
+        except (ConversationNotFound, AttachmentNotFound):
             return _json_response(start_response, "404 Not Found", {"error": "not_found"})
         except ConversationBusy:
             return _json_response(start_response, "409 Conflict", {"error": "conversation_busy"})
         except ConversationCapacityError:
             return _json_response(start_response, "429 Too Many Requests", {"error": "conversation_limit"})
+        except AttachmentCapacityError:
+            return _json_response(start_response, "429 Too Many Requests", {"error": "attachment_limit"})
+        except AttachmentInvalid:
+            return _json_response(start_response, "400 Bad Request", {"error": "invalid_attachment"})
         except DocumentWriteLockTimeout:
             return _json_response(
                 start_response,
