@@ -159,6 +159,56 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
         with self.assertRaises(GenerationError):
             generator("Question", two_chunks())
 
+    def test_claim_text_with_newline_or_control_char_is_rejected(self) -> None:
+        for bad_text in (
+            "Fait sans source.\nAutre ligne.",
+            "Avec tabulation\tcachee.",
+            "Avec nul\x00.",
+            "Avec retour\r chariot.",
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_bidi_or_zero_width_format_char_is_rejected(self) -> None:
+        for bad_text in ("Texte\u202einverse", "Zero\u200bwidth", "Bom\ufeffici"):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_lookalike_citation_marker_is_rejected(self) -> None:
+        for bad_text in (
+            "Prouve par la source 9 [s9]",
+            "Selon [S 9]",
+            "cf [S42 ]",
+            "voir [ S1 ]",
+            "ref [S1]",
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
     def test_abstain_true_with_claims_is_contradictory_and_rejected(self) -> None:
         generator = StructuredCitedGenerator(
             base_url="http://127.0.0.1:8000/v1",

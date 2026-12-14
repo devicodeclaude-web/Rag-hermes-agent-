@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from http.client import HTTPException
 import re
+import unicodedata
 from typing import Callable
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -149,7 +150,7 @@ class OpenAICompatibleGenerator:
         return answer
 
 
-_MARKER_IN_TEXT_RE = re.compile(r"\[S\d+\]")
+_MARKER_IN_TEXT_RE = re.compile(r"\[\s*[Ss]\s*\d+\s*\]")
 _MAX_STRUCTURED_CLAIMS = 12
 _STRUCTURED_SYSTEM_PROMPT = (
     _SYSTEM_PROMPT
@@ -299,6 +300,8 @@ class StructuredCitedGenerator:
             refs = claim["source_ids"]
             if type(text) is not str or not text.strip():
                 raise GenerationError("structured claim text is invalid")
+            if any(unicodedata.category(character) in {"Cc", "Cf", "Cs"} for character in text):
+                raise GenerationError("structured claim text has control or format chars")
             if _MARKER_IN_TEXT_RE.search(text):
                 raise GenerationError("structured claim text must not embed markers")
             if type(refs) is not list or not refs or len(refs) > len(ids):
