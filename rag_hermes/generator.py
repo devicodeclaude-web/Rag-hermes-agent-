@@ -150,7 +150,15 @@ class OpenAICompatibleGenerator:
         return answer
 
 
-_MARKER_IN_TEXT_RE = re.compile(r"[\[(]\s*[Ss]\s*\d+\s*[\])]")
+# A source-reference token ("S"/"s" + optional space + a digit) that stands at a
+# non-alphanumeric boundary reads to a human as a citation. We reject it WHEREVER
+# it appears in a claim's text, regardless of the surrounding delimiter — this is
+# delimiter-agnostic on purpose, because enumerating enclosures (brackets «» <> |
+# / arrowhead letters …) is an endless game. Only the renderer appends the real
+# ASCII "[Sn]" markers, AFTER this check. Trade-off: a legitimate standalone
+# token like "S3" in prose fails closed to backend_error rather than publish a
+# citation-shaped lookalike. "(9)" and digits inside words are unaffected.
+_SOURCE_TOKEN_RE = re.compile(r"(?<![0-9A-Za-z])[Ss]\s*\d")
 # Positive allowlist for a rendered claim's text. Characters are accepted only
 # when their Unicode category is a letter/decimal-digit/space, OR they are one
 # of these explicitly safe prose punctuation marks. Combining marks are NOT
@@ -334,8 +342,8 @@ class StructuredCitedGenerator:
                     and character not in _ALLOWED_CLAIM_PUNCT
                 ):
                     raise GenerationError("structured claim text has a disallowed character")
-            if _MARKER_IN_TEXT_RE.search(text):
-                raise GenerationError("structured claim text must not embed markers")
+            if _SOURCE_TOKEN_RE.search(text):
+                raise GenerationError("structured claim text must not contain a source-reference token")
             if type(refs) is not list or not refs or len(refs) > len(ids):
                 raise GenerationError("structured claim citations are invalid")
             if any(type(ref) is not str or ref not in allowed for ref in refs):

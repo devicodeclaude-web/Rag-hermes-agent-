@@ -259,7 +259,37 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
         )
         self.assertEqual(generator("Question", two_chunks()), "Voir la note (9) plus bas. [S1]")
 
-    def test_claim_text_with_typographic_prose_is_accepted(self) -> None:
+    def test_claim_text_with_source_token_in_any_enclosure_is_rejected(self) -> None:
+        for bad_text in (
+            "Le chiffre a baisse \u1438S9\u1433",   # arrowhead Lo letters rendering as <S9>
+            "Le chiffre a baisse \u00abS9\u00bb",   # guillemets «S9»
+            "Comme montre |S9| ici",                # vertical bars
+            "Comme montre /S9/ ici",                # slashes
+            "Reference bare S9 sans delim",         # bare standalone S9
+            "Voir s 42 plus loin",                  # spaced s 42
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_guillemets_without_source_token_are_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {"abstain": False, "claims": [{"text": "On parle de \u00ab l'agent \u00bb ici.", "source_ids": ["S2"]}]}
+            ),
+        )
+        self.assertEqual(generator("Question", two_chunks()), "On parle de \u00ab l'agent \u00bb ici. [S2]")
+
+    def test_typographic_prose_is_accepted(self) -> None:
         generator = StructuredCitedGenerator(
             base_url="http://127.0.0.1:8000/v1",
             model="qwen-local",
