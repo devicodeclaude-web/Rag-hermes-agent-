@@ -17,6 +17,10 @@ from .generator import GenerationError
 from .ingestion import Document
 from .openai_shim import ShimError, chat_completion, error_body
 from .qdrant_write_lock import DocumentWriteLockTimeout
+from .write_approval import (
+    WriteAlreadyResolved, WriteApprovalGate, WriteCapacityError, WriteExecutionError,
+    WriteInvalid, WriteNotFound,
+)
 from .reranker_budget import RerankerBudgetExceeded
 from .retrieval import CanonicalAclError
 from .service import RagService
@@ -160,7 +164,9 @@ def make_app(service: RagService, *, authenticator,
              reformulator: Callable[[tuple[str, ...], str], str] | None = None,
              attachment_answerer: Callable[[str, str], str] | None = None,
              web_search: Callable[[str], tuple] | None = None,
-             web_answerer: Callable[[str, tuple], str] | None = None):
+             web_answerer: Callable[[str, tuple], str] | None = None,
+             write_executor: Callable[[str, dict], dict] | None = None,
+             allowed_write_actions=None):
     """Construit l'application WSGI.
 
     `authenticator` doit exposer `authenticate(environ) -> AuthorizationContext`
@@ -175,6 +181,11 @@ def make_app(service: RagService, *, authenticator,
         service, general_generator=general_generator, reformulator=reformulator,
         attachment_store=attachment_store, attachment_answerer=attachment_answerer,
         web_search=web_search, web_answerer=web_answerer)
+    # Mutation capability is OFF by default: the two-phase write-approval gate
+    # (and its endpoints) exist only when an executor is injected in code. It is
+    # deliberately not env-flippable, to avoid accidentally enabling writes.
+    write_gate = (WriteApprovalGate(write_executor, allowed_actions=allowed_write_actions)
+                  if write_executor is not None else None)
 
     def app(environ: dict[str, Any], start_response: Callable[..., Any]):
         method = str(environ.get("REQUEST_METHOD", "GET")).upper()
@@ -200,6 +211,8 @@ def make_app(service: RagService, *, authenticator,
         api_paths = {"/api/documents", "/api/questions", "/api/conversations", "/api/conversations/close", "/v1/chat/completions"}
         if attachment_store is not None:
             api_paths |= {"/api/attachments", "/api/attachments/delete"}
+        if write_gate is not None:
+            api_paths |= {"/api/writes", "/api/writes/approve", "/api/writes/reject"}
         if path in api_paths and method != "POST":
             return _json_response(
                 start_response,
@@ -291,6 +304,16 @@ def make_app(service: RagService, *, authenticator,
             if path == "/api/attachments/delete":
                 attachment_store.delete(payload["attachment_id"], context=context)
                 return _json_response(start_response, "200 OK", {"deleted": True})
+            if path == "/api/writes":
+                proposed = write_gate.propose(
+                    payload["action_name"], payload.get("params", {}), context=context)
+                return _json_response(start_response, "201 Created", asdict(proposed))
+            if path == "/api/writes/approve":
+                applied = write_gate.approve(payload["action_id"], context=context)
+                return _json_response(start_response, "200 OK", asdict(applied))
+            if path == "/api/writes/reject":
+                rejected = write_gate.reject(payload["action_id"], context=context)
+                return _json_response(start_response, "200 OK", asdict(rejected))
             if path == "/api/conversations":
                 result = conversations.ask(
                     payload["question"], context=context, mode=payload["mode"],
@@ -304,16 +327,24 @@ def make_app(service: RagService, *, authenticator,
             question = _string(payload["question"], "question")
             result = service.answer(question, context=context)
             return _json_response(start_response, "200 OK", asdict(result))
-        except (ConversationNotFound, AttachmentNotFound):
+        except (ConversationNotFound, AttachmentNotFound, WriteNotFound):
             return _json_response(start_response, "404 Not Found", {"error": "not_found"})
         except ConversationBusy:
             return _json_response(start_response, "409 Conflict", {"error": "conversation_busy"})
+        except WriteAlreadyResolved:
+            return _json_response(start_response, "409 Conflict", {"error": "write_already_resolved"})
+        except WriteExecutionError:
+            return _json_response(start_response, "502 Bad Gateway", {"error": "write_failed"})
         except ConversationCapacityError:
             return _json_response(start_response, "429 Too Many Requests", {"error": "conversation_limit"})
         except AttachmentCapacityError:
             return _json_response(start_response, "429 Too Many Requests", {"error": "attachment_limit"})
+        except WriteCapacityError:
+            return _json_response(start_response, "429 Too Many Requests", {"error": "write_limit"})
         except AttachmentInvalid:
             return _json_response(start_response, "400 Bad Request", {"error": "invalid_attachment"})
+        except WriteInvalid:
+            return _json_response(start_response, "400 Bad Request", {"error": "invalid_write"})
         except DocumentWriteLockTimeout:
             return _json_response(
                 start_response,
