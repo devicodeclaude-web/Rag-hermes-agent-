@@ -4,7 +4,7 @@ from __future__ import annotations
 import subprocess
 import unittest
 
-from rag_hermes.web_ui import APP_JS
+from rag_hermes.web_ui import APP_JS, INDEX_HTML
 
 
 # DOM réduit mais réel code JS du produit, avec fetch différé et réponse privée.
@@ -273,6 +273,59 @@ async function scenario(reset) {
 
 
 class ConversationUiRaceTests(unittest.TestCase):
+    def test_explicit_mode_switch_closes_prior_session_and_general_is_not_cited(self) -> None:
+        self.assertIn('id="conversation-mode"', INDEX_HTML)
+        script = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+class Element {
+  constructor() { this.value = ''; this.checked = false; this.textContent = ''; this.children = []; this.events = {}; this.disabled = false; }
+  addEventListener(name, callback) { this.events[name] = callback; }
+  replaceChildren() { this.children = []; }
+  append(...children) { this.children.push(...children); }
+  querySelector() { if (!this.button) this.button = new Element(); return this.button; }
+}
+const elements = new Map();
+global.document = {
+  getElementById(id) { if (!elements.has(id)) elements.set(id, new Element()); return elements.get(id); },
+  createElement() { return new Element(); }
+};
+const calls = [];
+global.fetch = async (path, options) => {
+  const body = JSON.parse(options.body);
+  calls.push({path, body});
+  if (path === '/api/conversations/close') return {ok: true, status: 200, json: async () => ({closed: true})};
+  return {ok: true, status: 200, json: async () => ({
+    mode: body.mode, conversation_id: body.mode === 'general' ? 'general-id' : 'documents-id',
+    turn_index: 1, response: {answer: 'bonjour', abstained: false, citations: []}
+  })};
+};
+vm.runInThisContext(fs.readFileSync(0, 'utf8'));
+const get = id => document.getElementById(id);
+(async () => {
+  get('token').value = 'alice-fixture';
+  get('conversation-mode').value = 'documents';
+  get('conversation-question').value = 'PRIVATE_DOC_QUESTION';
+  await get('conversation-form').events.submit({preventDefault() {}, currentTarget: get('conversation-form')});
+  assert.equal(calls[0].body.mode, 'documents');
+  get('conversation-mode').value = 'general';
+  await get('conversation-mode').events.change();
+  assert.deepEqual(calls[1], {path: '/api/conversations/close', body: {conversation_id: 'documents-id'}});
+  assert.equal(get('conversation-messages').children.length, 0);
+  get('conversation-question').value = 'Bonjour';
+  await get('conversation-form').events.submit({preventDefault() {}, currentTarget: get('conversation-form')});
+  assert.equal(calls[2].body.mode, 'general');
+  assert.equal(calls[2].body.conversation_id, null);
+  assert.equal(calls[2].body.standalone_question, null);
+  assert.equal(get('conversation-status').textContent, 'Réponse générale, sans sources.');
+  assert.equal(get('conversation-messages').children.length, 1);
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        run = subprocess.run(["node", "-e", script], input=APP_JS,
+                             text=True, capture_output=True, timeout=10, check=False)
+        self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_in_flight_response_never_reappears_after_token_or_session_reset(self) -> None:
         run = subprocess.run(["node", "-e", _NODE_TEST], input=APP_JS,
                              text=True, capture_output=True, timeout=10, check=False)

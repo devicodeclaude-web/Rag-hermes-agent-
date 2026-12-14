@@ -12,8 +12,8 @@ INDEX_HTML = """<!doctype html>
     .lead { color: #aebbd6; margin-top: 0; }
     section { background: #151d32; border: 1px solid #293653; border-radius: 16px; padding: 18px; margin-top: 16px; }
     label { display: block; margin-top: 12px; font-weight: 650; }
-    input, textarea, button { box-sizing: border-box; width: 100%; font: inherit; border-radius: 10px; }
-    input, textarea { margin-top: 6px; padding: 12px; color: #f7f9ff; background: #0d1426; border: 1px solid #3b4c70; }
+    input, textarea, select, button { box-sizing: border-box; width: 100%; font: inherit; border-radius: 10px; }
+    input, textarea, select { margin-top: 6px; padding: 12px; color: #f7f9ff; background: #0d1426; border: 1px solid #3b4c70; }
     textarea { min-height: 130px; resize: vertical; }
     button { margin-top: 16px; padding: 13px; border: 0; background: #6d7cff; color: white; font-weight: 750; cursor: pointer; }
     button:disabled { opacity: .55; cursor: wait; }
@@ -60,9 +60,10 @@ INDEX_HTML = """<!doctype html>
   </section>
 
   <section aria-labelledby="conversation-title">
-    <h2 id="conversation-title">3. Conversation documentaire (prototype)</h2>
-    <p class="warning">Mémoire temporaire du serveur ; pas de chat libre ni de reformulation automatique. Pour une question elliptique, écrivez aussi sa version complète ci-dessous.</p>
+    <h2 id="conversation-title">3. Conversation (prototype local)</h2>
+    <p class="warning">Mémoire temporaire du serveur. Choisissez explicitement Documents ou Chat général : aucun basculement automatique. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL, ne lit aucun document et n'utilise pas l'historique pour répondre. Pas de reformulation automatique.</p>
     <form id="conversation-form">
+      <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="general">Chat général, sans sources</option></select></label>
       <label>Question<textarea id="conversation-question" required maxlength="4000" placeholder="Comment installer Hermes ?"></textarea></label>
       <label><input id="conversation-follow-up" type="checkbox">Question de suivi liée à la précédente</label>
       <label>Question autonome pour la recherche (facultative pour un suivi)<textarea id="conversation-standalone" maxlength="4000" placeholder="Ex. Avec quel outil installer Hermes ?"></textarea></label>
@@ -237,7 +238,7 @@ APP_JS = """\
     byId('conversation-status').textContent = 'Nouvelle conversation.';
     byId('conversation-form').querySelector('button').disabled = false;
   };
-  byId('conversation-new').addEventListener('click', async () => {
+  const startNewConversation = async () => {
     const oldId = conversationId;
     const tokenAtStart = byId('token').value;
     const identityAtStart = identityEpoch;
@@ -255,6 +256,13 @@ APP_JS = """\
     } else {
       await retryClosures(tokenAtStart, identityAtStart);
     }
+  };
+  byId('conversation-new').addEventListener('click', startNewConversation);
+  byId('conversation-mode').addEventListener('change', () => {
+    const general = byId('conversation-mode').value === 'general';
+    byId('conversation-follow-up').disabled = general;
+    byId('conversation-standalone').disabled = general;
+    return startNewConversation();
   });
   const resetIdentity = () => {
     identityEpoch += 1;
@@ -284,23 +292,24 @@ APP_JS = """\
     const button = event.currentTarget.querySelector('button');
     button.disabled = true;
     const question = byId('conversation-question').value.trim();
+    const mode = byId('conversation-mode').value || 'documents';
     const epoch = conversationEpoch;
     const tokenAtStart = byId('token').value;
     const identityAtStart = identityEpoch;
     const controller = new AbortController();
     controller.done = new Promise(resolve => { controller.finish = resolve; });
     activeConversationRequest = controller;
-    byId('conversation-status').textContent = 'Recherche en cours…';
+    byId('conversation-status').textContent = mode === 'general' ? 'Chat en cours…' : 'Recherche en cours…';
     try {
       if (pendingClosures.size || retiringRequests.size) {
         await retryClosures(tokenAtStart, identityAtStart, controller);
       }
       if (epoch !== conversationEpoch || identityAtStart !== identityEpoch) return;
       const result = await post('/api/conversations', {
-        mode: 'documents', question,
+        mode, question,
         conversation_id: conversationId,
-        follow_up: byId('conversation-follow-up').checked,
-        standalone_question: byId('conversation-follow-up').checked
+        follow_up: mode === 'documents' && byId('conversation-follow-up').checked,
+        standalone_question: mode === 'documents' && byId('conversation-follow-up').checked
           ? (byId('conversation-standalone').value.trim() || null) : null
       }, controller.signal);
       if (controller.closeOnCompletion) {
@@ -327,7 +336,9 @@ APP_JS = """\
       byId('conversation-messages').append(article);
       byId('conversation-question').value = '';
       byId('conversation-standalone').value = '';
-      byId('conversation-status').textContent = result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.';
+      byId('conversation-status').textContent = mode === 'general'
+        ? 'Réponse générale, sans sources.'
+        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
     } catch (error) {
       if (controller.closeOnCompletion && identityAtStart === identityEpoch &&
           tokenAtStart === byId('token').value) {

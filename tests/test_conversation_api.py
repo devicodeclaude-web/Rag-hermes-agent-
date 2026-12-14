@@ -289,6 +289,116 @@ class ConversationApiTests(unittest.TestCase):
         self.assertEqual(status, "200 OK")
         self.assertEqual(next_turn["turn_index"], 2)
 
+    def test_explicit_general_mode_uses_only_configured_chat_backend(self) -> None:
+        calls = []
+        def general(question):
+            calls.append(question)
+            return "Bonjour, sans source documentaire."
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=general)
+        status, _, first = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Bonjour"})
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(first["mode"], "general")
+        self.assertEqual(first["response"], {
+            "answer": "Bonjour, sans source documentaire.",
+            "abstained": False, "citations": [],
+        })
+        self.assertEqual(calls, ["Bonjour"])
+
+    def test_general_backend_failure_is_never_a_client_error_or_reflected(self) -> None:
+        def general(_question):
+            raise ValueError("PRIVATE_PROVIDER_DETAIL")
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=general)
+        status, _, body = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Bonjour"})
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(body, {"error": "generation_failed"})
+        self.assertNotIn("PRIVATE_PROVIDER_DETAIL", str(body))
+
+    def test_general_mode_refuses_document_style_citations(self) -> None:
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=lambda _question: "Factuel [S1]")
+        status, _, body = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Bonjour"})
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(body, {"error": "generation_failed"})
+        self.assertNotIn("Factuel", str(body))
+
+    def test_general_mode_cannot_read_documents_or_reuse_document_session(self) -> None:
+        calls = []
+        def general(question):
+            calls.append(question)
+            return "Réponse sans document"
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=general)
+        status, _, first = request(app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Mon dossier privé concerne Solaris."})
+        self.assertEqual(status, "200 OK")
+        status, _, denied = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Continue",
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "400 Bad Request")
+        self.assertEqual(denied, {"error": "invalid_request"})
+        self.assertEqual(calls, [])
+        status, _, continued = request(app, "POST", "/api/conversations", {
+            "mode": "documents", "question": "Installation ?",
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(continued["turn_index"], 2)
+
+    def test_general_mode_refuses_follow_up_flag(self) -> None:
+        """Stateless general chat must not imply prior turns are read."""
+        calls = []
+        def general(question):
+            calls.append(question)
+            return "Bonjour"
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=general)
+        status, _, first = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Bonjour"})
+        self.assertEqual(status, "200 OK")
+        status, _, denied = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Et ensuite ?", "follow_up": True,
+            "conversation_id": first["conversation_id"]})
+        self.assertEqual(status, "400 Bad Request")
+        self.assertEqual(denied, {"error": "invalid_request"})
+        self.assertEqual(calls, ["Bonjour"])
+
+    def test_general_mode_does_not_send_prior_turn_or_documents_to_chat(self) -> None:
+        seen = []
+        def general(question):
+            seen.append(question)
+            return "Réponse générale"
+        service = RagService()
+        app = make_app(service, authenticator=SHARED_AUTHENTICATOR,
+                       general_generator=general)
+        status, _, _ = request(app, "POST", "/api/documents", {
+            "document": _document(document_id="private-install",
+                content="PRIVATE_DOCUMENT_CONTENT")})
+        self.assertEqual(status, "201 Created")
+        status, _, first = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "PRIVATE_FIRST_QUESTION"})
+        self.assertEqual(status, "200 OK")
+        status, _, second = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Bonjour", "follow_up": False,
+            "conversation_id": first["conversation_id"],
+        })
+        self.assertEqual(status, "200 OK")
+        self.assertEqual(second["turn_index"], 2)
+        self.assertEqual(seen, ["PRIVATE_FIRST_QUESTION", "Bonjour"])
+        self.assertEqual(second["response"]["citations"], [])
+        status, _, foreign = request(app, "POST", "/api/conversations", {
+            "mode": "general", "question": "Quel historique ?",
+            "conversation_id": first["conversation_id"],
+        }, token=ALPHA_BOB_TOKEN)
+        self.assertEqual(status, "404 Not Found")
+        self.assertEqual(foreign, {"error": "not_found"})
+        self.assertEqual(seen, ["PRIVATE_FIRST_QUESTION", "Bonjour"])
+
     def test_general_chat_does_not_fall_back_to_documents(self) -> None:
         status, _, body = request(self.app, "POST", "/api/conversations", {
             "mode": "general", "question": "Bonjour"})
