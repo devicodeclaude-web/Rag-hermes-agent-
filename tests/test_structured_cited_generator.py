@@ -213,6 +213,52 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
                 with self.assertRaises(GenerationError):
                     generator("Question", two_chunks())
 
+    def test_claim_text_with_enclosing_or_overlay_combining_mark_is_rejected(self) -> None:
+        for bad_text in (
+            "Chiffre confirme par la source 9\u20de",
+            "Selon la reference 9\u20e3",
+            "voir la note S9\u20dd",
+            "note S\u0338",
+            "valeur 9\u0488",
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_parenthesized_source_marker_is_rejected(self) -> None:
+        for bad_text in (
+            "Le marche a double (S9)",
+            "Voir ( S 9 )",
+            "Comme indique (s42) plus haut",
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_plain_footnote_number_is_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {"abstain": False, "claims": [{"text": "Voir la note (9) plus bas.", "source_ids": ["S1"]}]}
+            ),
+        )
+        self.assertEqual(generator("Question", two_chunks()), "Voir la note (9) plus bas. [S1]")
+
     def test_claim_text_with_typographic_prose_is_accepted(self) -> None:
         generator = StructuredCitedGenerator(
             base_url="http://127.0.0.1:8000/v1",

@@ -150,16 +150,20 @@ class OpenAICompatibleGenerator:
         return answer
 
 
-_MARKER_IN_TEXT_RE = re.compile(r"\[\s*[Ss]\s*\d+\s*\]")
+_MARKER_IN_TEXT_RE = re.compile(r"[\[(]\s*[Ss]\s*\d+\s*[\])]")
 # Positive allowlist for a rendered claim's text. Characters are accepted only
-# when their Unicode category is a letter/mark/decimal-digit/space, OR they are
-# one of these explicitly safe prose punctuation marks. Everything else — every
-# bracket family (ASCII "[]{}", fullwidth, CJK, math corner brackets in Ps/Pe/
-# Sm/So), angle brackets "<>", control/format/separator chars — is rejected, so
-# no bracket-shaped lookalike citation can ever be painted into the answer. Only
-# the renderer appends the real ASCII "[Sn]" markers after this check.
+# when their Unicode category is a letter/decimal-digit/space, OR they are one
+# of these explicitly safe prose punctuation marks. Combining marks are NOT
+# allowed: enclosing marks (Me) and overlay nonspacing marks (Mn, e.g. the
+# solidus overlay) can paint a boxed/circled/struck number that reads as a fake
+# out-of-window citation, so no combining category is admitted. Precomposed
+# accented letters (é, û, ç, …) are single Ll/Lu code points and stay allowed;
+# decomposed (NFD) accents fail closed to backend_error rather than publish.
+# Everything else — every bracket family (Ps/Pe/Sm/So), angle brackets, braces,
+# control/format/separator chars — is rejected. Only the renderer appends the
+# real ASCII "[Sn]" markers after this check.
 _ALLOWED_CLAIM_CATEGORIES = frozenset(
-    {"Ll", "Lu", "Lt", "Lm", "Lo", "Mn", "Mc", "Me", "Nd", "Zs"}
+    {"Ll", "Lu", "Lt", "Lm", "Lo", "Nd", "Zs"}
 )
 _ALLOWED_CLAIM_PUNCT = frozenset(
     " .,;:!?-'\"()/%&@#+=*°|~_"
