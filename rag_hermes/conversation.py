@@ -40,6 +40,10 @@ class ConversationReply:
     mode: str
     turn_index: int
     response: AnswerResponse
+    # Query actually sent to retrieval when it differs from the user's turn
+    # (explicit standalone question or a measured reformulation). None when the
+    # raw turn was searched — keeps the reformulation visible, never hidden.
+    retrieval_question: str | None = None
 
 
 class _Session:
@@ -56,9 +60,12 @@ class _Session:
 class ConversationService:
     def __init__(self, service: RagService, *, max_sessions: int = 128,
                  max_turns: int = 8, max_sessions_per_owner: int = 8,
-                 general_generator: Callable[[str], str] | None = None) -> None:
+                 general_generator: Callable[[str], str] | None = None,
+                 reformulator: Callable[[tuple[str, ...], str], str] | None = None) -> None:
         if general_generator is not None and not callable(general_generator):
             raise ValueError("general_generator must be callable")
+        if reformulator is not None and not callable(reformulator):
+            raise ValueError("reformulator must be callable")
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be positive")
         if type(max_turns) is not int or max_turns < 1:
@@ -67,6 +74,7 @@ class ConversationService:
             raise ValueError("max_sessions_per_owner must be positive")
         self._service = service
         self._general_generator = general_generator
+        self._reformulator = reformulator
         self._sessions: dict[str, _Session] = {}
         self._lock = Lock()
         self._max_sessions = max_sessions
@@ -151,10 +159,25 @@ class ConversationService:
                     raise ConversationCapacityError()
                 if follow_up and not session.questions:
                     raise ValueError("follow-up requires a prior turn")
+                reply_retrieval_question: str | None = None
                 if mode == "documents":
-                    # No previous question is sent to retrieval automatically.
-                    retrieval_question = (standalone_question or question).strip()
-                    response = self._service.answer(retrieval_question, context=context)
+                    # A previous question is NEVER auto-concatenated into the
+                    # query (foreign terms dilute the score and cause false
+                    # abstentions). The retrieval query is the explicit
+                    # standalone question when provided, else an opt-in MEASURED
+                    # reformulation of a follow-up, else the raw turn.
+                    user_question = question.strip()
+                    if standalone_question is not None:
+                        retrieval_question = standalone_question.strip()
+                        response = self._service.answer(retrieval_question, context=context)
+                    elif follow_up and self._reformulator is not None:
+                        retrieval_question, response = self._measured_documents_answer(
+                            tuple(session.questions), user_question, context)
+                    else:
+                        retrieval_question = user_question
+                        response = self._service.answer(user_question, context=context)
+                    if retrieval_question != user_question:
+                        reply_retrieval_question = retrieval_question
                 else:
                     # Explicit general mode has no document retrieval, history
                     # injection or citations. It is not a G0 evaluation run.
@@ -172,7 +195,9 @@ class ConversationService:
                     response = AnswerResponse(answer.strip(), False, ())
                 session.questions.append(question.strip())
                 session.last_used = monotonic()
-                return ConversationReply(conversation_id, mode, len(session.questions), response)
+                return ConversationReply(
+                    conversation_id, mode, len(session.questions), response,
+                    reply_retrieval_question)
         except BaseException:
             if created:
                 with self._lock:
@@ -181,3 +206,44 @@ class ConversationService:
         finally:
             with self._lock:
                 session.active -= 1
+
+    def _measured_documents_answer(self, prior: tuple[str, ...],
+                                   user_question: str, context):
+        """Reformulate a follow-up, then MEASURE before trusting it.
+
+        The reformulation is used only when it actually retrieves. If it
+        abstains while the raw turn retrieves, the reformulation would have
+        introduced a FALSE abstention, so the raw turn wins. When both abstain,
+        the abstention is legitimate and the reformulation is kept. ACL is
+        revalidated on every retrieval call through `context`.
+
+        Caveat: this guards against false abstentions only. It cannot detect a
+        reformulation that retrieves the WRONG document — that needs gold labels.
+        """
+        candidate = self._safe_reformulate(prior, user_question)
+        if candidate is None:
+            return user_question, self._service.answer(user_question, context=context)
+        candidate_response = self._service.answer(candidate, context=context)
+        if not candidate_response.abstained:
+            return candidate, candidate_response
+        raw_response = self._service.answer(user_question, context=context)
+        if not raw_response.abstained:
+            return user_question, raw_response
+        return candidate, candidate_response
+
+    def _safe_reformulate(self, prior: tuple[str, ...],
+                          user_question: str) -> str | None:
+        """Return a validated standalone question, or None to fall back.
+
+        A misbehaving reformulator never crashes the turn and never degrades
+        the query to empty/garbage: on any error or invalid output the caller
+        falls back to the raw follow-up turn.
+        """
+        try:
+            candidate = self._reformulator(prior, user_question)
+        except Exception:
+            return None
+        if (type(candidate) is not str or not candidate.strip()
+                or len(candidate) > 4000):
+            return None
+        return candidate.strip()
