@@ -83,6 +83,37 @@ renvoyée (côté sûr). L'arbitre est le **signal d'abstention existant** du se
 pas un seuil de score maison non calibré. `allow_general_fallback` n'est accepté
 qu'en mode `auto`.
 
+## Adaptateur OpenAI-compatible pour UI externe (`POST /v1/chat/completions`)
+
+Joint d'intégration qui laisse une UI externe (Open WebUI, LibreChat, …) parler
+au backend SANS contourner l'API ni les ACL. Invariants :
+
+- **Identité TOUJOURS dérivée du jeton Bearer**, jamais du corps : l'UI doit
+  présenter `Authorization: Bearer <jeton V1>`. Le protocole OpenAI n'a pas de
+  champ d'identité et aucun n'est lu dans le corps.
+- **Stateless par contrat** : la DERNIÈRE message `role:"user"` est la question ;
+  les messages précédents ne sont PAS concaténés (anti-dilution) et aucune
+  session n'est stockée (une UI stateless ne peut pas épuiser le budget de
+  sessions). Pas de suivi ni de reformulation dans ce joint.
+- **Pas de streaming** : `stream:true` est refusé (400) ; configurer l'UI avec
+  `stream=false`.
+- **Citations dans un champ dédié** : la réponse est un objet
+  `chat.completion` standard dont `choices[0].message.content` ne contient que le
+  texte ; un objet `rag` porte `resolved_mode`, `abstained`, `retrieval_question`
+  et `citations`. Aucune citation n'est jamais injectée dans le texte assistant.
+
+Le `model` de la requête sélectionne le mode : `rag-documents` (défaut),
+`rag-auto` (documents-first, SANS repli chat libre via ce joint), `rag-general`
+(chat libre, exige un backend général configuré, sinon 400). Un `model` inconnu
+retombe sur `rag-documents` (le plus contraint). Les erreurs suivent la forme
+OpenAI `{"error":{"message","type","code"}}`.
+
+Côté UI externe (à lancer sur une machine capable de la faire tourner, PAS sur
+cet hôte) : pointer l'« OpenAI API base URL » sur `…/v1`, la clé API sur le jeton
+Bearer V1, et déclarer un ou des modèles parmi `rag-documents`/`rag-auto`/
+`rag-general`. L'UI n'obtient jamais d'accès direct à l'index ou à Qdrant : elle
+ne voit que des réponses avec citations, filtrées par les ACL du jeton.
+
 L'ID opaque est lié au tenant, à l'utilisateur, aux groupes et au niveau d'accès
 issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au

@@ -12,6 +12,7 @@ from .conversation import (
 )
 from .generator import GenerationError
 from .ingestion import Document
+from .openai_shim import ShimError, chat_completion, error_body
 from .qdrant_write_lock import DocumentWriteLockTimeout
 from .reranker_budget import RerankerBudgetExceeded
 from .retrieval import CanonicalAclError
@@ -185,7 +186,7 @@ def make_app(service: RagService, *, authenticator,
                     extra_headers=(("Allow", "GET"),),
                 )
             return _javascript_response(start_response)
-        api_paths = {"/api/documents", "/api/questions", "/api/conversations", "/api/conversations/close"}
+        api_paths = {"/api/documents", "/api/questions", "/api/conversations", "/api/conversations/close", "/v1/chat/completions"}
         if path in api_paths and method != "POST":
             return _json_response(
                 start_response,
@@ -229,6 +230,34 @@ def make_app(service: RagService, *, authenticator,
             payload = json.loads(raw.decode("utf-8"))
             if not isinstance(payload, dict):
                 raise ValueError("JSON body must be an object")
+
+            if path == "/v1/chat/completions":
+                # OpenAI-compatible seam for external UIs. Identity is already
+                # derived from the bearer token above; the body never carries
+                # identity. Errors render in OpenAI's {"error":{...}} shape.
+                try:
+                    completion = chat_completion(conversations, payload, context=context)
+                    return _json_response(start_response, "200 OK", completion)
+                except ShimError as exc:
+                    return _json_response(
+                        start_response, exc.http_status,
+                        error_body(exc.message, exc.err_type))
+                except GenerationError:
+                    return _json_response(
+                        start_response, "502 Bad Gateway",
+                        error_body("generation backend failed", "api_error"))
+                except CanonicalAclError:
+                    return _json_response(
+                        start_response, "503 Service Unavailable",
+                        error_body("index unavailable", "api_error"))
+                except PermissionError:
+                    return _json_response(
+                        start_response, "403 Forbidden",
+                        error_body("forbidden", "permission_error"))
+                except (KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    return _json_response(
+                        start_response, "400 Bad Request",
+                        error_body("invalid request", "invalid_request_error"))
 
             if path == "/api/documents":
                 result = service.import_document(

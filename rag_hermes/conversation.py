@@ -50,6 +50,14 @@ class ConversationReply:
     resolved_mode: str | None = None
 
 
+@dataclass(frozen=True)
+class StatelessReply:
+    """One-shot answer (no conversation_id, no stored session)."""
+    response: AnswerResponse
+    retrieval_question: str | None
+    resolved_mode: str
+
+
 class _Session:
     def __init__(self, owner: tuple[str, str, tuple[str, ...], int], mode: str) -> None:
         self.owner = owner
@@ -168,42 +176,11 @@ class ConversationService:
                     raise ConversationCapacityError()
                 if follow_up and not session.questions:
                     raise ValueError("follow-up requires a prior turn")
-                reply_retrieval_question: str | None = None
-                if mode in {"documents", "auto"}:
-                    # A previous question is NEVER auto-concatenated into the
-                    # query (foreign terms dilute the score and cause false
-                    # abstentions). The retrieval query is the explicit
-                    # standalone question when provided, else an opt-in MEASURED
-                    # reformulation of a follow-up, else the raw turn.
-                    user_question = question.strip()
-                    if standalone_question is not None:
-                        retrieval_question = standalone_question.strip()
-                        response = self._service.answer(retrieval_question, context=context)
-                    elif follow_up and self._reformulator is not None:
-                        retrieval_question, response = self._measured_documents_answer(
-                            tuple(session.questions), user_question, context)
-                    else:
-                        retrieval_question = user_question
-                        response = self._service.answer(user_question, context=context)
-                    # Auto routing is documents-first and fail-safe: an empty
-                    # retrieval stays a documentary abstention. It degrades to
-                    # free chat ONLY on explicit opt-in AND a configured general
-                    # backend, and is then labeled general (no documentary
-                    # citation), never disguised as a documentary answer.
-                    if (mode == "auto" and response.abstained
-                            and allow_general_fallback
-                            and self._general_generator is not None):
-                        response = self._general_answer(user_question)
-                        resolved_mode = "general"
-                    else:
-                        resolved_mode = "documents"
-                        if retrieval_question != user_question:
-                            reply_retrieval_question = retrieval_question
-                else:
-                    # Explicit general mode has no document retrieval, history
-                    # injection or citations. It is not a G0 evaluation run.
-                    response = self._general_answer(question.strip())
-                    resolved_mode = "general"
+                response, reply_retrieval_question, resolved_mode = self._answer_turn(
+                    question.strip(), mode, context,
+                    prior=tuple(session.questions), follow_up=follow_up,
+                    standalone_question=standalone_question,
+                    allow_general_fallback=allow_general_fallback)
                 session.questions.append(question.strip())
                 session.last_used = monotonic()
                 return ConversationReply(
@@ -217,6 +194,72 @@ class ConversationService:
         finally:
             with self._lock:
                 session.active -= 1
+
+    def answer_stateless(self, question: str, *, context: AuthorizationContext,
+                         mode: str,
+                         allow_general_fallback: bool = False) -> "StatelessReply":
+        """One-shot answer with NO stored session (for the OpenAI shim).
+
+        Same ACL-bound routing as a single turn, but it never creates or
+        persists a conversation, so a stateless external UI cannot exhaust the
+        session budget. No follow-up, no history injection, no concatenation.
+        """
+        if (type(mode) is not str or mode not in {"documents", "general", "auto"}
+                or (mode == "general" and self._general_generator is None)
+                or type(question) is not str or not question.strip()
+                or len(question) > 4000):
+            raise ValueError("invalid conversation request")
+        if type(allow_general_fallback) is not bool:
+            raise ValueError("allow_general_fallback must be boolean")
+        if allow_general_fallback and mode != "auto":
+            raise ValueError("allow_general_fallback is only valid in auto mode")
+        response, retrieval_question, resolved_mode = self._answer_turn(
+            question.strip(), mode, context, prior=(), follow_up=False,
+            standalone_question=None, allow_general_fallback=allow_general_fallback)
+        return StatelessReply(response, retrieval_question, resolved_mode)
+
+    def _answer_turn(self, user_question: str, mode: str,
+                     context: AuthorizationContext, *, prior: tuple[str, ...],
+                     follow_up: bool, standalone_question: str | None,
+                     allow_general_fallback: bool):
+        """Compute one turn's answer; holds no session state.
+
+        Returns (response, reply_retrieval_question, resolved_mode). A previous
+        question is NEVER auto-concatenated into the query (foreign terms dilute
+        the score and cause false abstentions): the retrieval query is the
+        explicit standalone question, else an opt-in MEASURED reformulation of a
+        follow-up, else the raw turn.
+        """
+        reply_retrieval_question: str | None = None
+        if mode in {"documents", "auto"}:
+            if standalone_question is not None:
+                retrieval_question = standalone_question.strip()
+                response = self._service.answer(retrieval_question, context=context)
+            elif follow_up and self._reformulator is not None:
+                retrieval_question, response = self._measured_documents_answer(
+                    prior, user_question, context)
+            else:
+                retrieval_question = user_question
+                response = self._service.answer(user_question, context=context)
+            # Auto routing is documents-first and fail-safe: an empty retrieval
+            # stays a documentary abstention. It degrades to free chat ONLY on
+            # explicit opt-in AND a configured general backend, and is then
+            # labeled general (no citation), never disguised as documentary.
+            if (mode == "auto" and response.abstained
+                    and allow_general_fallback
+                    and self._general_generator is not None):
+                response = self._general_answer(user_question)
+                resolved_mode = "general"
+            else:
+                resolved_mode = "documents"
+                if retrieval_question != user_question:
+                    reply_retrieval_question = retrieval_question
+        else:
+            # Explicit general mode has no document retrieval, history injection
+            # or citations. It is not a G0 evaluation run.
+            response = self._general_answer(user_question)
+            resolved_mode = "general"
+        return response, reply_retrieval_question, resolved_mode
 
     def _general_answer(self, question: str) -> AnswerResponse:
         """Explicit free chat: no retrieval, history, citation or identity.
