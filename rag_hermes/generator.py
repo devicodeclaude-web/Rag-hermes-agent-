@@ -300,8 +300,18 @@ class StructuredCitedGenerator:
             refs = claim["source_ids"]
             if type(text) is not str or not text.strip():
                 raise GenerationError("structured claim text is invalid")
-            if any(unicodedata.category(character) in {"Cc", "Cf", "Cs"} for character in text):
-                raise GenerationError("structured claim text has control or format chars")
+            # Allowlist-style rejection so no lookalike citation can be painted
+            # into the visible answer. Control/format/surrogate and line/paragraph
+            # separators are refused outright; any bracket character (categories
+            # Ps/Pe) other than ASCII round parentheses is refused, which blocks
+            # ASCII "[", unicode brackets (［］【】⟦⟧...) and therefore every
+            # bracketed homoglyph marker. Only the renderer appends real [Sn].
+            for character in text:
+                category = unicodedata.category(character)
+                if category in {"Cc", "Cf", "Cs", "Zl", "Zp"}:
+                    raise GenerationError("structured claim text has control or format chars")
+                if category in {"Ps", "Pe"} and character not in "()":
+                    raise GenerationError("structured claim text has bracket characters")
             if _MARKER_IN_TEXT_RE.search(text):
                 raise GenerationError("structured claim text must not embed markers")
             if type(refs) is not list or not refs or len(refs) > len(ids):

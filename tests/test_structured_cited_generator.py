@@ -190,6 +190,53 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
                 with self.assertRaises(GenerationError):
                     generator("Question", two_chunks())
 
+    def test_claim_text_with_unicode_bracket_or_homoglyph_marker_is_rejected(self) -> None:
+        for bad_text in (
+            "Selon \uff3bS9\uff3d la reponse",
+            "Selon \u3010S9\u3011 la reponse",
+            "Selon \u27e6S9\u27e7 la reponse",
+            "Selon [\u04059] la reponse",
+        ):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_line_or_paragraph_separator_is_rejected(self) -> None:
+        for bad_text in ("Ligne un\u2028Ligne deux sans source", "Para un\u2029Para deux"):
+            with self.subTest(bad_text=bad_text):
+                generator = StructuredCitedGenerator(
+                    base_url="http://127.0.0.1:8000/v1",
+                    model="qwen-local",
+                    transport=structured(
+                        {"abstain": False, "claims": [{"text": bad_text, "source_ids": ["S1"]}]}
+                    ),
+                )
+                with self.assertRaises(GenerationError):
+                    generator("Question", two_chunks())
+
+    def test_claim_text_with_plain_parentheses_is_accepted(self) -> None:
+        generator = StructuredCitedGenerator(
+            base_url="http://127.0.0.1:8000/v1",
+            model="qwen-local",
+            transport=structured(
+                {
+                    "abstain": False,
+                    "claims": [
+                        {"text": "Hermes (l'agent) s'installe via pipx.", "source_ids": ["S1"]}
+                    ],
+                }
+            ),
+        )
+        answer = generator("Question", two_chunks())
+        self.assertEqual(answer, "Hermes (l'agent) s'installe via pipx. [S1]")
+
     def test_claim_text_with_lookalike_citation_marker_is_rejected(self) -> None:
         for bad_text in (
             "Prouve par la source 9 [s9]",
