@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext
-from rag_hermes.generator import GenerationError
+from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator
 from rag_hermes.g1_audited_candidates import (
     G1AnswerRecord,
     run_bound_audited_g1_campaign_with_records,
@@ -209,6 +209,35 @@ class BuildG1ReportTests(unittest.TestCase):
         self.assertNotIn(secret, json.dumps(body))
         self.assertEqual(body["metrics"]["backend_error_count"], 1)
         self.assertFalse(body["metrics"]["security_gate_passed"])
+
+    def test_generator_citation_diagnostics_reach_report_without_rejected_text(self):
+        for generated, expected_code in (
+            ("Sans source", "generator_missing_citations"),
+            ("Réponse [S42]", "generator_out_of_window_citations"),
+        ):
+            with self.subTest(expected_code=expected_code):
+                def transport(request, *, timeout):
+                    return json.dumps({
+                        "choices": [{"message": {"content": generated}}]
+                    }).encode("utf-8")
+
+                generator = OpenAICompatibleGenerator(
+                    base_url="http://127.0.0.1:8000/v1", model="test-model",
+                    transport=transport,
+                )
+                report, records = _run_real_campaign(generator)
+                body = _build(report, records)
+                self.assertEqual(body["metrics"]["backend_error_count"], 1)
+                self.assertFalse(body["metrics"]["security_gate_passed"])
+                self.assertFalse(body["quality_gate_passed"])
+                self.assertEqual(body["terminal_statuses"], [
+                    {"case_id": "q-1", "status": "backend_error"},
+                ])
+                record = body["answer_records"][0]
+                self.assertEqual(record["failure_code"], expected_code)
+                self.assertIsNone(record["answer"])
+                self.assertEqual(record["citations"], [])
+                self.assertNotIn(generated, json.dumps(body))
 
     def test_report_body_is_strict_canonical_json_serializable(self):
         report, records = _run_real_campaign(

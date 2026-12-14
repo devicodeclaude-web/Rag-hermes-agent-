@@ -142,6 +142,8 @@ class OpenAICompatibleGenerator:
         if answer != ABSTENTION_ANSWER:
             markers = re.findall(r"\[S(\d+)\]", answer)
             allowed_markers = {str(index) for index in range(1, len(evidence) + 1)}
-            if not markers or any(value not in allowed_markers for value in markers):
-                raise GenerationError("generator response has invalid or missing citations")
+            if not markers:
+                raise GenerationError("generator response is missing citations")
+            if any(value not in allowed_markers for value in markers):
+                raise GenerationError("generator response has out-of-window citations")
         return answer
