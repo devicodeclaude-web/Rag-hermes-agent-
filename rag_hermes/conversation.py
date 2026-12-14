@@ -73,11 +73,15 @@ class ConversationService:
     def __init__(self, service: RagService, *, max_sessions: int = 128,
                  max_turns: int = 8, max_sessions_per_owner: int = 8,
                  general_generator: Callable[[str], str] | None = None,
-                 reformulator: Callable[[tuple[str, ...], str], str] | None = None) -> None:
+                 reformulator: Callable[[tuple[str, ...], str], str] | None = None,
+                 attachment_store=None,
+                 attachment_answerer: Callable[[str, str], str] | None = None) -> None:
         if general_generator is not None and not callable(general_generator):
             raise ValueError("general_generator must be callable")
         if reformulator is not None and not callable(reformulator):
             raise ValueError("reformulator must be callable")
+        if attachment_answerer is not None and not callable(attachment_answerer):
+            raise ValueError("attachment_answerer must be callable")
         if type(max_sessions) is not int or max_sessions < 1:
             raise ValueError("max_sessions must be positive")
         if type(max_turns) is not int or max_turns < 1:
@@ -87,11 +91,19 @@ class ConversationService:
         self._service = service
         self._general_generator = general_generator
         self._reformulator = reformulator
+        # Reading deposited files is a tool available only when BOTH a store and
+        # a reader are configured (opt-in), so it never silently activates.
+        self._attachment_store = attachment_store
+        self._attachment_answerer = attachment_answerer
         self._sessions: dict[str, _Session] = {}
         self._lock = Lock()
         self._max_sessions = max_sessions
         self._max_turns = max_turns
         self._max_sessions_per_owner = max_sessions_per_owner
+
+    @property
+    def _attachments_enabled(self) -> bool:
+        return self._attachment_store is not None and self._attachment_answerer is not None
 
     def close(self, conversation_id: str, *, context: AuthorizationContext) -> None:
         if type(conversation_id) is not str or not conversation_id:
@@ -109,9 +121,11 @@ class ConversationService:
             mode: str, conversation_id: str | None = None,
             follow_up: bool = False,
             standalone_question: str | None = None,
-            allow_general_fallback: bool = False) -> ConversationReply:
-        if (type(mode) is not str or mode not in {"documents", "general", "auto"}
+            allow_general_fallback: bool = False,
+            attachment_id: str | None = None) -> ConversationReply:
+        if (type(mode) is not str or mode not in {"documents", "general", "auto", "attachment"}
                 or (mode == "general" and self._general_generator is None)
+                or (mode == "attachment" and not self._attachments_enabled)
                 or type(question) is not str or not question.strip()
                 or len(question) > 4000):
             raise ValueError("invalid conversation request")
@@ -129,6 +143,11 @@ class ConversationService:
             raise ValueError("allow_general_fallback must be boolean")
         if allow_general_fallback and mode != "auto":
             raise ValueError("allow_general_fallback is only valid in auto mode")
+        if mode == "attachment":
+            if type(attachment_id) is not str or not attachment_id:
+                raise ValueError("attachment mode requires an attachment_id")
+        elif attachment_id is not None:
+            raise ValueError("attachment_id is only valid in attachment mode")
         owner = (context.tenant_id, context.user_id, context.groups, context.clearance)
         created = False
         with self._lock:
@@ -180,7 +199,8 @@ class ConversationService:
                     question.strip(), mode, context,
                     prior=tuple(session.questions), follow_up=follow_up,
                     standalone_question=standalone_question,
-                    allow_general_fallback=allow_general_fallback)
+                    allow_general_fallback=allow_general_fallback,
+                    attachment_id=attachment_id)
                 session.questions.append(question.strip())
                 session.last_used = monotonic()
                 return ConversationReply(
@@ -221,7 +241,7 @@ class ConversationService:
     def _answer_turn(self, user_question: str, mode: str,
                      context: AuthorizationContext, *, prior: tuple[str, ...],
                      follow_up: bool, standalone_question: str | None,
-                     allow_general_fallback: bool):
+                     allow_general_fallback: bool, attachment_id: str | None = None):
         """Compute one turn's answer; holds no session state.
 
         Returns (response, reply_retrieval_question, resolved_mode). A previous
@@ -231,7 +251,10 @@ class ConversationService:
         follow-up, else the raw turn.
         """
         reply_retrieval_question: str | None = None
-        if mode in {"documents", "auto"}:
+        if mode == "attachment":
+            response = self._attachment_answer(attachment_id, user_question, context)
+            resolved_mode = "attachment"
+        elif mode in {"documents", "auto"}:
             if standalone_question is not None:
                 retrieval_question = standalone_question.strip()
                 response = self._service.answer(retrieval_question, context=context)
@@ -260,6 +283,29 @@ class ConversationService:
             response = self._general_answer(user_question)
             resolved_mode = "general"
         return response, reply_retrieval_question, resolved_mode
+
+    def _attachment_answer(self, attachment_id: str, question: str,
+                           context: AuthorizationContext) -> AnswerResponse:
+        """Answer from a deposited file the CURRENT principal owns.
+
+        The store returns the file only to its owner (foreign/unknown id ->
+        AttachmentNotFound), so ACL is re-checked each turn. The content is
+        untrusted: a forged documentary marker [Sn] in the answer is rejected,
+        and the result carries no citation (an attachment is not a document).
+        """
+        _filename, content = self._attachment_store.read(attachment_id, context=context)
+        try:
+            answer = self._attachment_answerer(question, content)
+        except GenerationError:
+            raise
+        except Exception as exc:
+            raise GenerationError("attachment reader failed") from exc
+        if (type(answer) is not str or not answer.strip()
+                or len(answer) > 16_384):
+            raise GenerationError("attachment response is invalid")
+        if re.search(r"\[S\d+\]", answer):
+            raise GenerationError("attachment response has document citations")
+        return AnswerResponse(answer.strip(), False, ())
 
     def _general_answer(self, question: str) -> AnswerResponse:
         """Explicit free chat: no retrieval, history, citation or identity.

@@ -15,7 +15,8 @@ from urllib import request as urllib_request
 from urllib import error as urllib_error
 
 from scripts.serve_v1 import (
-    build_general_generator, build_reformulator, validate_bind_host,
+    build_attachment_answerer, build_general_generator, build_reformulator,
+    validate_bind_host,
 )
 
 
@@ -50,6 +51,20 @@ class ServeV1Tests(unittest.TestCase):
         })
         self.assertIsNotNone(reform)
         self.assertEqual(reform._model, "local-reform")
+
+    def test_attachment_reader_requires_explicit_complete_configuration(self) -> None:
+        self.assertIsNone(build_attachment_answerer({}))
+        for config in ({"RAG_ATTACHMENT_BASE_URL": "http://127.0.0.1:8000/v1"},
+                       {"RAG_ATTACHMENT_MODEL": "local-reader"},
+                       {"RAG_ATTACHMENT_API_KEY": "placeholder"}):
+            with self.subTest(config=config), self.assertRaisesRegex(ValueError, "RAG_ATTACHMENT"):
+                build_attachment_answerer(config)
+        reader = build_attachment_answerer({
+            "RAG_ATTACHMENT_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_ATTACHMENT_MODEL": "local-reader",
+        })
+        self.assertIsNotNone(reader)
+        self.assertEqual(reader._model, "local-reader")
 
     def test_help_documents_local_host_and_port(self) -> None:
         completed = subprocess.run(
