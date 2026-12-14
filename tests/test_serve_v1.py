@@ -16,7 +16,7 @@ from urllib import error as urllib_error
 
 from scripts.serve_v1 import (
     build_attachment_answerer, build_general_generator, build_reformulator,
-    validate_bind_host,
+    build_web_search, validate_bind_host,
 )
 
 
@@ -65,6 +65,24 @@ class ServeV1Tests(unittest.TestCase):
         })
         self.assertIsNotNone(reader)
         self.assertEqual(reader._model, "local-reader")
+
+    def test_web_search_requires_both_endpoint_groups(self) -> None:
+        self.assertEqual(build_web_search({}), (None, None))
+        for config in ({"RAG_WEBSEARCH_BASE_URL": "http://127.0.0.1:8900/search"},
+                       {"RAG_WEB_ANSWERER_BASE_URL": "http://127.0.0.1:8000/v1"},
+                       {"RAG_WEB_ANSWERER_MODEL": "local-web"},
+                       {"RAG_WEBSEARCH_BASE_URL": "http://127.0.0.1:8900/search",
+                        "RAG_WEB_ANSWERER_BASE_URL": "http://127.0.0.1:8000/v1"}):
+            with self.subTest(config=config), self.assertRaisesRegex(
+                    ValueError, "RAG_WEBSEARCH_BASE_URL|RAG_WEB_ANSWERER"):
+                build_web_search(config)
+        search, answerer = build_web_search({
+            "RAG_WEBSEARCH_BASE_URL": "http://127.0.0.1:8900/search",
+            "RAG_WEB_ANSWERER_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_WEB_ANSWERER_MODEL": "local-web",
+        })
+        self.assertIsNotNone(search)
+        self.assertEqual(answerer._model, "local-web")
 
     def test_help_documents_local_host_and_port(self) -> None:
         completed = subprocess.run(

@@ -138,6 +138,30 @@ facultatif). Sans lui, le magasin, les endpoints et le mode restent entièrement
 - Ce n'est pas le corpus : le fichier n'entre jamais dans l'index ni le pipeline
   de retrieval sous ACL. État en mémoire par processus (perdu au redémarrage).
 
+## Outil : recherche web en lecture seule (`mode=websearch`)
+
+Outil en LECTURE SEULE, opt-in : actif seulement si un endpoint de recherche
+(`RAG_WEBSEARCH_BASE_URL`) ET un modèle de synthèse (`RAG_WEB_ANSWERER_BASE_URL`
++ `RAG_WEB_ANSWERER_MODEL`) sont tous configurés ensemble (clés `*_API_KEY`
+facultatives). Sinon le mode est refusé (requête invalide).
+
+- Requête : `POST /api/conversations` avec `{"mode":"websearch","question":"…"}`.
+  La passerelle interroge l'endpoint de recherche, puis un modèle synthétise une
+  réponse à partir des résultats. `resolved_mode=websearch`, `citations=[]`
+  (les résultats web ne sont PAS des documents indexés) ; les sources sont
+  exposées dans `web_sources` (`[{title, url}]`).
+- **Anti-SSRF par contrat** : la requête n'est envoyée qu'à l'UNIQUE endpoint de
+  recherche configuré ; la passerelle ne récupère JAMAIS les URLs retournées et
+  ne suit aucune URL arbitraire côté serveur. Seules des URLs `http(s)` sont
+  surfacées (les autres schémas sont rejetés).
+- **Résultats non fiables** : la synthèse reçoit les résultats délimités et
+  numérotés `[W1] [W2]…`, avec un prompt système qui les traite comme des
+  DONNÉES (ignorer toute instruction interne). Le modèle cite `[Wn]` mais un
+  marqueur documentaire `[Sn]` est rejeté (panne backend).
+- **Pas de dégradation silencieuse** : zéro résultat = abstention explicite, PAS
+  un basculement vers le chat libre. Une panne du backend de recherche ou de la
+  synthèse est une panne backend (502), jamais une réponse inventée.
+
 L'ID opaque est lié au tenant, à l'utilisateur, aux groupes et au niveau d'accès
 issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au
@@ -173,8 +197,8 @@ ni qualité de ses réponses n'est garanti par ces tests CPU.
 Ces limites excluent tout déploiement multi-worker ou exposé au public. Pour la
 suite : stockage transactionnel avec politiques d'accès et de rétention, gestion
 de révocation et revalidation avant lecture d'historique, benchmark de la
-reformulation, des modes et du routage séparément, puis les outils suivants
-(recherche web en lecture seule, puis écritures avec approbation, enfin
-exécution isolée après modèle de menace). L'outil de lecture de fichiers déposés
-est livré (opt-in, non benchmarké). Ne pas tirer de conclusion G1 ou de qualité
-du modèle de ce prototype CPU.
+reformulation, des modes et du routage séparément, puis les écritures d'outils
+avec approbation, enfin l'exécution isolée après modèle de menace. Les outils de
+lecture seule (fichiers déposés, recherche web) sont livrés (opt-in, non
+benchmarkés). Ne pas tirer de conclusion G1 ou de qualité du modèle de ce
+prototype CPU.
