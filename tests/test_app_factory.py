@@ -163,6 +163,27 @@ class BuildServiceTests(unittest.TestCase):
         self.assertIsNotNone(service._generator)
         self.assertEqual(type(service._generator).__name__, "OpenAICompatibleGenerator")
 
+    def test_strict_citations_is_opt_in_for_in_memory_service(self) -> None:
+        self.assertFalse(build_service(env={})._strict_citations)
+        self.assertFalse(build_service(env={"RAG_STRICT_CITATIONS": "0"})._strict_citations)
+        self.assertTrue(build_service(env={"RAG_STRICT_CITATIONS": "1"})._strict_citations)
+
+    def test_strict_citations_config_is_forwarded_to_persistent_service(self) -> None:
+        with patch("rag_hermes.app_factory.verify_collection_ready", return_value=_VERIFIED_SCHEMA):
+            service = build_service(
+                env=self.qdrant_env(RAG_STRICT_CITATIONS="1"),
+                embed=lambda _text: [1.0, 0.0],
+            )
+        self.assertTrue(service._strict_citations)
+
+    def test_strict_citations_config_rejects_ambiguous_values(self) -> None:
+        for value in ("", "true", "False", " 1", "2", "SECRET_PLACEHOLDER"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "RAG_STRICT_CITATIONS") as caught:
+                    build_service(env={"RAG_STRICT_CITATIONS": value})
+                if value == "SECRET_PLACEHOLDER":
+                    self.assertNotIn(value, str(caught.exception))
+
     def test_top_k_defaults_to_one_and_reads_valid_env(self) -> None:
         default_service = build_service(env={})
         self.assertEqual(default_service._top_k, 1)

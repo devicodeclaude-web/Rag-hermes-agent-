@@ -21,8 +21,8 @@ Le smoke set actuel valide le câblage, pas la qualité statistique. Une campagn
   réellement fourni au générateur) est mesurée séparément de son support
   sémantique (le passage cité justifie effectivement l'affirmation associée).
 - **Cette mesure porte sur les citations RÉSOLUES, pas sur le texte publié.**
-  Le chemin V1 (`RagService`) ignore un marqueur `[Sn]` hors fenêtre au lieu de
-  refuser la réponse : le texte servi peut donc afficher un marqueur non résolu
+  Par défaut, le chemin V1 (`RagService`) ignore un marqueur `[Sn]` hors fenêtre
+  au lieu de refuser la réponse : le texte servi peut afficher un marqueur non résolu
   pendant que la validité structurelle vaut 1,00. **Avec le générateur fourni,
   ce cas est inatteignable** : `generator.py` échoue fermé sur un marqueur hors
   fenêtre avant que le service n'applique son mode permissif ; il faut un
@@ -32,8 +32,12 @@ Le smoke set actuel valide le câblage, pas la qualité statistique. Une campagn
   (cas du générateur fourni). Pour un générateur injecté, cette propriété doit
   être prouvée ; le seul seuil calculé sur les citations résolues ne suffit pas.
   La voie pilote G1 (`run_audited_g1_answer`) exige, elle, le mode strict :
-  tout marqueur hors fenêtre fait échouer la requête. Avant le gel, trancher
-  si V1 doit basculer en strict ; ce choix est un acte humain.
+  tout marqueur hors fenêtre fait échouer la requête. V1 permet désormais un
+  essai **opt-in** (`RAG_STRICT_CITATIONS=1`) sans changer son défaut permissif ;
+  il refuse aussi les marqueurs présents dans le passage extractif ou le
+  `quote` d'une source citée par une réponse générative.
+  Avant le gel, trancher si V1 doit basculer en strict ; ce choix est un acte
+  humain. Aucune option syntaxique ne prouve le support sémantique d'une citation.
 - L'indépendance envers Hermes est vérifiée dans un environnement propre où
   Hermes est absent : installation du produit, ingestion, question, réponse
   sourcée, arrêt, redémarrage, puis nouvelle question sur l'index persistant.

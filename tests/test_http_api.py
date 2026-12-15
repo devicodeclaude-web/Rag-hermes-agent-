@@ -281,6 +281,55 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(status, "502 Bad Gateway")
         self.assertEqual(response, {"error": "generation_failed"})
 
+    def test_strict_citations_returns_generic_502_for_unresolved_marker(self) -> None:
+        service = RagService(
+            generator=lambda _question, _evidence: "Preuve [S1] et faux lien [S42].",
+            strict_citations=True,
+        )
+        app = make_app(service, authenticator=SHARED_AUTHENTICATOR)
+        request(app, "POST", "/api/documents", {"document": _document()})
+
+        status, _, response = request(
+            app, "POST", "/api/questions", {"question": "Comment installer Hermes ?"},
+        )
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(response, {"error": "generation_failed"})
+        self.assertNotIn("[S42]", str(response))
+
+    def test_strict_generated_answer_refuses_untrusted_marker_in_cited_quote(self) -> None:
+        for marker in ("[S1]", "[S42]"):
+            with self.subTest(marker=marker):
+                service = RagService(
+                    generator=lambda _question, _evidence: "Fait [S1].",
+                    strict_citations=True,
+                )
+                app = make_app(service, authenticator=SHARED_AUTHENTICATOR)
+                request(app, "POST", "/api/documents", {"document": _document(
+                    content=f"Hermes s'installe avec pipx install hermes-agent. Voir {marker}.",
+                )})
+
+                status, _, response = request(
+                    app, "POST", "/api/questions", {"question": "Comment installer Hermes ?"},
+                )
+                self.assertEqual(status, "502 Bad Gateway")
+                self.assertEqual(response, {"error": "generation_failed"})
+                self.assertNotIn(marker, str(response))
+
+    def test_strict_extracted_passage_refuses_untrusted_citation_marker(self) -> None:
+        app = make_app(
+            RagService(strict_citations=True), authenticator=SHARED_AUTHENTICATOR
+        )
+        request(app, "POST", "/api/documents", {"document": _document(
+            content="Hermes s'installe avec pipx install hermes-agent. Voir [S42].",
+        )})
+
+        status, _, response = request(
+            app, "POST", "/api/questions", {"question": "Comment installer Hermes ?"},
+        )
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(response, {"error": "generation_failed"})
+        self.assertNotIn("[S42]", str(response))
+
     def test_reranker_failure_returns_bad_gateway_not_bad_request(self) -> None:
         # A reranker returning the wrong number of scores is a server-side
         # component failure. It must surface as 502 (generation_failed), never
