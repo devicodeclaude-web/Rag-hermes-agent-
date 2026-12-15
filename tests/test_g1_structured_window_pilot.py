@@ -18,6 +18,9 @@ from scripts.run_g1_structured_window_pilot import (
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "data/fixtures/g1-structured-window-pilot.json"
 CORPUS = ROOT / "data/generated/hermes_public_documents-human-154.jsonl"
+# CI's default tempfile root is /tmp (world-writable), intentionally rejected
+# by the pilot. Use the private Hermes scratch locally or the runner's home.
+TEST_TMPDIR = Path(os.environ.get("TMPDIR", str(Path.home())))
 
 
 class FixedWindowPilotTests(unittest.TestCase):
@@ -67,7 +70,7 @@ class FixedWindowPilotTests(unittest.TestCase):
         )
 
     def test_creates_private_file_atomically_and_never_chmods_after_creation(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
             path = Path(tmp) / "answers.json"
             previous = os.umask(0)
             try:
@@ -82,7 +85,7 @@ class FixedWindowPilotTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"{}")
 
     def test_private_output_rejects_public_parent_and_repo_symlink(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
             parent = Path(tmp)
             os.chmod(parent, 0o755)
             with self.assertRaisesRegex(ValueError, "private directory"):
@@ -94,7 +97,7 @@ class FixedWindowPilotTests(unittest.TestCase):
             self.assertFalse((ROOT / "answers.json").exists())
 
     def test_refuses_private_output_below_other_writable_ancestor(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
             outer = Path(tmp)
             inner = outer / "private"
             inner.mkdir(mode=0o700)
@@ -107,7 +110,7 @@ class FixedWindowPilotTests(unittest.TestCase):
                 os.chmod(outer, 0o700)
 
     def test_cli_rejects_non_private_output_before_model_requests(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
             parent = Path(tmp)
             os.chmod(parent, 0o755)
             with patch("scripts.run_g1_structured_window_pilot.run_pilot") as run:
@@ -124,7 +127,7 @@ class FixedWindowPilotTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_result_digest_binds_fixture_bytes_used_before_model_calls(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
             source = FIXTURE.read_bytes()
             fixture = Path(tmp) / "fixture.json"
             fixture.write_bytes(source)
