@@ -4,7 +4,6 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-import os
 import tempfile
 from typing import cast
 import unittest
@@ -94,8 +93,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
         self.assertEqual(counts["generator_rejections"], 0)
 
     def test_raw_transcript_is_exclusive_private_and_not_in_repository(self) -> None:
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             path = Path(temporary) / "run.jsonl"
             with open_private_output(path, repo_root=ROOT) as output:
                 output.write("private model output\n")
@@ -115,8 +113,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
     def test_swapped_output_directory_is_not_followed(self) -> None:
         from unittest.mock import patch
         from rag_hermes import generator_strict_benchmark as benchmark
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             parent = Path(temporary)
             private = parent / "private"
             private.mkdir(mode=0o700)
@@ -137,10 +134,9 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
             self.assertFalse((destination / "run.jsonl").exists())
 
     def test_network_failure_marks_transcript_incomplete_not_abstained(self) -> None:
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
         def disconnected(_request, *, timeout):
             raise OSError("offline")
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             with self.assertRaises(RuntimeError):
                 run_pair((self.example_case(),), base_url="http://127.0.0.1:8000/v1",
                          model="mock", output_dir=Path(temporary), repo_root=ROOT,
@@ -153,8 +149,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
     def test_output_directory_handle_is_pinned_during_both_runs(self) -> None:
         from unittest.mock import patch
         from rag_hermes import generator_strict_benchmark as benchmark
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             parent = Path(temporary)
             output_dir = parent / "original"
             output_dir.mkdir(mode=0o700)
@@ -181,8 +176,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
     def test_run_pair_rejects_directory_swap_after_preflight(self) -> None:
         from unittest.mock import patch
         from rag_hermes import generator_strict_benchmark as benchmark
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             parent = Path(temporary)
             output_dir = parent / "original"
             output_dir.mkdir(mode=0o700)
@@ -207,7 +201,6 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
             self.assertEqual(list(destination.iterdir()), [])
 
     def test_second_run_failure_does_not_make_pair_complete(self) -> None:
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
         calls = 0
 
         def drops_second(_request, *, timeout):
@@ -219,7 +212,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
                 "content": ABSTENTION_ANSWER,
             }}]}).encode()
 
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             with self.assertRaises(RuntimeError):
                 run_pair((self.example_case(),), base_url="http://127.0.0.1:8000/v1",
                          model="mock", output_dir=Path(temporary), repo_root=ROOT,
@@ -244,8 +237,7 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
                 "content": ABSTENTION_ANSWER,
             }}]}).encode()
 
-        scratch = Path(os.environ.get("TMPDIR", "/root/.hermes/cache/scratch"))
-        with tempfile.TemporaryDirectory(dir=scratch) as temporary:
+        with tempfile.TemporaryDirectory(dir=Path.home()) as temporary:
             off, on = run_pair(cases, base_url="http://127.0.0.1:8000/v1",
                                model="mock", output_dir=Path(temporary),
                                repo_root=ROOT, transport=transport)
