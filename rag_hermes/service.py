@@ -42,6 +42,7 @@ class RagService:
         chunker: Callable[[Document], list[Chunk]] = chunk_document,
         retrieval_k: int | None = None,
         top_k: int = 1,
+        strict_citations: bool = False,
     ) -> None:
         if not 0.0 < minimum_score <= 1.0:
             raise ValueError("minimum_score must be between 0 and 1")
@@ -57,6 +58,8 @@ class RagService:
             raise ValueError("repository and service minimum_score must match")
         if not callable(chunker):
             raise ValueError("chunker must be callable")
+        if type(strict_citations) is not bool:
+            raise ValueError("strict_citations must be a boolean")
         self._minimum_score = minimum_score
         self._repository = repository
         self._generator = generator
@@ -64,6 +67,7 @@ class RagService:
         self._chunker = chunker
         self._retrieval_k = retrieval_k
         self._top_k = top_k
+        self._strict_citations = strict_citations
         self._chunks: list[Chunk] = []
         self._document_owners: dict[tuple[str, str], str] = {}
 
@@ -184,10 +188,9 @@ class RagService:
             evidence = tuple(evidence[index] for index in ordered[: self._top_k])
         else:
             evidence = evidence[: self._top_k]
-        # strict_citations=False : le chemin V1 garde son comportement
-        # historique (un marqueur hors fenetre est ignore, pas fatal), epingle
-        # par test_service.test_pathological_marker_from_generator_is_ignored_
-        # without_error. Le pilote G1 opte, lui, pour le mode strict.
+        # V1 reste permissif par défaut pour compatibilité ; l'opérateur peut
+        # activer le refus strict des marqueurs hors fenêtre sans changer G1.
         return answer_from_evidence(
-            question, evidence, generator=self._generator, strict_citations=False,
+            question, evidence, generator=self._generator,
+            strict_citations=self._strict_citations,
         )

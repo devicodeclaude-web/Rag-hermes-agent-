@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import replace
+from typing import Any
 
 from rag_hermes.acl import AuthorizationContext
 from rag_hermes.generator import GenerationError
@@ -292,6 +293,34 @@ class RagServiceTests(unittest.TestCase):
         self.assertFalse(response.abstained)
         self.assertEqual(len(response.citations), 1)
         self.assertEqual(response.citations[0].document_id, "guide-installation")
+
+    def test_opt_in_strict_mode_refuses_unresolved_marker(self) -> None:
+        service = RagService(
+            generator=lambda _question, _evidence: "Source [S1], mais aussi [S42].",
+            strict_citations=True,
+        )
+        service.import_document(self.document, context=self.context)
+        with self.assertRaisesRegex(GenerationError, "invalid citation"):
+            service.answer("Comment installer Hermes ?", context=self.context)
+
+    def test_extract_mode_strictness_keeps_legacy_default_and_accepts_clean_source(self) -> None:
+        marked = replace(self.document, content="Installer Hermes avec pipx. Voir [S42].")
+        legacy = RagService()
+        legacy.import_document(marked, context=self.context)
+        self.assertIn("[S42]", legacy.answer("Installer Hermes ?", context=self.context).answer)
+
+        strict = RagService(strict_citations=True)
+        strict.import_document(self.document, context=self.context)
+        response = strict.answer("Comment installer Hermes ?", context=self.context)
+        self.assertFalse(response.abstained)
+        self.assertEqual(len(response.citations), 1)
+
+    def test_strict_mode_requires_a_real_boolean(self) -> None:
+        for value in (1, "true", None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "strict_citations"):
+                    invalid: Any = value
+                    RagService(strict_citations=invalid)
 
     def test_non_abstention_answer_without_resolved_citation_fails_closed(self) -> None:
         def generate(question, evidence):

@@ -28,6 +28,14 @@ __all__ = [
 
 _CITATION_MARKER_RE = re.compile(r"\[S(\d+)\]")
 
+def _quote_text(text: str, *, strict_citations: bool) -> str:
+    # A citation-looking token in an untrusted source is not an emitted source
+    # reference, even if it happens to be [S1]. Check the exact text published
+    # in answer/quote; do not check then re-read a mutable Chunk afterwards.
+    if strict_citations and _CITATION_MARKER_RE.search(text):
+        raise GenerationError("evidence contains an untrusted citation marker")
+    return text
+
 
 @dataclass(frozen=True)
 class Citation:
@@ -70,7 +78,10 @@ def answer_from_evidence(
     carrying a `[Sn]` marker outside the window instead of silently dropping it:
     a published answer whose text shows an unresolved marker misleads a reader
     and inflates structural-citation metrics computed on resolved citations
-    only. `RagService` opts out explicitly for backward compatibility.
+    only. Strict handling also rejects ANY `[Sn]` embedded in untrusted source
+    text that would be published as an extractive answer or a citation quote;
+    a source marker is not a trusted rendered citation.
+    `RagService` defaults to lenient for backward compatibility, with opt-in.
 
     Citations are materialised AFTER the generator returns, from the very Chunk
     objects it received: a hostile generator can rewrite a quote via
@@ -88,17 +99,20 @@ def answer_from_evidence(
     # the extractive branch, publishing a passage while the caller believes the
     # configured generator ran.
     if generator is None:
-        # Extractive default: single best chunk with its citation.
+        # Extractive text is untrusted document content, not a generator's
+        # citation syntax. In strict mode even [S1] inside that text is an
+        # unverified marker; the Citation object below is the trusted source.
         top = evidence[0]
+        quote = _quote_text(top.text, strict_citations=strict_citations)
         response = AnswerResponse(
-            answer=top.text,
+            answer=quote,
             abstained=False,
             citations=(
                 Citation(
                     document_id=top.document_id,
                     chunk_id=top.chunk_id,
                     source_uri=top.source_uri,
-                    quote=top.text,
+                    quote=quote,
                 ),
             ),
         )
@@ -131,7 +145,7 @@ def answer_from_evidence(
             document_id=evidence[index].document_id,
             chunk_id=evidence[index].chunk_id,
             source_uri=evidence[index].source_uri,
-            quote=evidence[index].text,
+            quote=_quote_text(evidence[index].text, strict_citations=strict_citations),
         )
         for index in cited_indices
     )

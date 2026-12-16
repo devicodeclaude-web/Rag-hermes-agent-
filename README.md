@@ -270,6 +270,23 @@ inutiles. Le fournisseur reçoit une demande plafonnée à 512 tokens ; le clien
 refuse en plus toute réponse HTTP dépassant 1 000 000 octets et tout contenu de
 réponse dépassant 16 384 caractères.
 
+Le service V1 reste permissif par défaut pour compatibilité avec les générateurs
+injectés : un marqueur `[Sn]` hors fenêtre est ignoré dans les citations résolues
+mais reste visible dans le texte. Pour tester la voie stricte sans changer ce
+défaut, définir `RAG_STRICT_CITATIONS=1` avant `scripts/serve_v1.py` (ou
+`RagService(strict_citations=True)` en code) : tout marqueur `[Sn]` non résolu
+entraîne alors un HTTP 502 générique, jamais une abstention ni une réponse publiée.
+En mode extractif ou dans le `quote` d'une citation générative, un `[Sn]` déjà
+présent dans le passage source est également refusé, même `[S1]` : ce texte non
+fiable n'est pas une citation émise par le service. Un passage légitime contenant
+cette syntaxe ne peut pas être publié dans ce profil strict sans traitement
+préalable contrôlé humainement. Les passages non cités ne sont pas publiés.
+Valeurs acceptées : `0` (défaut) et `1` uniquement ; une autre valeur bloque le
+démarrage. Cette option ne vérifie PAS que le passage cité soutient réellement
+l'affirmation, ni les variantes visuelles de citation ; elle n'active pas le
+générateur structuré et ne modifie pas G1. Le choix du défaut à livrer reste à
+trancher humainement avant le gel du profil produit.
+
 ### Récupération multi-source (top-k)
 
 Par défaut, la V1 ne récupère qu'un seul segment (`RAG_TOP_K=1`). Pour fonder

@@ -107,10 +107,16 @@ def build_service(
     else:
         retrieval_k = top_k
 
+    strict_raw = env.get("RAG_STRICT_CITATIONS", "0")
+    if strict_raw not in ("0", "1"):
+        raise ValueError("RAG_STRICT_CITATIONS must be 0 or 1")
+    strict_citations = strict_raw == "1"
+
     qdrant_url = env.get("RAG_QDRANT_URL", "").strip()
     if not qdrant_url:
         return RagService(
-            generator=generator, top_k=top_k, retrieval_k=retrieval_k
+            generator=generator, top_k=top_k, retrieval_k=retrieval_k,
+            strict_citations=strict_citations,
         )
 
     if embed is None:
@@ -197,4 +203,5 @@ def build_service(
         minimum_score=_MINIMUM_SCORE,
         top_k=top_k,
         retrieval_k=retrieval_k,
+        strict_citations=strict_citations,
     )
