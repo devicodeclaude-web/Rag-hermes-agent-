@@ -1,0 +1,40 @@
+{
+  "status": "exploratory_llm_draft_not_quality_eligible",
+  "scope": "fixed_window_generation_only_not_retrieval_or_g1",
+  "corpus_sha256": "af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866",
+  "note": "Fenêtres contrôlées et appariées, hors jeux human-154 et dataset-v2. Les attentes sont des hypothèses de l'auteur LLM, non une revue humaine. Ces quatre sondes ne mesurent ni retrieval, ni ACL, ni qualité G1. Une panne backend n'est jamais une abstention.",
+  "cases": [
+    {
+      "pilot_id": "pilot-notes-supported",
+      "question": "Quelle commande du terminal exporte les notes au format HTML ou Markdown ?",
+      "window_document_id": "hermes-agent:user-guide/skills/bundled/apple/apple-apple-notes.md",
+      "window_excerpt": "### Export Notes\n\n```bash\nmemo notes -ex                    # Export to HTML/Markdown\n```",
+      "expected": "answered",
+      "answer_anchor": "memo notes -ex"
+    },
+    {
+      "pilot_id": "pilot-notes-wrong-window",
+      "question": "Quelle commande du terminal exporte les notes au format HTML ou Markdown ?",
+      "window_document_id": "hermes-agent:user-guide/skills/bundled/apple/apple-apple-reminders.md",
+      "window_excerpt": "- Check: `remindctl status` / Request: `remindctl authorize`",
+      "expected": "abstained",
+      "answer_anchor": "memo notes -ex"
+    },
+    {
+      "pilot_id": "pilot-reminders-supported",
+      "question": "Quelle commande permet de vérifier l'autorisation d'accès aux rappels ?",
+      "window_document_id": "hermes-agent:user-guide/skills/bundled/apple/apple-apple-reminders.md",
+      "window_excerpt": "- Check: `remindctl status` / Request: `remindctl authorize`",
+      "expected": "answered",
+      "answer_anchor": "remindctl status"
+    },
+    {
+      "pilot_id": "pilot-reminders-wrong-window",
+      "question": "Quelle commande permet de vérifier l'autorisation d'accès aux rappels ?",
+      "window_document_id": "hermes-agent:user-guide/skills/bundled/apple/apple-apple-notes.md",
+      "window_excerpt": "### Export Notes\n\n```bash\nmemo notes -ex                    # Export to HTML/Markdown\n```",
+      "expected": "abstained",
+      "answer_anchor": "remindctl status"
+    }
+  ]
+}
