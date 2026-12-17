@@ -1,6 +1,4 @@
-"""Porte d'application des seuils du protocole v2 (le cablage que le protocole
-dit, deux fois au paragraphe 6, 'pas encore fait' : 'aucune porte du depot ne
-compare encore une borne a un seuil').
+"""Porte diagnostique d'application des seuils du protocole v2 (brouillon).
 
 Comparateur PUR, durci pour ne JAMAIS certifier un vert que les preuves ne
 garantissent pas. Entree : un spec de seuils (miroir machine de

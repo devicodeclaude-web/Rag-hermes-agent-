@@ -56,6 +56,15 @@ d'orchestration et les helpers de résolution sont testés sur CPU
 (`tests/test_g1_worker.py`) ; seuls la construction des modèles réels
 (`_build_components`) et le dialogue avec un Qdrant vivant s'exécutent sur le pod.
 
+Un premier essai G1, le 13 décembre 2026, a produit le reçu suivi
+`data/results/g1_human_154_execution_receipt.json` : 31 réponses, 22 abstentions,
+101 erreurs backend sur 154 cas. `scripts/summarize_g1_receipt.py` valide son
+enveloppe et ses comptes, mais ses codes de panne sont indisponibles (ancien
+format) : cette absence de codes ne concerne que cet essai. Ce reçu reste
+`quality_gate_passed=false` et ne prouve ni la qualité
+ni la correction des erreurs. Les étapes ci-dessous concernent un **nouvel**
+essai externe, seulement après diagnostic et accord humain sur le coût.
+
 - `scripts/run_g1_campaign.py` : `execute_g1_campaign(...)` (cœur SANS IO, testé)
   enchaîne `run_bound_audited_g1_campaign_with_records` puis `build_g1_report`.
   `main()` résout manifeste/dataset/corpus/protocole/git (helpers `_load_cases`,

@@ -59,6 +59,16 @@ L'ancien constat `missing_verified_g0_receipt` ne s'applique plus. Cet
 alignement ne transforme ni G0 en benchmark de qualité ni les sorties G0 en
 candidats à reclasser ; il ne constitue pas un reçu G1.
 
+Le premier reçu G1 **historique**, daté du 13 décembre 2026, est suivi dans
+`data/results/g1_human_154_execution_receipt.json`. Vérifié séparément par
+`scripts/summarize_g1_receipt.py`, il porte 154 cas : 31 réponses, 22 abstentions
+et **101 `backend_error`**. Les `failure_code` de cette version ancienne sont
+absents (`diagnostics_available=false`) : le résumé n'en déduit aucune cause
+**pour cet essai**. Cela n'exclut pas un diagnostic dans un essai ultérieur.
+Le rapport marque `quality_gate_passed=false` et `security_gate_passed=false`
+(campagne incomplète). Le prévol ci-dessus aligne G0 avec le reçu **retrieval**,
+pas avec ce reçu G1 ; il ne change pas le verdict de cet essai historique.
+
 Après cet alignement, l'ordre de travail G1 est :
 
 1. **Câblage CPU existant** : la fenêtre candidate G1 et
@@ -78,8 +88,9 @@ Après cet alignement, l'ordre de travail G1 est :
    durant la campagne, contrôler les octets BGE chargés et établir séparément
    l'identité du checkpoint réellement servi par le générateur. L'audit G1
    compare les points et payloads, **pas les vecteurs** ; il n'empêche pas à
-   lui seul les écritures. Rapatrier le fichier de reçu G1 réel, puis le
-   vérifier avec `load_consumable_receipt_v2` avant tout bilan.
+   lui seul les écritures. Tout **nouvel** essai G1 exige son propre reçu,
+   rapatrié et vérifié par `load_consumable_receipt_v2` avant tout bilan ;
+   le reçu historique incomplet ne peut pas le remplacer.
 4. **Comparaison de qualité distincte** : même jeu de cas, protocole gelé en
    amont et revue humaine aveugle des réponses/citations. Une exécution G1 sur
    `human-154` sous le protocole v2 encore brouillon reste un essai
