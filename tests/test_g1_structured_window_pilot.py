@@ -102,12 +102,21 @@ class FixedWindowPilotTests(unittest.TestCase):
 
     def test_structured_rejection_keeps_exact_json_model_content(self):
         raw_answer = '{"abstain":false,"claims":[{"text":"Un fait","source_ids":["S9"]}]}'
-        response = json.dumps({"choices": [{"message": {"content": raw_answer}}]}).encode()
+        response = json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": raw_answer}}]}).encode()
         generator = pilot.make_pilot_generator(
             StructuredCitedGenerator, base_url="http://127.0.0.1:8000/v1",
             model="mock", transport=lambda request, *, timeout: response,
         )
-        records = run_pilot(FIXTURE, CORPUS, {"structured": generator})
+        causes = []
+        classify = pilot._failure_code
+
+        def observe_failure(exc, candidates):
+            causes.append(str(exc))
+            return classify(exc, candidates)
+
+        with patch.object(pilot, "_failure_code", side_effect=observe_failure):
+            records = run_pilot(FIXTURE, CORPUS, {"structured": generator})
+        self.assertEqual(causes, ["structured claim cites a source outside the window"] * 4)
         self.assertTrue(all(r["status"] == "backend_error" and r["answer"] is None
                             for r in records))
         self.assertEqual([r["raw_model_output"] for r in records], [raw_answer] * 4)
