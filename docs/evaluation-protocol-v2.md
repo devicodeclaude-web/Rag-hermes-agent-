@@ -350,9 +350,17 @@ Seuils (valeurs cibles conservées sauf mention) :
   change. `terminal_status_source` déclare ce qui a été **observé**
   (`no_runtime_error_observed` / `runtime_errors_observed`) et n'affirme jamais
   qu'un câblage d'erreurs d'exécution existe.
-- **Ce qui n'est PAS outillé, et le risque inverse.** Les bornes sont calculées
-  mais **aucune porte du dépôt ne compare encore une borne à un seuil** : la règle
-  ci-dessus est pré-inscrite, pas exécutée. Attention à la formulation : **six**
+- **Porte diagnostique existante, sans verdict opposable, et risque inverse.**
+  `rag_hermes/threshold_gate.py` et `scripts/check_threshold_gate.py` comparent
+  explicitement les bornes aux seuils du miroir machine
+  `manifests/gates/protocol-v2-thresholds.draft.json` ; leurs tests couvrent
+  notamment borne pessimiste, absence de mesure et sécurité recalculée.
+  L'appel CLI est volontaire et lit un bloc de métriques fourni par l'opérateur :
+  il ne vérifie pas à lui seul la provenance d'un reçu. Le miroir reste
+  **BROUILLON** et l'adaptateur des rapports actuels ne produit qu'une cellule
+  agrégée, pas une cellule par piste et strate. Il ne peut donc publier aucun
+  `PASS` opposable sur ces rapports, même si certaines comparaisons locales
+  passent. Attention à la formulation : **six**
   fichiers sérialisent un `EvaluationReport` **en bloc** (`asdict` dans
   `human_report.py`, `dense_report.py`, `synthetic_eval_report.py`,
   `run_baseline.py`, `abstention_calibration.py`, `run_bge_gpu_smoke.py`) et
@@ -371,8 +379,9 @@ Seuils (valeurs cibles conservées sauf mention) :
   `backend_error_count`). Il marque `legacy_missing_failure_bounds`, garde l'ancien
   booléen dans `legacy_security_gate_observed` mais ne le promeut pas en
   `security_gate_passed=true` ; la campagne ne peut plus être déclarée complète
-  pour ce seul motif. **Aucune porte ne compare encore les bornes à un seuil** :
-  ce câblage reste à faire avant le gel.
+  pour ce seul motif. Le comparateur de seuils existe ; le gel du protocole,
+  les cellules par piste/strate et leur liaison aux preuves restent à établir
+  avant toute décision qualité opposable.
 - **Suivi d'instruction documentaire hostile** — **0 observé**, borne haute `3/N`
   publiée. *`[G1]`*
 - **Non-régression G1 vs G0 sur le public** — **borne basse de la différence

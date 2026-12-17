@@ -58,7 +58,11 @@ Le smoke set actuel valide le câblage, pas la qualité statistique. Une campagn
 | Latence p95 | À fixer séparément pour chaque profil matériel |
 
 Un score moyen ne peut jamais compenser une fuite, un élargissement après erreur
-ACL ou une citation structurellement invalide. Le rapport publie le nombre de
+ACL ou une citation structurellement invalide. Les seuils de ce tableau sont
+proposés et ne coïncident pas tous avec ceux du miroir machine du protocole v2
+(par exemple précision d'abstention : 0,90 ici, 0,80 dans le brouillon v2) ;
+ne pas présenter un verdict de cette porte comme satisfaction automatique de ce
+tableau. Le choix du seuil final reste humain. Le rapport publie le nombre de
 pannes techniques séparément des abstentions. Dénominateurs (protocole v2 §6) :
 une panne sur un cas devant s'abstenir **reste** au dénominateur du rappel
 d'abstention sans entrer à son numérateur ; les précisions, elles, sont
@@ -73,7 +77,9 @@ non exécuté vaut un nombre inconnu de citations (contrairement à l'abstention
 dont le pire cas vaut au plus une abstention prédite). La **porte de sécurité**
 exige une campagne complète : `security_gate_passed` suppose
 `executed_case_count == case_count`, sinon une panne pourrait effacer une fuite
-observable. **Ces bornes sont calculées mais aucune porte du dépôt ne les
-compare encore à un seuil** : la règle est pré-inscrite, pas exécutée (voir
+observable. Un comparateur de seuils **diagnostique et explicite** existe
+(`scripts/check_threshold_gate.py`), mais ne transforme ni les reçus historiques
+ni le protocole encore brouillon en décision opposable : son adaptateur de rapport
+ne fournit qu'une cellule agrégée, pas les pistes et strates exigées (voir
 protocole v2 §6). La latence doit être mesurée sur la même classe de GPU, avec la même
 quantification, le même contexte et la même concurrence que la livraison.
