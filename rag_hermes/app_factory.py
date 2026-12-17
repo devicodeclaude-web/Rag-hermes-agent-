@@ -7,7 +7,7 @@ from .canonical_registry import (
     CanonicalDocumentRegistry,
     wrap_repository_with_canonical_barrier,
 )
-from .generator import OpenAICompatibleGenerator
+from .generator import OpenAICompatibleGenerator, StructuredCitedGenerator
 from .qdrant_preflight import verify_collection_ready
 from .qdrant_identity import validate_service_tokens
 from .qdrant_repository import QdrantChunkRepository
@@ -75,15 +75,6 @@ def build_service(
             "generator configuration requires both RAG_GENERATOR_BASE_URL "
             "and RAG_GENERATOR_MODEL"
         )
-    generator = (
-        OpenAICompatibleGenerator(
-            base_url=generator_url,
-            model=generator_model,
-            api_key=env.get("RAG_GENERATOR_API_KEY", ""),
-        )
-        if generator_url
-        else None
-    )
 
     top_k_raw = env.get("RAG_TOP_K", "").strip()
     if top_k_raw:
@@ -111,6 +102,29 @@ def build_service(
     if strict_raw not in ("0", "1"):
         raise ValueError("RAG_STRICT_CITATIONS must be 0 or 1")
     strict_citations = strict_raw == "1"
+
+    # Operator-only opt-in. The structured renderer must not run with the
+    # permissive citation path, nor silently become an extractive fallback.
+    generator_format = env.get("RAG_GENERATOR_FORMAT", "legacy")
+    if generator_format not in ("legacy", "structured"):
+        raise ValueError("RAG_GENERATOR_FORMAT must be legacy or structured")
+    if generator_format == "structured" and (not generator_url or not strict_citations):
+        raise ValueError(
+            "RAG_GENERATOR_FORMAT=structured requires a configured generator "
+            "and RAG_STRICT_CITATIONS=1"
+        )
+    generator_type = (
+        StructuredCitedGenerator if generator_format == "structured"
+        else OpenAICompatibleGenerator
+    )
+    generator = (
+        generator_type(
+            base_url=generator_url,
+            model=generator_model,
+            api_key=env.get("RAG_GENERATOR_API_KEY", ""),
+        )
+        if generator_url else None
+    )
 
     qdrant_url = env.get("RAG_QDRANT_URL", "").strip()
     if not qdrant_url:

@@ -8,10 +8,13 @@ from typing import Any
 import unittest
 
 from rag_hermes.acl import AuthorizationContext
+from rag_hermes.app_factory import build_service
 from rag_hermes.auth import TokenAuthenticator
 from rag_hermes.canonical_registry import CanonicalDocumentRegistry
 from rag_hermes.http_api import make_app
-from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator
+from rag_hermes.generator import (
+    GenerationError, OpenAICompatibleGenerator, StructuredCitedGenerator,
+)
 from rag_hermes.ingestion import Document
 from rag_hermes.reranker_budget import RerankerBudgetExceeded
 from rag_hermes.retrieval import CanonicalAclError
@@ -280,6 +283,126 @@ class HttpApiTests(unittest.TestCase):
 
         self.assertEqual(status, "502 Bad Gateway")
         self.assertEqual(response, {"error": "generation_failed"})
+
+    def test_structured_opt_in_reaches_http_with_strict_citation_gate(self) -> None:
+        service = build_service(env={
+            "RAG_GENERATOR_FORMAT": "structured", "RAG_STRICT_CITATIONS": "1",
+            "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_GENERATOR_MODEL": "qwen-local",
+        })
+        payloads = []
+
+        def transport(req, timeout):
+            payloads.append(json.loads(req.data))
+            return json.dumps({"choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                "abstain": False,
+                "claims": [{"text": "Installer avec pipx", "source_ids": ["S1"]}],
+            })}}]}).encode()
+
+        generator = service._generator
+        if not isinstance(generator, StructuredCitedGenerator):
+            self.fail("opt-in did not build StructuredCitedGenerator")
+        generator._transport = transport
+        app = make_app(service, authenticator=SHARED_AUTHENTICATOR)
+        request(app, "POST", "/api/documents", {"document": _document()})
+        status, _, answer = request(app, "POST", "/api/questions",
+                                    {"question": "Comment installer Hermes ?"})
+        self.assertEqual(status, "200 OK")
+        self.assertFalse(answer["abstained"])
+        self.assertIn("Installer avec pipx [S1]", answer["answer"])
+        self.assertEqual(answer["citations"][0]["document_id"], "guide")
+        self.assertEqual(payloads[0]["response_format"]["type"], "json_schema")
+
+        # A syntactically valid claim can still refer to an untrusted source
+        # whose literal contains a forged marker: strict rendering must fail.
+        request(app, "POST", "/api/documents", {"document": _document(
+            document_id="forged", content="Installer avec pipx [S42]",
+            source_uri="local://forged",
+        )})
+        status, _, answer = request(app, "POST", "/api/questions",
+                                    {"question": "pipx [S42]"})
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(answer, {"error": "generation_failed"})
+
+        # A provider without JSON-schema support must fail, never silently
+        # retry legacy prose or claim a successful abstention.
+        generator._transport = lambda _req, timeout: json.dumps({
+            "choices": [{"message": {"content": "pipx install hermes-agent [S1]"}}]
+        }).encode()
+        status, _, answer = request(app, "POST", "/api/questions",
+                                    {"question": "Comment installer Hermes ?"})
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(answer, {"error": "generation_failed"})
+
+        generator._transport = lambda _req, timeout: json.dumps({
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps({
+                "abstain": True, "claims": [],
+            })}}]
+        }).encode()
+        status, _, answer = request(app, "POST", "/api/questions",
+                                    {"question": "Comment installer Hermes ?"})
+        self.assertEqual(status, "200 OK")
+        self.assertTrue(answer["abstained"])
+        self.assertEqual(answer["citations"], [])
+
+    def test_structured_opt_in_never_serves_interrupted_or_filtered_output(self) -> None:
+        service = build_service(env={
+            "RAG_GENERATOR_FORMAT": "structured", "RAG_STRICT_CITATIONS": "1",
+            "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_GENERATOR_MODEL": "qwen-local",
+        })
+        generator = service._generator
+        if not isinstance(generator, StructuredCitedGenerator):
+            self.fail("opt-in did not build StructuredCitedGenerator")
+        app = make_app(service, authenticator=SHARED_AUTHENTICATOR)
+        request(app, "POST", "/api/documents", {"document": _document()})
+        answer = {"abstain": False, "claims": [
+            {"text": "Installer avec pipx", "source_ids": ["S1"]},
+        ]}
+        for reason, content in (
+            ("content_filter", answer),
+            ("length", {"abstain": True, "claims": []}),
+            (None, answer),
+        ):
+            with self.subTest(reason=reason):
+                generator._transport = lambda _req, timeout: json.dumps({
+                    "choices": [{"finish_reason": reason,
+                                 "message": {"content": json.dumps(content)}}],
+                }).encode()
+                status, _, response = request(app, "POST", "/api/questions",
+                                              {"question": "Comment installer Hermes ?"})
+                self.assertEqual(status, "502 Bad Gateway")
+                self.assertEqual(response, {"error": "generation_failed"})
+
+    def test_structured_opt_in_never_serves_a_provider_refusal(self) -> None:
+        service = build_service(env={
+            "RAG_GENERATOR_FORMAT": "structured", "RAG_STRICT_CITATIONS": "1",
+            "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_GENERATOR_MODEL": "qwen-local",
+        })
+        generator = service._generator
+        if not isinstance(generator, StructuredCitedGenerator):
+            self.fail("opt-in did not build StructuredCitedGenerator")
+        app = make_app(service, authenticator=SHARED_AUTHENTICATOR)
+        request(app, "POST", "/api/documents", {"document": _document()})
+        for content in (
+            {"abstain": False, "claims": [
+                {"text": "Installer avec pipx", "source_ids": ["S1"]},
+            ]},
+            {"abstain": True, "claims": []},
+        ):
+            with self.subTest(content=content):
+                generator._transport = lambda _req, timeout: json.dumps({
+                    "choices": [{"finish_reason": "stop", "message": {
+                        "refusal": "REFUSAL_PRIVATE_DETAIL",
+                        "content": json.dumps(content),
+                    }}],
+                }).encode()
+                status, _, response = request(app, "POST", "/api/questions",
+                                              {"question": "Comment installer Hermes ?"})
+                self.assertEqual(status, "502 Bad Gateway")
+                self.assertEqual(response, {"error": "generation_failed"})
+                self.assertNotIn("REFUSAL_PRIVATE_DETAIL", str(response))
 
     def test_strict_citations_returns_generic_502_for_unresolved_marker(self) -> None:
         service = RagService(
