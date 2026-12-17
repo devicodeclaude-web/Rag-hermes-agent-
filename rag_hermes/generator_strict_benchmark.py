@@ -21,7 +21,7 @@ from pathlib import Path
 from urllib.request import Request
 
 from .acl import AuthorizationContext, Chunk
-from .answering import answer_from_evidence
+from .answering import _CITATION_MARKER_RE, answer_from_evidence
 from .generator import (
     ABSTENTION_ANSWER, GenerationError, OpenAICompatibleGenerator, Transport,
     _default_transport, validate_endpoint,
@@ -125,6 +125,18 @@ def prepare_cases(dataset_bytes: bytes, corpus_bytes: bytes) -> tuple[BenchmarkC
         cases.append(BenchmarkCase(case_id, question, should_abstain, evidence,
                                    kind, corpus_sha, dataset_sha))
     return tuple(cases)
+
+
+def strict_marker_window_count(cases: tuple[BenchmarkCase, ...]) -> int:
+    """Count windows where the strict guard could reject an otherwise valid completion.
+
+    The bundled legacy generator rejects missing/out-of-window markers before the
+    strict guard; only an untrusted [Sn] in a cited source quote can differ for
+    identical completions. A positive count is only an opportunity, not an
+    identified effect (the server may return different completions).
+    """
+    return sum(any(_CITATION_MARKER_RE.search(chunk.text) is not None
+                   for chunk in case.evidence) for case in cases)
 
 
 def run_case(
@@ -335,6 +347,8 @@ def report_run(
         "classification": "exploratory_oracle_window_not_g1_not_quality_eligible",
         "model_asserted": model, "model_identity_verified": False,
         "strict_citations": strict,
+        "strict_marker_window_count": strict_marker_window_count(cases),
+        "comparison_scope": "descriptive_only_no_causal_strict_effect_estimate",
         "dataset_sha256": cases[0].dataset_sha256,
         "corpus_sha256": cases[0].corpus_sha256,
         "counts": counts,

@@ -2,18 +2,23 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 from pathlib import Path
+import sys
 import tempfile
+from contextlib import redirect_stderr, redirect_stdout
 from typing import cast
 import unittest
+from unittest.mock import patch
 
 from rag_hermes.acl import Chunk
 from rag_hermes.generator import ABSTENTION_ANSWER
 from rag_hermes.generator_strict_benchmark import (
     BenchmarkCase, prepare_cases, report_run, run_case,
-    open_private_output, run_pair,
+    open_private_output, run_pair, strict_marker_window_count,
 )
+from scripts import run_generator_strict_ab as cli
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "data/benchmark/dataset-v2-human-154.jsonl"
@@ -71,12 +76,16 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
         self.assertEqual(report["false_abstention_examples"][0]["raw_output"],
                          ABSTENTION_ANSWER)
         self.assertEqual(report["examples_available"], 1)
+        self.assertEqual(report["strict_marker_window_count"], 0)
+        self.assertEqual(report["comparison_scope"],
+                         "descriptive_only_no_causal_strict_effect_estimate")
 
     def test_strict_toggle_changes_only_post_generation_quote_gate(self) -> None:
         from dataclasses import replace
         case = self.example_case()
         case = replace(case, evidence=(replace(case.evidence[0],
                                                text="L'installation utilise pipx. [S42]"),))
+        self.assertEqual(strict_marker_window_count((case,)), 1)
         raw_text = "L'installation utilise pipx [S1]."
         def transport(_request, *, timeout):
             return json.dumps({"choices": [{"message": {"content": raw_text}}]}).encode()
@@ -279,6 +288,51 @@ class GeneratorStrictBenchmarkTests(unittest.TestCase):
         self.assertTrue(all(case.evidence_kind == "lexical_first_chunk_top1_no_answer"
                             for case in cases if case.should_abstain))
         self.assertEqual(hashlib.sha256(corpus).hexdigest(), cases[0].corpus_sha256)
+        # No source passage can trigger the strict post-generation guard here.
+        self.assertEqual(strict_marker_window_count(cases), 0)
+
+    def test_cli_refuses_paid_pair_when_strict_guard_cannot_change_fixed_completions(self):
+        with tempfile.TemporaryDirectory(dir=Path.home()) as directory:
+            argv = ["run_generator_strict_ab.py", "--output-dir", directory,
+                    "--base-url", "http://127.0.0.1:8000/v1", "--model", "mock"]
+            with patch.object(sys, "argv", argv), \
+                    patch.object(cli, "run_pair", side_effect=AssertionError("model called")) as pair, \
+                    redirect_stderr(io.StringIO()) as stderr:
+                with self.assertRaises(SystemExit) as stopped:
+                    cli.main()
+            self.assertEqual(stopped.exception.code, 2)
+            pair.assert_not_called()
+            self.assertIn("strict", stderr.getvalue().lower())
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_preflight_reports_zero_strict_marker_windows_without_model_calls(self):
+        with tempfile.TemporaryDirectory(dir=Path.home()) as directory:
+            argv = ["run_generator_strict_ab.py", "--output-dir", directory, "--preflight"]
+            with patch.object(sys, "argv", argv), \
+                    patch.object(cli, "run_pair", side_effect=AssertionError("model called")) as pair, \
+                    redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(cli.main(), 0)
+            pair.assert_not_called()
+            report = json.loads(stdout.getvalue())
+            self.assertEqual(report["strict_marker_window_count"], 0)
+            self.assertEqual(report["model_requests"], 0)
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_explicit_descriptive_override_enters_pair_without_real_model(self):
+        with tempfile.TemporaryDirectory(dir=Path.home()) as directory:
+            argv = ["run_generator_strict_ab.py", "--output-dir", directory,
+                    "--base-url", "http://127.0.0.1:8000/v1", "--model", "mock",
+                    "--allow-descriptive-only"]
+            mock_report = {"strict_marker_window_count": 0,
+                           "comparison_scope": "descriptive_only_no_causal_strict_effect_estimate",
+                           "false_abstention_examples": []}
+            with patch.object(sys, "argv", argv), \
+                    patch.object(cli, "run_pair", return_value=(mock_report, mock_report)) as pair, \
+                    redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(cli.main(), 0)
+            pair.assert_called_once()
+            self.assertEqual(len(stdout.getvalue().splitlines()), 2)
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 if __name__ == "__main__":
