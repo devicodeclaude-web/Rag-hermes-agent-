@@ -59,11 +59,12 @@ L'ancien constat `missing_verified_g0_receipt` ne s'applique plus. Cet
 alignement ne transforme ni G0 en benchmark de qualité ni les sorties G0 en
 candidats à reclasser ; il ne constitue pas un reçu G1.
 
-Un reçu G1 **historique** est désormais suivi dans
+Le premier reçu G1 **historique**, daté du 13 décembre 2026, est suivi dans
 `data/results/g1_human_154_execution_receipt.json`. Vérifié séparément par
 `scripts/summarize_g1_receipt.py`, il porte 154 cas : 31 réponses, 22 abstentions
 et **101 `backend_error`**. Les `failure_code` de cette version ancienne sont
-absents (`diagnostics_available=false`) : le résumé n'en déduit aucune cause.
+absents (`diagnostics_available=false`) : le résumé n'en déduit aucune cause
+**pour cet essai**. Cela n'exclut pas un diagnostic dans un essai ultérieur.
 Le rapport marque `quality_gate_passed=false` et `security_gate_passed=false`
 (campagne incomplète). Le prévol ci-dessus aligne G0 avec le reçu **retrieval**,
 pas avec ce reçu G1 ; il ne change pas le verdict de cet essai historique.

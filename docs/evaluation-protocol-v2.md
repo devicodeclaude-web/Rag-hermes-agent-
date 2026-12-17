@@ -352,7 +352,8 @@ Seuils (valeurs cibles conservées sauf mention) :
   qu'un câblage d'erreurs d'exécution existe.
 - **Porte diagnostique existante, sans verdict opposable, et risque inverse.**
   `rag_hermes/threshold_gate.py` et `scripts/check_threshold_gate.py` comparent
-  explicitement les bornes aux seuils du miroir machine
+  explicitement les mesures (bornes pour les barres de proportion jugée, valeur
+  ponctuelle pour la validité structurelle exacte) aux seuils du miroir machine
   `manifests/gates/protocol-v2-thresholds.draft.json` ; leurs tests couvrent
   notamment borne pessimiste, absence de mesure et sécurité recalculée.
   L'appel CLI est volontaire et lit un bloc de métriques fourni par l'opérateur :
