@@ -307,7 +307,7 @@ class StructuredCitedGenerator:
             ],
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "cited_claims", "schema": schema},
+                "json_schema": {"name": "cited_claims", "strict": True, "schema": schema},
             },
         }
         headers = {"Content-Type": "application/json"}
@@ -333,8 +333,12 @@ class StructuredCitedGenerator:
             content = response["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError, ValueError, UnicodeDecodeError) as exc:
             raise GenerationError("generator response is malformed") from exc
+        if response["choices"][0]["message"].get("refusal") is not None:
+            raise GenerationError("structured generator refused the request")
         if not isinstance(content, str) or not content.strip():
             raise GenerationError("generator response content is empty or invalid")
+        if response["choices"][0].get("finish_reason") != "stop":
+            raise GenerationError("structured generator did not finish normally")
         if len(content) > _MAX_ANSWER_CHARS:
             raise GenerationError("generator response content is too large")
         try:

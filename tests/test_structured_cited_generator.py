@@ -19,7 +19,7 @@ class CapturingTransport:
 
     def __call__(self, request, *, timeout: float) -> bytes:
         self.calls.append((request, timeout))
-        payload = {"choices": [{"message": {"content": self.content}}]}
+        payload = {"choices": [{"finish_reason": "stop", "message": {"content": self.content}}]}
         return json.dumps(payload).encode("utf-8")
 
 
@@ -111,6 +111,7 @@ class StructuredCitedGeneratorTests(unittest.TestCase):
         payload = json.loads(request.data)
         self.assertEqual(payload["temperature"], 0)
         self.assertEqual(payload["max_tokens"], 512)
+        self.assertIs(payload["response_format"]["json_schema"]["strict"], True)
         schema = payload["response_format"]["json_schema"]["schema"]
         enum = schema["properties"]["claims"]["items"]["properties"]["source_ids"]["items"]["enum"]
         self.assertEqual(enum, ["S1", "S2"])

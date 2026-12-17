@@ -163,6 +163,41 @@ class BuildServiceTests(unittest.TestCase):
         self.assertIsNotNone(service._generator)
         self.assertEqual(type(service._generator).__name__, "OpenAICompatibleGenerator")
 
+    def test_structured_format_requires_endpoint_and_strict_citations(self) -> None:
+        for extra in ({}, {"RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+                           "RAG_GENERATOR_MODEL": "qwen-local"}):
+            with self.subTest(extra=extra):
+                with self.assertRaisesRegex(ValueError, "RAG_GENERATOR_FORMAT"):
+                    build_service(env={"RAG_GENERATOR_FORMAT": "structured", **extra})
+        service = build_service(env={
+            "RAG_GENERATOR_FORMAT": "structured",
+            "RAG_STRICT_CITATIONS": "1",
+            "RAG_GENERATOR_BASE_URL": "http://127.0.0.1:8000/v1",
+            "RAG_GENERATOR_MODEL": "qwen-local",
+        })
+        self.assertEqual(type(service._generator).__name__, "StructuredCitedGenerator")
+        self.assertTrue(service._strict_citations)
+
+    def test_structured_format_rejects_ambiguous_values_without_echo(self) -> None:
+        for value in ("", "STRUCTURED", " structured ", "json", "SECRET_PLACEHOLDER"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "RAG_GENERATOR_FORMAT") as caught:
+                    build_service(env={"RAG_GENERATOR_FORMAT": value})
+                if value:
+                    self.assertNotIn(value, str(caught.exception))
+
+    @patch("rag_hermes.app_factory.verify_collection_ready", return_value=_VERIFIED_SCHEMA)
+    def test_structured_format_reaches_persistent_service(self, _verify) -> None:
+        service = build_service(
+            env=self.qdrant_env(
+                RAG_GENERATOR_FORMAT="structured", RAG_STRICT_CITATIONS="1",
+                RAG_GENERATOR_BASE_URL="http://127.0.0.1:8000/v1",
+                RAG_GENERATOR_MODEL="qwen-local",
+            ), embed=lambda _text: [1.0, 0.0],
+        )
+        self.assertEqual(type(service._generator).__name__, "StructuredCitedGenerator")
+        self.assertTrue(service._strict_citations)
+
     def test_strict_citations_is_opt_in_for_in_memory_service(self) -> None:
         self.assertFalse(build_service(env={})._strict_citations)
         self.assertFalse(build_service(env={"RAG_STRICT_CITATIONS": "0"})._strict_citations)

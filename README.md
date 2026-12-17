@@ -283,9 +283,34 @@ cette syntaxe ne peut pas être publié dans ce profil strict sans traitement
 préalable contrôlé humainement. Les passages non cités ne sont pas publiés.
 Valeurs acceptées : `0` (défaut) et `1` uniquement ; une autre valeur bloque le
 démarrage. Cette option ne vérifie PAS que le passage cité soutient réellement
-l'affirmation, ni les variantes visuelles de citation ; elle n'active pas le
-générateur structuré et ne modifie pas G1. Le choix du défaut à livrer reste à
-trancher humainement avant le gel du profil produit.
+l'affirmation, ni les variantes visuelles de citation ; elle ne modifie pas G1.
+Le choix du défaut à livrer reste à trancher humainement avant le gel du profil
+produit.
+
+Le format de génération reste `legacy` par défaut. Pour essayer le générateur
+à affirmations citées structurées sur V1, en plus de l'URL et du modèle ci-dessus :
+
+```bash
+export RAG_STRICT_CITATIONS=1
+export RAG_GENERATOR_FORMAT=structured
+.venv-audit/bin/python scripts/serve_v1.py
+```
+
+Ce mode demande `response_format=json_schema` avec `strict=true` au fournisseur,
+rend chaque affirmation avec ses sources issues de la fenêtre autorisée et
+repasse par la barrière stricte du service. Il exige un générateur configuré
+et le mode strict ; sinon le démarrage échoue. Valeurs acceptées : `legacy`
+et `structured` seulement. Un refus explicite du fournisseur, même avec un
+contenu JSON conforme, déclenche HTTP 502. Si le fournisseur signale une fin
+autre que `stop` (filtrage, sortie tronquée) OU omet cet indicateur, le service
+répond HTTP 502 sans publier de réponse ni comptabiliser une abstention.
+Une réponse non JSON ou de forme invalide entraîne aussi un 502, sans repli
+silencieux en prose. En revanche, un fournisseur qui ignore `json_schema` mais
+renvoie par hasard un JSON conforme ne peut pas être détecté par ce seul client :
+l'identité et la prise en charge du modèle doivent être vérifiées avant usage réel.
+Les tests CPU vérifient le câblage et le refus fermé, pas la justesse des
+affirmations ni la compatibilité d'un vrai fournisseur.
+Le modèle et le défaut de production ne changent pas.
 
 ### Récupération multi-source (top-k)
 
