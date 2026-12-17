@@ -3,14 +3,19 @@ from __future__ import annotations
 
 import json
 import hashlib
+import io
 import os
 import stat
 import tempfile
+from contextlib import redirect_stdout
 from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from rag_hermes.generator import ABSTENTION_ANSWER
+from rag_hermes.generator import (
+    ABSTENTION_ANSWER, OpenAICompatibleGenerator, StructuredCitedGenerator,
+)
+from scripts import run_g1_structured_window_pilot as pilot
 from scripts.run_g1_structured_window_pilot import (
     main, run_pilot, require_output_outside_repo, write_private_result,
 )
@@ -58,6 +63,81 @@ class FixedWindowPilotTests(unittest.TestCase):
         self.assertTrue(all(record["failure_code"] == "zero_valid_citations" for record in records))
         self.assertTrue(all(record["answer"] is None for record in records))
         self.assertTrue(all(record["cited_document_ids"] == [] for record in records))
+
+    def test_missing_citation_keeps_rejected_raw_model_text_for_private_review(self):
+        raw_answer = "Réponse factuelle sans source reconnue"
+        response = json.dumps({"choices": [{"message": {"content": raw_answer}}]}).encode()
+        generator = pilot.make_pilot_generator(
+            OpenAICompatibleGenerator, base_url="http://127.0.0.1:8000/v1",
+            model="mock", transport=lambda request, *, timeout: response,
+        )
+        records = run_pilot(FIXTURE, CORPUS, {"legacy": generator})
+        self.assertEqual(len(records), 4)
+        self.assertTrue(all(r["status"] == "backend_error" for r in records))
+        self.assertTrue(all(r["failure_code"] == "generator_missing_citations" for r in records))
+        self.assertTrue(all(r["answer"] is None and r["cited_document_ids"] == []
+                            for r in records))
+        self.assertEqual([r["raw_model_output"] for r in records], [raw_answer] * 4)
+
+    def test_transport_failure_does_not_reuse_previous_rejected_text(self):
+        raw_answer = "Unique model output without citation"
+        response = json.dumps({"choices": [{"message": {"content": raw_answer}}]}).encode()
+        requests = 0
+
+        def transport(request, *, timeout):
+            nonlocal requests
+            requests += 1
+            if requests == 2:
+                raise OSError("private transport detail")
+            return response
+
+        generator = pilot.make_pilot_generator(
+            OpenAICompatibleGenerator, base_url="http://127.0.0.1:8000/v1",
+            model="mock", transport=transport,
+        )
+        records = run_pilot(FIXTURE, CORPUS, {"legacy": generator})
+        self.assertEqual([r["raw_model_output"] for r in records],
+                         [raw_answer, None, raw_answer, raw_answer])
+        self.assertEqual(records[1]["failure_code"], "generator_unavailable")
+
+    def test_structured_rejection_keeps_exact_json_model_content(self):
+        raw_answer = '{"abstain":false,"claims":[{"text":"Un fait","source_ids":["S9"]}]}'
+        response = json.dumps({"choices": [{"message": {"content": raw_answer}}]}).encode()
+        generator = pilot.make_pilot_generator(
+            StructuredCitedGenerator, base_url="http://127.0.0.1:8000/v1",
+            model="mock", transport=lambda request, *, timeout: response,
+        )
+        records = run_pilot(FIXTURE, CORPUS, {"structured": generator})
+        self.assertTrue(all(r["status"] == "backend_error" and r["answer"] is None
+                            for r in records))
+        self.assertEqual([r["raw_model_output"] for r in records], [raw_answer] * 4)
+
+    def test_cli_writes_rejected_raw_text_only_to_private_file(self):
+        raw_answer = "SECRET model output without citation"
+        response = json.dumps({"choices": [{"message": {"content": raw_answer}}]}).encode()
+        original_factory = pilot.make_pilot_generator
+
+        def fake_factory(generator_type, **kwargs):
+            return original_factory(
+                generator_type, **kwargs,
+                transport=lambda request, *, timeout: response,
+            )
+
+        with tempfile.TemporaryDirectory(dir=TEST_TMPDIR) as tmp:
+            output = Path(tmp) / "pilot-result.json"
+            stdout = io.StringIO()
+            with patch.object(pilot, "make_pilot_generator", side_effect=fake_factory), \
+                    redirect_stdout(stdout):
+                main(["--base-url", "http://127.0.0.1:8000/v1",
+                      "--model", "mock", "--output", str(output)])
+            result = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(len(result["records"]), 8)
+            self.assertTrue(all(r["raw_model_output"] == raw_answer
+                                for r in result["records"]))
+            self.assertTrue(all(r["answer"] is None and r["status"] == "backend_error"
+                                for r in result["records"]))
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o600)
+            self.assertNotIn(raw_answer, stdout.getvalue())
 
     def test_refuses_raw_answer_output_inside_repository(self):
         with self.assertRaisesRegex(ValueError, "outside repository"):

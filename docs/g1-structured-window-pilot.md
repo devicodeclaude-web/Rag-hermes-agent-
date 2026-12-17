@@ -25,7 +25,13 @@ servis séparément), depuis la racine du dépôt :
 
 Si nécessaire, passer la clé par `RAG_GENERATOR_API_KEY` dans l'environnement,
 jamais dans la commande ou dans une URL. Le fichier de sortie doit être nouveau ;
-il contient les réponses brutes et reçoit dès sa création des permissions `0600`.
+il contient le texte brut de la réponse du modèle (`raw_model_output`), **y
+compris lorsqu'une réponse sans citation est rejetée** (`answer=null`, statut
+`backend_error`). Le fichier reçoit dès sa création des permissions `0600`.
+Une panne de transport ou une réponse HTTP sans contenu textuel décodable laisse
+`raw_model_output=null` ; ne jamais déduire une réponse de ce `null`. La sortie
+standard ne contient que la classification, les comptes et le chemin, jamais
+le texte brut.
 Le dossier parent doit appartenir à l'opérateur et être privé (`0700`), sans
 lien symbolique ; ses ancêtres ne doivent pas être inscriptibles par d'autres
 utilisateurs (un dossier directement sous `/tmp` est donc refusé). Le script

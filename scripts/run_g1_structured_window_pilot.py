@@ -21,11 +21,52 @@ from rag_hermes.answering import answer_from_evidence
 from rag_hermes.g1_audited_candidates import _failure_code
 from rag_hermes.generator import (
     GenerationError, OpenAICompatibleGenerator, StructuredCitedGenerator,
+    _default_transport,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURE = ROOT / "data/fixtures/g1-structured-window-pilot.json"
 DEFAULT_CORPUS = ROOT / "data/generated/hermes_public_documents-human-154.jsonl"
+
+class _CapturingTransport:
+    """Keep only the model's text in memory, including text later rejected."""
+
+    def __init__(self, transport: Callable[..., bytes]) -> None:
+        self.transport = transport
+        self.raw_model_output: str | None = None
+
+    def __call__(self, request, *, timeout: float) -> bytes:
+        self.raw_model_output = None
+        raw = self.transport(request, timeout=timeout)
+        if type(raw) is bytes and len(raw) <= 1_000_000:
+            try:
+                content = json.loads(raw.decode("utf-8"))["choices"][0]["message"]["content"]
+            except (UnicodeDecodeError, ValueError, KeyError, IndexError, TypeError):
+                pass
+            else:
+                if type(content) is str:
+                    self.raw_model_output = content
+        return raw
+
+    def take(self) -> str | None:
+        content, self.raw_model_output = self.raw_model_output, None
+        return content
+
+class _PilotGenerator:
+    def __init__(self, generator: Callable, capture: _CapturingTransport) -> None:
+        self.generator = generator
+        self.capture = capture
+
+    def __call__(self, question: str, evidence: tuple[Chunk, ...]) -> str:
+        self.capture.take()  # A transport failure must not reuse the previous case.
+        return self.generator(question, evidence)
+
+    def take_raw_output(self) -> str | None:
+        return self.capture.take()
+
+def make_pilot_generator(generator_type, *, transport=_default_transport, **kwargs):
+    capture = _CapturingTransport(transport)
+    return _PilotGenerator(generator_type(transport=capture, **kwargs), capture)
 
 
 def require_output_outside_repo(path: Path) -> Path:
@@ -125,6 +166,7 @@ def run_pilot(
                 "pilot_id": case["pilot_id"], "generator": generator_name,
                 "expected": case["expected"], "status": "backend_error",
                 "failure_code": None, "answer": None, "cited_document_ids": [],
+                "raw_model_output": None,
             }
             try:
                 trace = answer_from_evidence(
@@ -138,6 +180,9 @@ def run_pilot(
                 record["status"] = "abstained" if trace.response.abstained else "answered"
                 record["answer"] = trace.response.answer
                 record["cited_document_ids"] = [c.document_id for c in trace.response.citations]
+            take_raw = getattr(generator, "take_raw_output", None)
+            if callable(take_raw):
+                record["raw_model_output"] = take_raw()
             records.append(record)
     return records
 
@@ -159,11 +204,11 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         os.close(parent_fd)
     generators = {
-        "legacy": OpenAICompatibleGenerator(
+        "legacy": make_pilot_generator(OpenAICompatibleGenerator,
             base_url=args.base_url, model=args.model,
             api_key=os.environ.get("RAG_GENERATOR_API_KEY", ""),
         ),
-        "structured": StructuredCitedGenerator(
+        "structured": make_pilot_generator(StructuredCitedGenerator,
             base_url=args.base_url, model=args.model,
             api_key=os.environ.get("RAG_GENERATOR_API_KEY", ""),
         ),
