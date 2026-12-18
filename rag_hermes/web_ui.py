@@ -21,7 +21,8 @@ INDEX_HTML = """<!doctype html>
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .status { min-height: 24px; color: #9fd2ff; white-space: pre-wrap; }
     .answer { line-height: 1.55; white-space: pre-wrap; }
-    .citation { padding: 12px; margin-top: 10px; background: #0d1426; border-left: 3px solid #6d7cff; overflow-wrap: anywhere; }
+    .citation, .web-answer { padding: 12px; margin-top: 10px; background: #0d1426; border-left: 3px solid #6d7cff; overflow-wrap: anywhere; }
+    .web-source { color: #aebbd6; overflow-wrap: anywhere; }
     .warning { color: #ffd27d; font-size: .92rem; }
     @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } section { padding: 14px; } }
   </style>
@@ -61,9 +62,9 @@ INDEX_HTML = """<!doctype html>
 
   <section aria-labelledby="conversation-title">
     <h2 id="conversation-title">3. Conversation (prototype local)</h2>
-    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
+    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. La recherche web est un mode distinct : la question est envoyée au moteur de recherche configuré, sans documents privés ni historique. Ce mode est disponible seulement si RAG_WEBSEARCH_BASE_URL, RAG_WEB_ANSWERER_BASE_URL et RAG_WEB_ANSWERER_MODEL sont configurés ; ses sources ne sont pas des citations documentaires. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
     <form id="conversation-form">
-      <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="auto">Auto : documents d'abord</option><option value="general">Chat général, sans sources</option></select></label>
+      <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="auto">Auto : documents d'abord</option><option value="general">Chat général, sans sources</option><option value="websearch">Recherche web, sources non vérifiées</option></select></label>
       <label><input id="conversation-general-fallback" type="checkbox" disabled>En mode Auto, autoriser le repli en chat général sans sources après une abstention documentaire</label>
       <label>Question<textarea id="conversation-question" required maxlength="4000" placeholder="Comment installer Hermes ?"></textarea></label>
       <label><input id="conversation-follow-up" type="checkbox">Question de suivi liée à la précédente</label>
@@ -262,9 +263,9 @@ APP_JS = """\
   byId('conversation-new').addEventListener('click', startNewConversation);
   byId('conversation-mode').addEventListener('change', () => {
     const mode = byId('conversation-mode').value;
-    const general = mode === 'general';
-    byId('conversation-follow-up').disabled = general;
-    byId('conversation-standalone').disabled = general;
+    const documentary = mode === 'documents' || mode === 'auto';
+    byId('conversation-follow-up').disabled = !documentary;
+    byId('conversation-standalone').disabled = !documentary;
     byId('conversation-general-fallback').disabled = mode !== 'auto';
     return startNewConversation();
   });
@@ -303,7 +304,8 @@ APP_JS = """\
     const controller = new AbortController();
     controller.done = new Promise(resolve => { controller.finish = resolve; });
     activeConversationRequest = controller;
-    byId('conversation-status').textContent = mode === 'general' ? 'Chat en cours…' : 'Recherche en cours…';
+    byId('conversation-status').textContent = mode === 'general' ? 'Chat en cours…'
+      : (mode === 'websearch' ? 'Recherche web en cours…' : 'Recherche en cours…');
     try {
       if (pendingClosures.size || retiringRequests.size) {
         await retryClosures(tokenAtStart, identityAtStart, controller);
@@ -312,8 +314,8 @@ APP_JS = """\
       const result = await post('/api/conversations', {
         mode, question,
         conversation_id: conversationId,
-        follow_up: mode !== 'general' && byId('conversation-follow-up').checked,
-        standalone_question: mode !== 'general' && byId('conversation-follow-up').checked
+        follow_up: (mode === 'documents' || mode === 'auto') && byId('conversation-follow-up').checked,
+        standalone_question: (mode === 'documents' || mode === 'auto') && byId('conversation-follow-up').checked
           ? (byId('conversation-standalone').value.trim() || null) : null,
         allow_general_fallback: mode === 'auto' && byId('conversation-general-fallback').checked
       }, controller.signal);
@@ -330,16 +332,18 @@ APP_JS = """\
         throw new Error('Mode de réponse inconnu.');
       }
       const replyStatus = resolvedMode === 'general' ? 'Réponse générale, sans sources.'
-        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
+        : resolvedMode === 'websearch'
+          ? (result.response.abstained ? 'Aucun résultat web.' : 'Réponse web, sans citations documentaires.')
+          : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
       conversationId = result.conversation_id;
       const article = document.createElement('article');
-      article.className = 'citation';
+      article.className = mode === 'websearch' ? 'web-answer' : 'citation';
       const heading = document.createElement('strong');
       heading.textContent = `Tour ${result.turn_index} — ${question}`;
       const answer = document.createElement('p');
       answer.textContent = result.response.answer;
       article.append(heading, answer);
-      if (mode === 'auto') {
+      if (mode === 'auto' || mode === 'websearch') {
         const origin = document.createElement('p');
         origin.textContent = replyStatus;
         article.append(origin);
@@ -353,6 +357,14 @@ APP_JS = """\
         const source = document.createElement('p');
         source.textContent = `${citation.document_id} — ${citation.source_uri} : ${citation.quote}`;
         article.append(source);
+      }
+      if (mode === 'websearch') {
+        for (const source of result.web_sources || []) {
+          const item = document.createElement('p');
+          item.className = 'web-source';
+          item.textContent = `Source web (non vérifiée) : ${source.title} — ${source.url}`;
+          article.append(item);
+        }
       }
       byId('conversation-messages').append(article);
       byId('conversation-question').value = '';
