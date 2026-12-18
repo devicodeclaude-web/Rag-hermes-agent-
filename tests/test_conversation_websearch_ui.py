@@ -64,8 +64,11 @@ const get = id => document.getElementById(id);
 
 class ConversationWebSearchUiTests(unittest.TestCase):
     def test_explicit_websearch_separates_untrusted_web_sources_from_document_citations(self):
+        self.assertIn('<input id="token" type="password"', INDEX_HTML)
         self.assertIn('<option value="documents" selected>', INDEX_HTML)
         self.assertIn('<option value="websearch">', INDEX_HTML)
+        self.assertIn('la question est envoyée au moteur de recherche configuré ; si des résultats existent, la question, leurs titres, URL et extraits sont aussi transmis au modèle de synthèse configuré', INDEX_HTML)
+        self.assertIn('changer de jeton efface l’écran mais ne ferme pas l’ancienne session côté serveur', INDEX_HTML)
         run = subprocess.run(["node", "-e", _NODE_TEST], input=APP_JS,
                              text=True, capture_output=True, timeout=10, check=False)
         self.assertEqual(run.returncode, 0, run.stderr)

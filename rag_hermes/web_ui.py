@@ -36,6 +36,7 @@ INDEX_HTML = """<!doctype html>
   <section aria-labelledby="token-title">
     <h2 id="token-title">Jeton d'accès</h2>
     <label>Jeton porteur (Authorization: Bearer …)<input id="token" type="password" autocomplete="off" placeholder="collez votre jeton"></label>
+    <p class="warning">Avant de changer de jeton, utilisez « Nouvelle conversation » : changer de jeton efface l’écran mais ne ferme pas l’ancienne session côté serveur. Si la fermeture échoue, son état reste réservé à l’ancien utilisateur.</p>
   </section>
 
   <section aria-labelledby="document-title">
@@ -62,7 +63,7 @@ INDEX_HTML = """<!doctype html>
 
   <section aria-labelledby="conversation-title">
     <h2 id="conversation-title">3. Conversation (prototype local)</h2>
-    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. La recherche web est un mode distinct : la question est envoyée au moteur de recherche configuré, sans documents privés ni historique. Ce mode est disponible seulement si RAG_WEBSEARCH_BASE_URL, RAG_WEB_ANSWERER_BASE_URL et RAG_WEB_ANSWERER_MODEL sont configurés ; ses sources ne sont pas des citations documentaires. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
+    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. La recherche web est un mode distinct : la question est envoyée au moteur de recherche configuré ; si des résultats existent, la question, leurs titres, URL et extraits sont aussi transmis au modèle de synthèse configuré, sans documents privés ni historique. Ce mode est disponible seulement si RAG_WEBSEARCH_BASE_URL, RAG_WEB_ANSWERER_BASE_URL et RAG_WEB_ANSWERER_MODEL sont configurés ; ses sources ne sont pas des citations documentaires. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
     <form id="conversation-form">
       <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="auto">Auto : documents d'abord</option><option value="general">Chat général, sans sources</option><option value="websearch">Recherche web, sources non vérifiées</option></select></label>
       <label><input id="conversation-general-fallback" type="checkbox" disabled>En mode Auto, autoriser le repli en chat général sans sources après une abstention documentaire</label>
