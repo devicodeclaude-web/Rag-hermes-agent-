@@ -61,7 +61,7 @@ INDEX_HTML = """<!doctype html>
 
   <section aria-labelledby="conversation-title">
     <h2 id="conversation-title">3. Conversation (prototype local)</h2>
-    <p class="warning">Mémoire temporaire du serveur. Choisissez explicitement Documents ou Chat général : aucun basculement automatique. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL, ne lit aucun document et n'utilise pas l'historique pour répondre. Pas de reformulation automatique.</p>
+    <p class="warning">Mémoire temporaire du serveur. Choisissez explicitement Documents ou Chat général : aucun basculement automatique. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL, ne lit aucun document et n'utilise pas l'historique pour répondre. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question effectivement recherchée est affichée sous la réponse.</p>
     <form id="conversation-form">
       <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="general">Chat général, sans sources</option></select></label>
       <label>Question<textarea id="conversation-question" required maxlength="4000" placeholder="Comment installer Hermes ?"></textarea></label>
@@ -328,6 +328,11 @@ APP_JS = """\
       const answer = document.createElement('p');
       answer.textContent = result.response.answer;
       article.append(heading, answer);
+      if (result.retrieval_question) {
+        const searched = document.createElement('p');
+        searched.textContent = `Question recherchée : ${result.retrieval_question}`;
+        article.append(searched);
+      }
       for (const citation of result.response.citations) {
         const source = document.createElement('p');
         source.textContent = `${citation.document_id} — ${citation.source_uri} : ${citation.quote}`;
