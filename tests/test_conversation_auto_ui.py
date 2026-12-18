@@ -114,6 +114,7 @@ const get = id => document.getElementById(id);
 
 class ConversationAutoUiTests(unittest.TestCase):
     def test_auto_is_explicit_and_never_falls_back_by_default(self):
+        self.assertIn('la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire', INDEX_HTML)
         self.assertIn('<option value="documents" selected>', INDEX_HTML)
         self.assertIn('<option value="auto">', INDEX_HTML)
         self.assertIn('id="conversation-general-fallback" type="checkbox" disabled', INDEX_HTML)

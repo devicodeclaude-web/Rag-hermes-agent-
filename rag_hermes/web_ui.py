@@ -61,7 +61,7 @@ INDEX_HTML = """<!doctype html>
 
   <section aria-labelledby="conversation-title">
     <h2 id="conversation-title">3. Conversation (prototype local)</h2>
-    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question effectivement recherchée est affichée sous la réponse.</p>
+    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
     <form id="conversation-form">
       <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="auto">Auto : documents d'abord</option><option value="general">Chat général, sans sources</option></select></label>
       <label><input id="conversation-general-fallback" type="checkbox" disabled>En mode Auto, autoriser le repli en chat général sans sources après une abstention documentaire</label>
