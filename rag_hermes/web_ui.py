@@ -325,6 +325,12 @@ APP_JS = """\
         return;
       }
       if (epoch !== conversationEpoch || tokenAtStart !== byId('token').value) return;
+      const resolvedMode = mode === 'auto' ? result.resolved_mode : mode;
+      if (mode === 'auto' && resolvedMode !== 'documents' && resolvedMode !== 'general') {
+        throw new Error('Mode de réponse inconnu.');
+      }
+      const replyStatus = resolvedMode === 'general' ? 'Réponse générale, sans sources.'
+        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
       conversationId = result.conversation_id;
       const article = document.createElement('article');
       article.className = 'citation';
@@ -333,6 +339,11 @@ APP_JS = """\
       const answer = document.createElement('p');
       answer.textContent = result.response.answer;
       article.append(heading, answer);
+      if (mode === 'auto') {
+        const origin = document.createElement('p');
+        origin.textContent = replyStatus;
+        article.append(origin);
+      }
       if (result.retrieval_question) {
         const searched = document.createElement('p');
         searched.textContent = `Question recherchée : ${result.retrieval_question}`;
@@ -346,10 +357,7 @@ APP_JS = """\
       byId('conversation-messages').append(article);
       byId('conversation-question').value = '';
       byId('conversation-standalone').value = '';
-      byId('conversation-status').textContent = mode === 'general' ||
-        (mode === 'auto' && result.resolved_mode === 'general')
-        ? 'Réponse générale, sans sources.'
-        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
+      byId('conversation-status').textContent = replyStatus;
     } catch (error) {
       if (controller.closeOnCompletion && identityAtStart === identityEpoch &&
           tokenAtStart === byId('token').value) {

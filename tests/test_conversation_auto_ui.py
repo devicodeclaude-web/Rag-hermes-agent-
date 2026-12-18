@@ -87,14 +87,26 @@ const get = id => document.getElementById(id);
   await get('conversation-form').events.submit({preventDefault() {}, currentTarget: get('conversation-form')});
   assert.equal(calls[0].body.allow_general_fallback, true);
   assert.equal(get('conversation-status').textContent, 'Réponse générale, sans sources.');
-  assert.equal(get('conversation-messages').children[0].children.length, 2);
+  const first = get('conversation-messages').children[0];
+  assert.equal(first.children[2].textContent, 'Réponse générale, sans sources.');
 
+  get('conversation-general-fallback').checked = false;
+  get('conversation-question').value = 'Un autre fait inconnu';
+  await get('conversation-form').events.submit({preventDefault() {}, currentTarget: get('conversation-form')});
+  assert.equal(calls[1].body.allow_general_fallback, false);
+  assert.equal(get('conversation-status').textContent, 'Abstention documentaire.');
+  assert.equal(first.children[2].textContent, 'Réponse générale, sans sources.',
+               'earlier general answer lost its provenance after a documentary turn');
+  assert.equal(get('conversation-messages').children[1].children[2].textContent,
+               'Abstention documentaire.');
+
+  get('conversation-general-fallback').checked = true;
   await get('conversation-new').events.click();
   assert.equal(get('conversation-general-fallback').checked, false,
                'consent persisted into a new conversation');
   get('conversation-question').value = 'Autre fait inconnu';
   await get('conversation-form').events.submit({preventDefault() {}, currentTarget: get('conversation-form')});
-  assert.equal(calls[2].body.allow_general_fallback, false);
+  assert.equal(calls[3].body.allow_general_fallback, false);
   assert.equal(get('conversation-status').textContent, 'Abstention documentaire.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
 """
