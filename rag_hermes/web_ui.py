@@ -61,9 +61,10 @@ INDEX_HTML = """<!doctype html>
 
   <section aria-labelledby="conversation-title">
     <h2 id="conversation-title">3. Conversation (prototype local)</h2>
-    <p class="warning">Mémoire temporaire du serveur. Choisissez explicitement Documents ou Chat général : aucun basculement automatique. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL, ne lit aucun document et n'utilise pas l'historique pour répondre. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question effectivement recherchée est affichée sous la réponse.</p>
+    <p class="warning">Mémoire temporaire du serveur. Documents reste le mode par défaut. Auto cherche d'abord dans les documents ; le repli en chat général exige une autorisation explicite et ne transmet ni document ni historique au chat. Le chat général nécessite RAG_CHAT_BASE_URL et RAG_CHAT_MODEL. Si un reformulateur est configuré, la question de suivi peut être reformulée pour la recherche ; la question différente utilisée pour la recherche est affichée uniquement si la réponse reste documentaire.</p>
     <form id="conversation-form">
-      <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="general">Chat général, sans sources</option></select></label>
+      <label>Mode<select id="conversation-mode"><option value="documents" selected>Documents et citations</option><option value="auto">Auto : documents d'abord</option><option value="general">Chat général, sans sources</option></select></label>
+      <label><input id="conversation-general-fallback" type="checkbox" disabled>En mode Auto, autoriser le repli en chat général sans sources après une abstention documentaire</label>
       <label>Question<textarea id="conversation-question" required maxlength="4000" placeholder="Comment installer Hermes ?"></textarea></label>
       <label><input id="conversation-follow-up" type="checkbox">Question de suivi liée à la précédente</label>
       <label>Question autonome pour la recherche (facultative pour un suivi)<textarea id="conversation-standalone" maxlength="4000" placeholder="Ex. Avec quel outil installer Hermes ?"></textarea></label>
@@ -234,6 +235,7 @@ APP_JS = """\
     byId('conversation-messages').replaceChildren();
     byId('conversation-question').value = '';
     byId('conversation-follow-up').checked = false;
+    byId('conversation-general-fallback').checked = false;
     byId('conversation-standalone').value = '';
     byId('conversation-status').textContent = 'Nouvelle conversation.';
     byId('conversation-form').querySelector('button').disabled = false;
@@ -259,9 +261,11 @@ APP_JS = """\
   };
   byId('conversation-new').addEventListener('click', startNewConversation);
   byId('conversation-mode').addEventListener('change', () => {
-    const general = byId('conversation-mode').value === 'general';
+    const mode = byId('conversation-mode').value;
+    const general = mode === 'general';
     byId('conversation-follow-up').disabled = general;
     byId('conversation-standalone').disabled = general;
+    byId('conversation-general-fallback').disabled = mode !== 'auto';
     return startNewConversation();
   });
   const resetIdentity = () => {
@@ -308,9 +312,10 @@ APP_JS = """\
       const result = await post('/api/conversations', {
         mode, question,
         conversation_id: conversationId,
-        follow_up: mode === 'documents' && byId('conversation-follow-up').checked,
-        standalone_question: mode === 'documents' && byId('conversation-follow-up').checked
-          ? (byId('conversation-standalone').value.trim() || null) : null
+        follow_up: mode !== 'general' && byId('conversation-follow-up').checked,
+        standalone_question: mode !== 'general' && byId('conversation-follow-up').checked
+          ? (byId('conversation-standalone').value.trim() || null) : null,
+        allow_general_fallback: mode === 'auto' && byId('conversation-general-fallback').checked
       }, controller.signal);
       if (controller.closeOnCompletion) {
         if (identityAtStart === identityEpoch && tokenAtStart === byId('token').value) {
@@ -320,6 +325,12 @@ APP_JS = """\
         return;
       }
       if (epoch !== conversationEpoch || tokenAtStart !== byId('token').value) return;
+      const resolvedMode = mode === 'auto' ? result.resolved_mode : mode;
+      if (mode === 'auto' && resolvedMode !== 'documents' && resolvedMode !== 'general') {
+        throw new Error('Mode de réponse inconnu.');
+      }
+      const replyStatus = resolvedMode === 'general' ? 'Réponse générale, sans sources.'
+        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
       conversationId = result.conversation_id;
       const article = document.createElement('article');
       article.className = 'citation';
@@ -328,6 +339,11 @@ APP_JS = """\
       const answer = document.createElement('p');
       answer.textContent = result.response.answer;
       article.append(heading, answer);
+      if (mode === 'auto') {
+        const origin = document.createElement('p');
+        origin.textContent = replyStatus;
+        article.append(origin);
+      }
       if (result.retrieval_question) {
         const searched = document.createElement('p');
         searched.textContent = `Question recherchée : ${result.retrieval_question}`;
@@ -341,9 +357,7 @@ APP_JS = """\
       byId('conversation-messages').append(article);
       byId('conversation-question').value = '';
       byId('conversation-standalone').value = '';
-      byId('conversation-status').textContent = mode === 'general'
-        ? 'Réponse générale, sans sources.'
-        : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
+      byId('conversation-status').textContent = replyStatus;
     } catch (error) {
       if (controller.closeOnCompletion && identityAtStart === identityEpoch &&
           tokenAtStart === byId('token').value) {
