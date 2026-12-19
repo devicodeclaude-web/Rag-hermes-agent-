@@ -21,7 +21,7 @@ INDEX_HTML = """<!doctype html>
     .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
     .status { min-height: 24px; color: #9fd2ff; white-space: pre-wrap; }
     .answer { line-height: 1.55; white-space: pre-wrap; }
-    .citation, .web-answer { padding: 12px; margin-top: 10px; background: #0d1426; border-left: 3px solid #6d7cff; overflow-wrap: anywhere; }
+    .citation, .web-answer, .general-answer { padding: 12px; margin-top: 10px; background: #0d1426; border-left: 3px solid #6d7cff; overflow-wrap: anywhere; }
     .web-source { color: #aebbd6; overflow-wrap: anywhere; }
     .warning { color: #ffd27d; font-size: .92rem; }
     @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } section { padding: 14px; } }
@@ -338,13 +338,14 @@ APP_JS = """\
           : (result.response.abstained ? 'Abstention documentaire.' : 'Réponse citée.');
       conversationId = result.conversation_id;
       const article = document.createElement('article');
-      article.className = mode === 'websearch' ? 'web-answer' : 'citation';
+      article.className = resolvedMode === 'websearch' ? 'web-answer'
+        : (resolvedMode === 'general' ? 'general-answer' : 'citation');
       const heading = document.createElement('strong');
       heading.textContent = `Tour ${result.turn_index} — ${question}`;
       const answer = document.createElement('p');
       answer.textContent = result.response.answer;
       article.append(heading, answer);
-      if (mode === 'auto' || mode === 'websearch') {
+      if (mode === 'auto' || mode === 'websearch' || mode === 'general') {
         const origin = document.createElement('p');
         origin.textContent = replyStatus;
         article.append(origin);
