@@ -190,7 +190,9 @@ issus du jeton courant. Le service RAG revérifie les ACL et la provenance des
 candidats à chaque tour ; aucune ancienne réponse ni citation n'est injectée au
 modèle ou dans une nouvelle requête. Une session d'autrui ou sous un autre niveau
 d'accès répond 404 sans révéler son existence. Les réponses et leurs citations
-sont affichées par tour dans la page sans insertion HTML dynamique. Changer de
+sont affichées par tour dans la page sans insertion HTML dynamique. Chaque tour
+issu du chat général (explicite ou repli Auto) conserve la mention « sans sources »
+et n'est pas présenté comme citation documentaire. Changer de
 jeton annule les requêtes UI en cours et efface les réponses, citations et
 brouillons locaux ; une annulation navigateur n'annule pas nécessairement une
 écriture déjà reçue par le serveur.
