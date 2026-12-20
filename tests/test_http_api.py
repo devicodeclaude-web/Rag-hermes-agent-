@@ -160,6 +160,32 @@ class HttpApiTests(unittest.TestCase):
         self.assertFalse(answer["abstained"])
         self.assertIn("pipx install hermes-agent", answer["answer"])
 
+    def test_nonempty_document_with_empty_or_broken_chunker_is_backend_failure(self) -> None:
+        def broken_type(_document: Document) -> list:
+            raise TypeError("component-local failure detail")
+
+        for name, chunker in (
+            ("empty", lambda _document: []),
+            ("invalid_chunker_settings", lambda document: chunk_document(document, max_tokens=0)),
+            ("broken_tokenizer_shape", lambda _document: {}["input_ids"]),
+            ("broken_chunker_type", broken_type),
+        ):
+            with self.subTest(name=name):
+                app = make_app(RagService(chunker=chunker), authenticator=SHARED_AUTHENTICATOR)
+                status, _, response = request(
+                    app, "POST", "/api/documents", {"document": _document()}
+                )
+                self.assertEqual(status, "502 Bad Gateway")
+                self.assertEqual(response, {"error": "backend_error"})
+
+    def test_blank_document_still_fails_as_bad_client_request(self) -> None:
+        app = make_app(RagService(), authenticator=SHARED_AUTHENTICATOR)
+        status, _, response = request(
+            app, "POST", "/api/documents", {"document": _document(content="   ")}
+        )
+        self.assertEqual(status, "400 Bad Request")
+        self.assertEqual(response, {"error": "invalid_request"})
+
     def test_missing_bearer_token_is_unauthorized(self) -> None:
         status, headers, response = request(
             self.app,
