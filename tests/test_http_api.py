@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from io import BytesIO
 import json
 from pathlib import Path
@@ -15,7 +16,7 @@ from rag_hermes.http_api import make_app
 from rag_hermes.generator import (
     GenerationError, OpenAICompatibleGenerator, StructuredCitedGenerator,
 )
-from rag_hermes.ingestion import Document
+from rag_hermes.ingestion import Document, chunk_document
 from rag_hermes.reranker_budget import RerankerBudgetExceeded
 from rag_hermes.retrieval import CanonicalAclError
 from rag_hermes.service import RagService
@@ -132,6 +133,32 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(answer_status, "200 OK")
         self.assertFalse(answered["abstained"])
         self.assertEqual(answered["citations"][0]["document_id"], "guide-installation")
+
+    def test_bad_injected_chunker_is_backend_failure_not_bad_client_request(self) -> None:
+        calls = 0
+
+        def chunker(document):
+            nonlocal calls
+            calls += 1
+            chunk = chunk_document(document)[0]
+            return [chunk] if calls == 1 else [replace(chunk, text="forged passage")]
+
+        app = make_app(RagService(chunker=chunker), authenticator=SHARED_AUTHENTICATOR)
+        status, _, _ = request(app, "POST", "/api/documents", {"document": _document()})
+        self.assertEqual(status, "201 Created")
+        status, headers, response = request(
+            app, "POST", "/api/documents",
+            {"document": _document(doc_version=2, content="Updated Hermes installation guide")},
+        )
+        self.assertEqual(status, "502 Bad Gateway")
+        self.assertEqual(response, {"error": "backend_error"})
+        self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
+        status, _, answer = request(
+            app, "POST", "/api/questions", {"question": "Comment installer Hermes ?"},
+        )
+        self.assertEqual(status, "200 OK")
+        self.assertFalse(answer["abstained"])
+        self.assertIn("pipx install hermes-agent", answer["answer"])
 
     def test_missing_bearer_token_is_unauthorized(self) -> None:
         status, headers, response = request(
