@@ -47,6 +47,24 @@ modèle ou de la personne qui programme (Claude, ChatGPT, Codex, humain).
 - La bascule de thème à deux états du prototype devient un choix à trois états
   (système inclus), conformément aux exigences de la tranche.
 
+### Corrigé après revue visuelle (même tranche)
+
+- **768–1099 px : conversation écrasée.** La grille à trois colonnes
+  (navigation + conversation + sources) réduisait le fil à environ 200 px, texte
+  haché et commandes tronquées. Le panneau de sources ne prend désormais sa
+  propre colonne qu'à partir de 1100 px ; en dessous il se superpose, avec un
+  voile de fermeture. Verrouillé par un test navigateur : largeur utile du fil
+  ≥ 360 px à 768, 1024, 1280 et 1920 px.
+- **Bascule de navigation visible sur desktop** alors que la colonne l'était
+  déjà, et en-tête mobile sur trois lignes. La bascule est maintenant réservée
+  aux écrans < 680 px (test dédié) et l'en-tête mobile tient en deux lignes
+  compactes.
+- Titre d'accueil : `text-wrap: balance` pour éviter le « ? » seul sur sa ligne
+  à 320 px.
+
+Ces trois défauts étaient invisibles pour les tests existants : ils ont été
+trouvés en regardant les captures. Un test vert ne vaut pas une revue visuelle.
+
 ### Non livré, volontairement
 
 Aucun appel réseau, aucun adaptateur HTTP, aucune persistance, aucune police

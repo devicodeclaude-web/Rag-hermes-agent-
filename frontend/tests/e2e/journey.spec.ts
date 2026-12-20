@@ -89,6 +89,23 @@ test('la bascule de navigation n’apparaît que sur petit écran', async ({ pag
   await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeInViewport();
 });
 
+test('la colonne de conversation reste lisible quand les sources sont ouvertes', async ({ page }) => {
+  // Garde contre l'écrasement : une grille à trois colonnes sur un écran étroit
+  // ne doit pas réduire le fil de conversation à une bande illisible.
+  for (const width of [768, 1024, 1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await page.getByRole('textbox', { name: 'Votre question' }).fill('Comment Hermes relie-t-il mes documents ?');
+    await page.getByRole('button', { name: 'Envoyer' }).click();
+    await page.getByRole('button', { name: 'Voir la source fictive' }).click();
+    await expect(page.getByRole('complementary', { name: 'Sources de démonstration' })).toBeVisible();
+
+    const main = await page.locator('.app__main').boundingBox();
+    expect(main, `zone principale introuvable à ${width}px`).not.toBeNull();
+    expect(main!.width, `fil de conversation écrasé à ${width}px`).toBeGreaterThanOrEqual(360);
+  }
+});
+
 test('les cibles tactiles interactives respectent 44 px CSS', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');

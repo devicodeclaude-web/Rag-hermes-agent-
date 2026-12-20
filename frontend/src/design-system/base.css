@@ -189,7 +189,18 @@ textarea {
 }
 
 .app--sources .app__body {
-  grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr) 320px;
+  grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr);
+}
+
+/*
+ * Le panneau de sources ne prend sa propre colonne qu'à partir de 1100 px :
+ * en dessous, navigation + sources laisseraient une bande de conversation
+ * illisible, donc il se superpose au contenu.
+ */
+@media (min-width: 1100px) {
+  .app--sources .app__body {
+    grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr) 320px;
+  }
 }
 
 .app__nav {
@@ -293,6 +304,7 @@ textarea {
 
 .welcome h1 {
   font-size: clamp(24px, 4vw, 38px);
+  text-wrap: balance;
 }
 
 .welcome__lead {
@@ -443,6 +455,10 @@ textarea {
 /* ---------- Sources ---------- */
 
 .sources {
+  position: fixed;
+  inset: var(--hermes-header-height) 0 0 auto;
+  z-index: 3;
+  width: min(360px, 92vw);
   display: flex;
   flex-direction: column;
   gap: var(--hermes-space-2);
@@ -451,6 +467,29 @@ textarea {
   background: var(--hermes-color-surface);
   overflow-y: auto;
   min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .sources {
+    position: static;
+    width: auto;
+  }
+
+  .sources__scrim {
+    display: none;
+  }
+}
+
+/* Voile du panneau superposé : il signale que la conversation passe au second
+   plan et offre une zone de fermeture au pointeur. */
+.sources__scrim {
+  position: fixed;
+  inset: var(--hermes-header-height) 0 0 0;
+  z-index: 2;
+  border: 0;
+  background: var(--hermes-color-background);
+  opacity: 0.55;
+  cursor: pointer;
 }
 
 .sources__head {
@@ -539,6 +578,7 @@ textarea {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 3;
+    width: auto;
     max-height: 70dvh;
     border-left: 0;
     border-top: 1px solid var(--hermes-color-border);

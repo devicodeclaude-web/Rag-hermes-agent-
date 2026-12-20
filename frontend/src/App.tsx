@@ -149,7 +149,15 @@ export function App() {
           )}
         </main>
         {sourcesOpen && reply?.kind === 'answer' && (
-          <SourcesPanel sources={reply.sources} onClose={() => setSourcesOpen(false)} />
+          <>
+            <button
+              type="button"
+              className="sources__scrim"
+              aria-label="Fermer le panneau de sources"
+              onClick={() => setSourcesOpen(false)}
+            />
+            <SourcesPanel sources={reply.sources} onClose={() => setSourcesOpen(false)} />
+          </>
         )}
       </div>
     </div>
