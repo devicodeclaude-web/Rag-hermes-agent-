@@ -177,6 +177,23 @@ class RagServiceTests(unittest.TestCase):
         self.assertEqual(service._document_owners[("alpha", "guide-installation")], "alice")
         self.assertEqual(len(service._chunks), 1)
 
+    def test_memory_chunk_ids_are_not_global_across_documents(self) -> None:
+        def chunker(document):
+            return [replace(chunk_document(document)[0], chunk_id="shared-id")]
+
+        service = RagService(chunker=chunker, top_k=2,
+                             generator=lambda _question, _chunks: "Voir [S1] et [S2].")
+        first = replace(self.document, document_id="first",
+                        content="Hermes installation configuration with pipx.")
+        second = replace(self.document, document_id="second",
+                         content="Hermes installation configuration via config.")
+        service.import_document(first, context=self.context)
+        service.import_document(second, context=self.context)
+        response = service.answer("Hermes installation configuration", context=self.context)
+        self.assertEqual(len(response.citations), 2)
+        self.assertEqual({citation.chunk_id for citation in response.citations}, {"shared-id"})
+        self.assertEqual({citation.document_id for citation in response.citations}, {"first", "second"})
+
     def test_import_then_question_returns_grounded_answer_and_citation(self) -> None:
         service = RagService()
 

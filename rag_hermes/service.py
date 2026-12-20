@@ -19,6 +19,10 @@ from .retrieval import CanonicalAclSearch, LexicalRetriever, SearchResult
 # Ils restent reexportes ici pour les appelants historiques.
 
 
+class ImportEvidenceError(ValueError):
+    """The configured chunker contradicted the source document (server fault)."""
+
+
 @dataclass(frozen=True)
 class ImportResult:
     document_id: str
@@ -54,27 +58,27 @@ def _validated_memory_chunks(document: Document, digest: str, chunks: list[Chunk
               "classification", "doc_version", "acl_version", "allowed_groups", "allowed_users")
     for chunk in chunks:
         if type(chunk) is not Chunk:
-            raise ValueError("chunk must be a plain Chunk")
+            raise ImportEvidenceError("chunk must be a plain Chunk")
         if any(type(getattr(chunk, name)) is not type(getattr(document, name))
                or getattr(chunk, name) != getattr(document, name) for name in fields):
-            raise ValueError("chunk conflicts with its source document")
+            raise ImportEvidenceError("chunk conflicts with its source document")
         if any(type(getattr(chunk, name)) is not tuple
                or any(type(item) is not str for item in getattr(chunk, name))
                for name in ("allowed_groups", "allowed_users")):
-            raise ValueError("chunk ACL must contain plain strings")
+            raise ImportEvidenceError("chunk ACL must contain plain strings")
         if any(type(getattr(chunk, name)) is not str for name in
                ("chunk_id", "text", "source_sha", "content_hash", "section",
                 "tokenizer_name", "tokenizer_revision")):
-            raise ValueError("chunk string fields must be plain strings")
+            raise ImportEvidenceError("chunk string fields must be plain strings")
         if any(type(getattr(chunk, name)) is not int for name in
                ("start_offset", "end_offset", "token_count")):
-            raise ValueError("chunk offsets and token count must be plain integers")
+            raise ImportEvidenceError("chunk offsets and token count must be plain integers")
         if (not chunk.chunk_id or chunk.chunk_id in seen_ids
             or chunk.source_sha != digest
             or chunk.content_hash not in ("", digest)
             or not 0 <= chunk.start_offset < chunk.end_offset <= len(document.content)
             or document.content[chunk.start_offset:chunk.end_offset] != chunk.text):
-            raise ValueError("chunk text or provenance does not match its source document")
+            raise ImportEvidenceError("chunk text or provenance does not match its source document")
         # Chunk is frozen, but an injected callback can still use object.__setattr__.
         # Store a separate object so later callback mutations cannot alter evidence.
         verified.append(replace(chunk))
@@ -148,7 +152,7 @@ class RagService:
             snapshot, digest = _memory_document_snapshot(document)
         chunks = self._chunker(document)
         if self._repository is None and type(chunks) is not list:
-            raise ValueError("an import must carry a list of passages")
+            raise ImportEvidenceError("an import must carry a list of passages")
         if not chunks:
             raise ValueError("an import must carry at least one passage")
         if self._repository is not None:

@@ -23,7 +23,7 @@ from .write_approval import (
 )
 from .reranker_budget import RerankerBudgetExceeded
 from .retrieval import CanonicalAclError
-from .service import RagService
+from .service import ImportEvidenceError, RagService
 from .web_ui import APP_JS, INDEX_HTML
 
 _MAX_BODY_BYTES = 1_000_000
@@ -378,6 +378,14 @@ def make_app(service: RagService, *, authenticator,
             # AVANT la famille ValueError, un dépassement de budget décidé par
             # le serveur (paire trop longue pour le cross-encodeur) serait rendu
             # « 400 invalid_request » et imputé au client.
+            return _json_response(
+                start_response,
+                "502 Bad Gateway",
+                {"error": "backend_error"},
+            )
+        except ImportEvidenceError:
+            # Le chunker configuré a contredit le document source : panne du
+            # composant serveur, jamais une requête client invalide.
             return _json_response(
                 start_response,
                 "502 Bad Gateway",
