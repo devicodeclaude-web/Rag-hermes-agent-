@@ -17,8 +17,11 @@ type Props = {
   asked: string;
   reply: DemoReply | null;
   error: string;
+  /** Message d'aide (question vide), distinct d'une panne. */
+  hint: string;
   question: string;
   scenario: DemoScenario;
+  sourcesOpen: boolean;
   onQuestionChange: (value: string) => void;
   onScenarioChange: (value: DemoScenario) => void;
   onSubmit: () => void;
@@ -27,8 +30,20 @@ type Props = {
 
 const SUGGESTIONS = ['Analyser un document', 'Explorer mes connaissances', 'Préparer une synthèse', 'Rédiger une note'];
 
-export function HomeScreen(props: Props) {
-  const { phase, asked, reply, error, question, scenario } = props;
+export function HomeScreen({
+  phase,
+  asked,
+  reply,
+  error,
+  hint,
+  question,
+  scenario,
+  sourcesOpen,
+  onQuestionChange,
+  onScenarioChange,
+  onSubmit,
+  onOpenSources,
+}: Props) {
   const busy = phase === 'waiting' || phase === 'loading';
   const started = Boolean(asked);
 
@@ -43,11 +58,7 @@ export function HomeScreen(props: Props) {
             <ul className="welcome__tiles">
               {SUGGESTIONS.map((label) => (
                 <li key={label}>
-                  <button
-                    type="button"
-                    className="tile"
-                    onClick={() => props.onQuestionChange(label)}
-                  >
+                  <button type="button" className="tile" onClick={() => onQuestionChange(label)}>
                     {label}
                   </button>
                 </li>
@@ -58,10 +69,12 @@ export function HomeScreen(props: Props) {
 
         {started && <h1 className="visually-hidden">Que souhaitez-vous explorer aujourd’hui ?</h1>}
 
-        <p className="turn__phase" role="status" aria-live="polite">{PHASE_LABEL[phase]}</p>
+        <p className="turn__phase" role="status" aria-live="polite">
+          {hint || PHASE_LABEL[phase]}
+        </p>
 
         {started && (
-          <article className="turn">
+          <article className="turn" aria-busy={busy}>
             <p className="turn__question">{asked}</p>
             {busy && (
               <div className="turn__skeleton" aria-hidden="true">
@@ -74,7 +87,13 @@ export function HomeScreen(props: Props) {
                 <p className="turn__author"><span aria-hidden="true">✳</span> Hermes · simulation</p>
                 <p>{reply.text}</p>
                 {reply.kind === 'answer' && (
-                  <button type="button" className="button button--quiet" onClick={props.onOpenSources}>
+                  <button
+                    type="button"
+                    className="button button--quiet"
+                    aria-expanded={sourcesOpen}
+                    aria-controls="hermes-sources"
+                    onClick={onOpenSources}
+                  >
                     Voir la source fictive
                   </button>
                 )}
@@ -86,10 +105,10 @@ export function HomeScreen(props: Props) {
 
       <Composer
         question={question}
-        onQuestionChange={props.onQuestionChange}
+        onQuestionChange={onQuestionChange}
         scenario={scenario}
-        onScenarioChange={props.onScenarioChange}
-        onSubmit={props.onSubmit}
+        onScenarioChange={onScenarioChange}
+        onSubmit={onSubmit}
         busy={busy}
       />
     </div>

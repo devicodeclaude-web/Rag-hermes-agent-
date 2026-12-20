@@ -1,19 +1,34 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppHeader } from './components/AppHeader';
 import { SideNav } from './components/SideNav';
 import { SourcesPanel } from './components/SourcesPanel';
 import { HomeScreen, type Phase } from './screens/HomeScreen';
 import { PlaceholderScreen } from './screens/PlaceholderScreen';
 import { SCREENS, type ScreenId } from './screens/screens';
-import { useAppliedTheme, useThemeTokens, type ThemePreference } from './hooks/useTheme';
-import { createMockConversationService, type DemoReply, type DemoScenario } from './services/mockConversation';
+import { useEscapeKey } from './accessibility/useEscapeKey';
+import { useAppliedTheme, type ThemePreference } from './hooks/useTheme';
+import { tokens } from './design-system/tokens';
+import {
+  createMockConversationService,
+  type ConversationAdapter,
+  type DemoReply,
+  type DemoScenario,
+} from './services/mockConversation';
 import './design-system/base.css';
 
-/** Adaptateur simulé : UI-001 ne parle à aucun backend (cf. docs/ui/API_CONTRACT.md). */
-const service = createMockConversationService();
-const LOADING_DELAY_MS = 140;
+const LOADING_DELAY_MS = tokens.motion.loadingHintMs;
 
-export function App() {
+type Props = {
+  /**
+   * Adaptateur injectable : UI-001 ne parle à aucun backend
+   * (cf. docs/ui/API_CONTRACT.md), et les tests pilotent la temporisation.
+   */
+  service?: ConversationAdapter;
+};
+
+export function App({ service }: Props = {}) {
+  const adapter = useMemo(() => service ?? createMockConversationService(), [service]);
+
   const [screen, setScreen] = useState<ScreenId>('home');
   const [navOpen, setNavOpen] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('system');
@@ -24,12 +39,13 @@ export function App() {
   const [error, setError] = useState('');
   const [phase, setPhase] = useState<Phase>('empty');
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [hint, setHint] = useState('');
 
   const pending = useRef<AbortController | null>(null);
   const generation = useRef(0);
   const loadingTimer = useRef<number | null>(null);
+  const sourcesTrigger = useRef<HTMLElement | null>(null);
 
-  useThemeTokens();
   useAppliedTheme(theme);
 
   /** Invalide tout tour en vol : aucune réponse périmée ne peut revenir à l'écran. */
@@ -45,14 +61,20 @@ export function App() {
 
   useEffect(() => clearPending, [clearPending]);
 
-  useEffect(() => {
-    if (!navOpen) return;
-    const handler = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setNavOpen(false);
-    };
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [navOpen]);
+  const closeNav = useCallback(() => setNavOpen(false), []);
+  useEscapeKey(navOpen, closeNav);
+
+  /** Ferme le panneau et rend le focus au bouton qui l'avait ouvert. */
+  const closeSources = useCallback(() => {
+    setSourcesOpen(false);
+    sourcesTrigger.current?.focus();
+    sourcesTrigger.current = null;
+  }, []);
+
+  const openSources = useCallback(() => {
+    sourcesTrigger.current = document.activeElement as HTMLElement | null;
+    setSourcesOpen(true);
+  }, []);
 
   function newDiscussion() {
     clearPending();
@@ -60,13 +82,19 @@ export function App() {
     setAsked('');
     setReply(null);
     setError('');
+    setHint('');
     setSourcesOpen(false);
     setPhase('empty');
   }
 
   async function submit() {
     const trimmed = question.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      // Jamais de commande muette : l'utilisateur doit savoir pourquoi rien ne
+      // se passe, y compris au lecteur d'écran via la région live existante.
+      setHint('Saisissez une question avant d’envoyer.');
+      return;
+    }
     clearPending();
     const controller = new AbortController();
     pending.current = controller;
@@ -76,6 +104,7 @@ export function App() {
     setQuestion('');
     setReply(null);
     setError('');
+    setHint('');
     setSourcesOpen(false);
     setPhase('waiting');
     const timer = window.setTimeout(() => {
@@ -84,7 +113,7 @@ export function App() {
     loadingTimer.current = timer;
 
     try {
-      const result = await service.ask({ question: trimmed, scenario, signal: controller.signal });
+      const result = await adapter.ask({ question: trimmed, scenario, signal: controller.signal });
       if (generation.current !== run) return;
       setReply(result);
       setPhase(result.kind === 'answer' ? 'complete' : 'abstained');
@@ -101,14 +130,19 @@ export function App() {
   }
 
   function selectScreen(id: ScreenId) {
+    // Le panneau de sources appartient à la conversation : il ne doit pas
+    // survivre à un changement d'écran, ni garder la grille à trois colonnes.
+    setSourcesOpen(false);
+    sourcesTrigger.current = null;
     setScreen(id);
     setNavOpen(false);
   }
 
   const definition = SCREENS.find((item) => item.id === screen) ?? SCREENS[0]!;
+  const sourcesVisible = sourcesOpen && screen === 'home' && reply?.kind === 'answer';
 
   return (
-    <div className={`app${sourcesOpen ? ' app--sources' : ''}`}>
+    <div className={`app${sourcesVisible ? ' app--sources' : ''}`}>
       <AppHeader
         navOpen={navOpen}
         onToggleNav={() => setNavOpen((open) => !open)}
@@ -116,8 +150,8 @@ export function App() {
         onThemeChange={setTheme}
       />
       <div className="app__body">
-        <div className={`app__nav${navOpen ? ' app__nav--open' : ''}`}>
-          <SideNav current={screen} open={navOpen} onSelect={selectScreen} />
+        <div id="hermes-nav-drawer" className={`app__nav${navOpen ? ' app__nav--open' : ''}`}>
+          <SideNav current={screen} onSelect={selectScreen} />
           <button type="button" className="button button--quiet app__new" onClick={newDiscussion}>
             Nouvelle discussion
           </button>
@@ -127,7 +161,7 @@ export function App() {
             type="button"
             className="app__scrim"
             aria-label="Fermer la navigation"
-            onClick={() => setNavOpen(false)}
+            onClick={closeNav}
           />
         )}
         <main className="app__main">
@@ -137,26 +171,28 @@ export function App() {
               asked={asked}
               reply={reply}
               error={error}
+              hint={hint}
               question={question}
               scenario={scenario}
+              sourcesOpen={sourcesVisible}
               onQuestionChange={setQuestion}
               onScenarioChange={setScenario}
               onSubmit={submit}
-              onOpenSources={() => setSourcesOpen(true)}
+              onOpenSources={openSources}
             />
           ) : (
             <PlaceholderScreen screen={definition} />
           )}
         </main>
-        {sourcesOpen && reply?.kind === 'answer' && (
+        {sourcesVisible && reply?.kind === 'answer' && (
           <>
             <button
               type="button"
               className="sources__scrim"
               aria-label="Fermer le panneau de sources"
-              onClick={() => setSourcesOpen(false)}
+              onClick={closeSources}
             />
-            <SourcesPanel sources={reply.sources} onClose={() => setSourcesOpen(false)} />
+            <SourcesPanel sources={reply.sources} onClose={closeSources} />
           </>
         )}
       </div>

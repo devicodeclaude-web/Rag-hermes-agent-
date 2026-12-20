@@ -2,17 +2,17 @@ import { SCREENS, type ScreenId } from '../screens/screens';
 
 type Props = {
   current: ScreenId;
-  open: boolean;
   onSelect: (id: ScreenId) => void;
 };
 
-export function SideNav({ current, open, onSelect }: Props) {
+/**
+ * La visibilité du tiroir est pilotée par le conteneur `.app__nav` d'`App`
+ * (classe `app__nav--open`), pas par ce composant : une classe `sidenav--open`
+ * sans règle CSS donnerait l'illusion d'un état géré ici.
+ */
+export function SideNav({ current, onSelect }: Props) {
   return (
-    <nav
-      id="hermes-nav"
-      className={`sidenav${open ? ' sidenav--open' : ''}`}
-      aria-label="Navigation principale"
-    >
+    <nav className="sidenav" aria-label="Navigation principale">
       <ul className="sidenav__list">
         {SCREENS.map((screen) => (
           <li key={screen.id}>

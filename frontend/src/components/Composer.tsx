@@ -42,14 +42,22 @@ export function Composer({ question, onQuestionChange, scenario, onScenarioChang
               <option value="error">Erreur fictive</option>
             </select>
           </span>
-          <button type="submit" className="button button--primary" disabled={busy}>
+          {/*
+            aria-disabled plutôt que disabled : un bouton désactivé alors qu'il
+            porte le focus le renverrait sur <body>, et l'utilisateur clavier
+            perdrait sa place. Le clic reste donc actif mais sans effet.
+          */}
+          <button type="submit" className="button button--primary" aria-disabled={busy}>
             Envoyer
           </button>
         </div>
       </div>
-      <p className="composer__legend">
-        Votre intelligence. Vos connaissances. Votre liberté. — réponses simulées, aucune requête réseau.
-      </p>
+      {/*
+        Le slogan appartient à l'écran d'accueil : sous le composer, il ne doit
+        rester que l'avertissement, pour qu'un message de statut ne soit jamais
+        dilué dans une phrase de marque.
+      */}
+      <p className="composer__legend">Réponses simulées · aucune requête réseau</p>
     </form>
   );
 }

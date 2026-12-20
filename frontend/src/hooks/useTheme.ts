@@ -1,27 +1,15 @@
 import { useEffect } from 'react';
-import { themeCss } from '../design-system/tokens';
-
-const STYLE_ID = 'hermes-theme-tokens';
-
-/**
- * Injecte les variables CSS dérivées des tokens. Les feuilles de style ne
- * contiennent aucune valeur brute : elles ne lisent que ces variables.
- */
-export function useThemeTokens(): void {
-  useEffect(() => {
-    let style = document.getElementById(STYLE_ID) as HTMLStyleElement | null;
-    if (!style) {
-      style = document.createElement('style');
-      style.id = STYLE_ID;
-      document.head.append(style);
-    }
-    style.textContent = themeCss();
-  }, []);
-}
 
 export type ThemePreference = 'system' | 'obsidian' | 'porcelain';
 
-/** Applique le thème résolu sur `document.documentElement`, sans persistance. */
+/**
+ * Applique le thème résolu sur `document.documentElement`, sans persistance.
+ *
+ * Les variables CSS ne sont PAS injectées ici : elles viennent de
+ * `tokens.generated.css`, importé statiquement, et `:root` porte déjà un thème
+ * par défaut aligné sur `prefers-color-scheme`. L'interface est donc stylée dès
+ * la première frame, même avant — ou sans — exécution de React.
+ */
 export function useAppliedTheme(preference: ThemePreference): void {
   useEffect(() => {
     const media = window.matchMedia?.('(prefers-color-scheme: dark)');

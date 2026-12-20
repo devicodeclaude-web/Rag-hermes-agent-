@@ -1,0 +1,103 @@
+/* FICHIER GÉNÉRÉ — ne pas éditer à la main.
+ * Source : src/design-system/tokens.json
+ * Régénérer : node scripts/generate-tokens-css.mjs
+ */
+
+:root {
+  color-scheme: light;
+  --hermes-font-ui: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --hermes-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --hermes-font-size-xs: 11px;
+  --hermes-font-size-sm: 12px;
+  --hermes-font-size-md: 13px;
+  --hermes-font-size-base: 15px;
+  --hermes-font-size-lg: 20px;
+  --hermes-font-size-xl: 24px;
+  --hermes-weight-regular: 400;
+  --hermes-weight-medium: 550;
+  --hermes-weight-semibold: 600;
+  --hermes-weight-bold: 700;
+  --hermes-tracking-tight: -0.02em;
+  --hermes-tracking-wide: 0.08em;
+  --hermes-tracking-wider: 0.22em;
+  --hermes-tracking-widest: 0.3em;
+  --hermes-leading-body: 1.6;
+  --hermes-space-0: 4px;
+  --hermes-space-1: 8px;
+  --hermes-space-2: 12px;
+  --hermes-space-3: 16px;
+  --hermes-space-4: 24px;
+  --hermes-space-5: 32px;
+  --hermes-space-6: 48px;
+  --hermes-radius-sm: 8px;
+  --hermes-radius-md: 12px;
+  --hermes-radius-lg: 16px;
+  --hermes-radius-xl: 18px;
+  --hermes-radius-pill: 999px;
+  --hermes-border-hairline: 1px;
+  --hermes-border-focus: 2px;
+  --hermes-motion-fast: 150ms;
+  --hermes-motion-normal: 200ms;
+  --hermes-motion-slow: 250ms;
+  --hermes-opacity-scrim: 0.55;
+  --hermes-opacity-disabled: 0.55;
+  --hermes-opacity-skeleton: 0.45;
+  --hermes-touch-target: 44px;
+  --hermes-size-composer-input-min-height: 48px;
+  --hermes-size-tile-min-height: 76px;
+  --hermes-size-skeleton-bar-height: 12px;
+  --hermes-size-sources-width: 320px;
+  --hermes-size-sources-overlay-width: 360px;
+  --hermes-size-nav-mobile-width: 86vw;
+  --hermes-size-sources-mobile-max-height: 70dvh;
+  --hermes-size-appearance-mobile-max-width: 148px;
+  --hermes-layout-content-max-width: 760px;
+  --hermes-layout-nav-width: 248px;
+  --hermes-layout-header-height: 64px;
+  --hermes-color-background: #F7F6F2;
+  --hermes-color-surface: #FFFFFF;
+  --hermes-color-surface-raised: #FFFFFF;
+  --hermes-color-border: #E3E2DE;
+  --hermes-color-accent: #6552C8;
+  --hermes-color-accent-contrast: #FFFFFF;
+  --hermes-color-text: #212229;
+  --hermes-color-muted: #646571;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --hermes-color-background: #0C0D10;
+    --hermes-color-surface: #17191F;
+    --hermes-color-surface-raised: #1E2129;
+    --hermes-color-border: #292C35;
+    --hermes-color-accent: #A49AFF;
+    --hermes-color-accent-contrast: #0C0D10;
+    --hermes-color-text: #F1F2F5;
+    --hermes-color-muted: #A5A8B5;
+  }
+}
+
+[data-theme="obsidian"] {
+  color-scheme: dark;
+  --hermes-color-background: #0C0D10;
+  --hermes-color-surface: #17191F;
+  --hermes-color-surface-raised: #1E2129;
+  --hermes-color-border: #292C35;
+  --hermes-color-accent: #A49AFF;
+  --hermes-color-accent-contrast: #0C0D10;
+  --hermes-color-text: #F1F2F5;
+  --hermes-color-muted: #A5A8B5;
+}
+
+[data-theme="porcelain"] {
+  color-scheme: light;
+  --hermes-color-background: #F7F6F2;
+  --hermes-color-surface: #FFFFFF;
+  --hermes-color-surface-raised: #FFFFFF;
+  --hermes-color-border: #E3E2DE;
+  --hermes-color-accent: #6552C8;
+  --hermes-color-accent-contrast: #FFFFFF;
+  --hermes-color-text: #212229;
+  --hermes-color-muted: #646571;
+}

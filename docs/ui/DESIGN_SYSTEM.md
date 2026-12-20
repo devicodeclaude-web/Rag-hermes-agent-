@@ -2,11 +2,11 @@
 
 **Référence commune. À lire et à mettre à jour AVANT toute modification visuelle**
 (Hermes, ChatGPT, Codex ou humain). Toute valeur graphique vit dans
-`frontend/src/design-system/tokens.ts` ; ce document explique les règles, le code
-porte les valeurs. Les deux changent ensemble, avec une entrée dans
+`frontend/src/design-system/tokens.json` ; ce document explique les règles, le
+fichier porte les valeurs. Les deux changent ensemble, avec une entrée dans
 `docs/ui/CHANGELOG.md`.
 
-Version du système : **0.1.0** (tranche UI-001).
+Version du système : **0.1.1** (tranche UI-001, après double contre-revue).
 
 ## 1. Intention
 
@@ -18,18 +18,39 @@ discrets, aucune promesse non prouvée affichée à l'écran.
 
 ## 2. Source unique des valeurs
 
-`frontend/src/design-system/tokens.ts` exporte :
+La chaîne est à sens unique, et aucun maillon n'invente de valeur :
 
-- `tokens.themes.obsidian` / `tokens.themes.porcelain` (couleurs) ;
-- `tokens.spacing`, `tokens.radius`, `tokens.motion`, `tokens.touchTargetPx`,
-  `tokens.layout`, `tokens.fonts` ;
-- `themeCss()` qui **génère** les variables CSS consommées par les feuilles de
-  style ;
-- `contrastRatio()` utilisé par les tests de contraste.
+```
+tokens.json  ──(scripts/generate-tokens-css.mjs)──>  tokens.generated.css
+     │                                                      │
+     └──(import typé)──> tokens.ts (tests, latences)         └──> base.css : var(--hermes-…)
+```
 
-Règle : **aucune couleur, taille, durée ou rayon en dur** dans un composant ou
-dans `base.css`. Les feuilles ne lisent que `var(--hermes-…)`. Un test unitaire
-vérifie que chaque valeur de thème apparaît bien dans le CSS généré.
+- `tokens.json` : **la** source. Couleurs des deux thèmes, typographie,
+  espacement, rayons, bordures, mouvement, opacités, tailles, mise en page.
+- `tokens.generated.css` : fichier **généré et committé**, importé statiquement
+  par `base.css`. Il porte un thème par défaut dans `:root` aligné sur
+  `prefers-color-scheme`, afin que l'interface soit stylée dès la première frame
+  peinte — y compris si le JavaScript échoue. Ne jamais l'éditer à la main :
+  `npm run tokens` le régénère, et un test échoue s'il diverge de `tokens.json`.
+- `tokens.ts` : accès typé aux mêmes données pour les tests et les durées de
+  simulation, plus `contrastRatio()`.
+
+Règles vérifiées automatiquement par `tests/unit/cssTokens.test.ts` :
+
+1. aucune couleur ni longueur littérale dans `base.css`, hors dérogation
+   déclarée nommément dans le test ;
+2. aucune variable utilisée sans être déclarée, aucun jeton déclaré sans être
+   utilisé — sauf l'échelle publiée, listée explicitement dans le générateur ;
+3. les points de bascule des media queries sont égaux aux jetons de mise en
+   page correspondants.
+
+Les points de bascule ne sont **pas** émis en variables CSS : une media query ne
+peut pas lire `var()`, et les exposer laisserait croire le contraire.
+
+Points de bascule déclarés : `compactBreakpointPx` 380, `mobileBreakpointPx`
+680, `sourcesColumnBreakpointPx` 1100.
+
 
 ## 3. Palette validée (identité, ne pas changer sans accord)
 
@@ -100,18 +121,40 @@ pas conformité WCAG complète.
 ## 8. Accessibilité (exigences de la tranche)
 
 - Repères : `banner`, `navigation` nommée, `main`, `complementary` nommé.
-- Focus visible partout (`:focus-visible`, contour accent, 2 px).
+- Focus visible partout : contour accent de 2 px, **vérifié par mesure** sur
+  chaque élément atteint au clavier. Un champ peut déléguer l'indicateur à son
+  cadre direct (`:focus-within`), jamais le supprimer.
+- Un panneau ou un tiroir **fermé** doit être retiré de l'ordre de tabulation et
+  de l'arbre d'accessibilité (`visibility: hidden`, et non un simple décalage
+  hors champ) : `aria-expanded="false"` doit correspondre à la réalité.
+- Le retour du focus est obligatoire : fermer un panneau rend le focus au
+  contrôle qui l'avait ouvert.
+- Une commande momentanément indisponible utilise `aria-disabled`, pas
+  `disabled` : désactiver un élément focalisé renvoie le focus sur `<body>` et
+  l'utilisateur perd sa place.
+- Cibles tactiles : **44 × 44 px CSS** sur les deux dimensions (exigence
+  produit, au-delà du minimum WCAG 2.2 AA de 24 px).
 - Tout est atteignable et actionnable au clavier ; Échap ferme navigation et
   sources.
 - `role="status"` annonce la phase (vide, attente, chargement, terminée,
-  abstention, erreur) ; `role="alert"` pour l'erreur.
+  abstention, erreur) ; `role="alert"` pour l'erreur. Aucune commande ne reste
+  muette : une question vide produit un message d'aide, pas un silence.
+- Contraste : les neuf paires texte/fond réellement composées sont vérifiées au
+  seuil AA de 4,5:1 sur les deux thèmes.
 - Contrôle automatisé axe (`wcag2a`, `wcag2aa`, `wcag21aa`, `wcag22aa`) sur les
   deux thèmes : aucune violation `serious`/`critical`. **Un scan axe ne certifie
   pas la conformité WCAG 2.2 ; un audit humain reste requis.**
 
 ## 9. Procédure de changement visuel
 
-1. Lire ce document ; 2. modifier `tokens.ts` (jamais le CSS seul) ;
-3. mettre à jour ce document ; 4. exécuter `npm test`, `npm run typecheck`,
-`npm run test:e2e` ; 5. regénérer les captures ; 6. ajouter une entrée datée dans
-`docs/ui/CHANGELOG.md` ; 7. passer la double contre-revue (ingénierie + artistique).
+1. Lire ce document.
+2. Modifier `tokens.json` — jamais une valeur dans le CSS ou dans un composant.
+3. Exécuter `npm run tokens` pour régénérer `tokens.generated.css` et le
+   committer.
+4. Mettre à jour ce document.
+5. Exécuter `npm run verify` (jetons, typecheck, tests unitaires, build) puis
+   `npm run test:e2e`.
+6. Régénérer les captures (`npm run captures`) **et les regarder** : un test vert
+   ne vaut pas une revue visuelle.
+7. Ajouter une entrée datée dans `docs/ui/CHANGELOG.md`.
+8. Passer la double contre-revue : ingénierie, puis artistique et UX.

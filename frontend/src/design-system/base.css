@@ -1,8 +1,14 @@
 /*
  * Feuille de base Quiet Intelligence.
- * Règle stricte : aucune valeur graphique en dur. Toutes les couleurs, tailles,
- * rayons et durées viennent des variables générées par src/design-system/tokens.ts.
+ *
+ * Règle stricte, vérifiée par tests/unit/cssTokens.test.ts : aucune valeur
+ * graphique en dur. Couleurs, tailles, graisses, rayons, opacités et durées
+ * viennent de tokens.generated.css, produit depuis tokens.json.
+ * Seuls les points de bascule des media queries restent littéraux — CSS
+ * n'accepte pas var() à cet endroit — et un test vérifie qu'ils correspondent
+ * exactement aux tokens de mise en page.
  */
+@import './tokens.generated.css';
 
 *,
 *::before,
@@ -21,8 +27,8 @@ body {
   background: var(--hermes-color-background);
   color: var(--hermes-color-text);
   font-family: var(--hermes-font-ui);
-  font-size: 15px;
-  line-height: 1.6;
+  font-size: var(--hermes-font-size-base);
+  line-height: var(--hermes-leading-body);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -30,8 +36,8 @@ h1,
 h2,
 h3 {
   margin: 0;
-  font-weight: 550;
-  letter-spacing: -0.02em;
+  font-weight: var(--hermes-weight-medium);
+  letter-spacing: var(--hermes-tracking-tight);
 }
 
 p {
@@ -47,7 +53,7 @@ ul {
 blockquote {
   margin: 0;
   padding-left: var(--hermes-space-2);
-  border-left: 2px solid var(--hermes-color-accent);
+  border-left: var(--hermes-border-focus) solid var(--hermes-color-accent);
   color: var(--hermes-color-text);
 }
 
@@ -59,16 +65,16 @@ textarea {
 }
 
 :focus-visible {
-  outline: 2px solid var(--hermes-color-accent);
-  outline-offset: 2px;
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: var(--hermes-border-focus);
   border-radius: var(--hermes-radius-sm);
 }
 
 .visually-hidden {
   position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
+  width: var(--hermes-border-hairline);
+  height: var(--hermes-border-hairline);
+  margin: calc(-1 * var(--hermes-border-hairline));
   padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
@@ -83,8 +89,9 @@ textarea {
   justify-content: center;
   gap: var(--hermes-space-1);
   min-height: var(--hermes-touch-target);
+  min-width: var(--hermes-touch-target);
   padding: 0 var(--hermes-space-3);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface);
   color: var(--hermes-color-text);
@@ -95,15 +102,20 @@ textarea {
   border-color: transparent;
   background: var(--hermes-color-accent);
   color: var(--hermes-color-accent-contrast);
-  font-weight: 600;
+  font-weight: var(--hermes-weight-semibold);
 }
 
 .button--quiet {
   background: transparent;
 }
 
-.button:disabled {
-  opacity: 0.55;
+/*
+ * Indisponibilité signalée par aria-disabled plutôt que par l'attribut
+ * disabled : désactiver un bouton qui porte le focus clavier ferait retomber
+ * ce focus sur <body>, et l'utilisateur perdrait sa place dans la page.
+ */
+.button[aria-disabled='true'] {
+  opacity: var(--hermes-opacity-disabled);
   cursor: progress;
 }
 
@@ -112,13 +124,13 @@ textarea {
   align-items: center;
   gap: var(--hermes-space-1);
   color: var(--hermes-color-muted);
-  font-size: 13px;
+  font-size: var(--hermes-font-size-md);
 }
 
 .field--inline select {
   min-height: var(--hermes-touch-target);
   padding: 0 var(--hermes-space-1);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-sm);
   background: var(--hermes-color-surface);
   max-width: 100%;
@@ -137,9 +149,9 @@ textarea {
   display: flex;
   align-items: center;
   gap: var(--hermes-space-2);
-  min-height: var(--hermes-header-height);
+  min-height: var(--hermes-layout-header-height);
   padding: var(--hermes-space-1) var(--hermes-space-3);
-  border-bottom: 1px solid var(--hermes-color-border);
+  border-bottom: var(--hermes-border-hairline) solid var(--hermes-color-border);
   background: var(--hermes-color-surface);
   flex-wrap: wrap;
 }
@@ -149,11 +161,11 @@ textarea {
   min-height: var(--hermes-touch-target);
   min-width: var(--hermes-touch-target);
   padding: 0 var(--hermes-space-2);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface-raised);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--hermes-font-size-md);
 }
 
 .header__brand {
@@ -167,8 +179,8 @@ textarea {
 }
 
 .header__wordmark {
-  font-weight: 700;
-  letter-spacing: 0.3em;
+  font-weight: var(--hermes-weight-bold);
+  letter-spacing: var(--hermes-tracking-widest);
 }
 
 .header__spacer {
@@ -177,30 +189,25 @@ textarea {
 
 .header__state {
   color: var(--hermes-color-muted);
-  font-size: 13px;
+  font-size: var(--hermes-font-size-md);
+}
+
+.header__divider {
+  width: var(--hermes-border-hairline);
+  height: var(--hermes-font-size-xl);
+  background: var(--hermes-color-border);
 }
 
 .app__body {
   position: relative;
   display: grid;
-  grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr);
+  grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
 }
 
 .app--sources .app__body {
-  grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr);
-}
-
-/*
- * Le panneau de sources ne prend sa propre colonne qu'à partir de 1100 px :
- * en dessous, navigation + sources laisseraient une bande de conversation
- * illisible, donc il se superpose au contenu.
- */
-@media (min-width: 1100px) {
-  .app--sources .app__body {
-    grid-template-columns: var(--hermes-nav-width) minmax(0, 1fr) 320px;
-  }
+  grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
 }
 
 .app__nav {
@@ -208,7 +215,7 @@ textarea {
   flex-direction: column;
   gap: var(--hermes-space-1);
   padding: var(--hermes-space-2);
-  border-right: 1px solid var(--hermes-color-border);
+  border-right: var(--hermes-border-hairline) solid var(--hermes-color-border);
   background: var(--hermes-color-surface);
   min-width: 0;
 }
@@ -224,14 +231,15 @@ textarea {
 }
 
 .sidenav__item {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--hermes-space-1);
   width: 100%;
   min-height: var(--hermes-touch-target);
-  padding: 0 var(--hermes-space-2);
-  border: 1px solid transparent;
+  padding: var(--hermes-space-1) var(--hermes-space-2);
+  border: var(--hermes-border-hairline) solid transparent;
   border-radius: var(--hermes-radius-md);
   background: transparent;
   text-align: left;
@@ -242,22 +250,42 @@ textarea {
   background: var(--hermes-color-surface-raised);
 }
 
+/*
+ * L'élément courant est signalé par un fond et une barre d'accent, non par un
+ * cadre complet : un cadre le ferait lire comme un champ de saisie.
+ */
 .sidenav__item[aria-current='page'] {
-  border-color: var(--hermes-color-accent);
+  background: var(--hermes-color-surface-raised);
   color: var(--hermes-color-accent);
+  font-weight: var(--hermes-weight-medium);
+}
+
+.sidenav__item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--hermes-space-1);
+  bottom: var(--hermes-space-1);
+  width: var(--hermes-border-focus);
+  border-radius: var(--hermes-radius-pill);
+  background: var(--hermes-color-accent);
 }
 
 .sidenav__tag {
+  flex: none;
+  align-self: center;
   padding: 0 var(--hermes-space-1);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-pill);
   color: var(--hermes-color-muted);
-  font-size: 11px;
+  font-size: var(--hermes-font-size-xs);
+  font-weight: var(--hermes-weight-regular);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: var(--hermes-tracking-wide);
 }
 
-.app__scrim {
+.app__scrim,
+.sources__scrim {
   display: none;
 }
 
@@ -280,7 +308,9 @@ textarea {
 .home__scroll {
   flex: 1;
   overflow-y: auto;
-  width: min(var(--hermes-content-max), 100%);
+  /* La dernière carte ne doit pas être tranchée net au bord du défilement. */
+  scroll-padding-block-end: var(--hermes-space-3);
+  width: min(var(--hermes-layout-content-max-width), 100%);
   margin: 0 auto;
   padding: var(--hermes-space-4) var(--hermes-space-3);
   display: flex;
@@ -298,12 +328,12 @@ textarea {
 
 .welcome__eyebrow {
   color: var(--hermes-color-muted);
-  font-size: 12px;
-  letter-spacing: 0.22em;
+  font-size: var(--hermes-font-size-sm);
+  letter-spacing: var(--hermes-tracking-wider);
 }
 
 .welcome h1 {
-  font-size: clamp(24px, 4vw, 38px);
+  font-size: clamp(var(--hermes-font-size-xl), 4vw, calc(var(--hermes-font-size-xl) * 1.6));
   text-wrap: balance;
 }
 
@@ -320,9 +350,9 @@ textarea {
 
 .tile {
   width: 100%;
-  min-height: 76px;
+  min-height: var(--hermes-size-tile-min-height);
   padding: var(--hermes-space-2);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-lg);
   background: var(--hermes-color-surface);
   text-align: left;
@@ -335,7 +365,7 @@ textarea {
 
 .turn__phase {
   color: var(--hermes-color-muted);
-  font-size: 13px;
+  font-size: var(--hermes-font-size-md);
 }
 
 .turn {
@@ -359,7 +389,7 @@ textarea {
   gap: var(--hermes-space-2);
   align-items: flex-start;
   padding: var(--hermes-space-3);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-lg);
   background: var(--hermes-color-surface);
   overflow-wrap: anywhere;
@@ -371,13 +401,13 @@ textarea {
 
 .turn__author {
   color: var(--hermes-color-accent);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--hermes-font-size-md);
+  font-weight: var(--hermes-weight-semibold);
 }
 
 .turn__error {
   padding: var(--hermes-space-2) var(--hermes-space-3);
-  border: 1px solid var(--hermes-color-accent);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-accent);
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface);
 }
@@ -389,7 +419,7 @@ textarea {
 }
 
 .turn__skeleton span {
-  height: 12px;
+  height: var(--hermes-size-skeleton-bar-height);
   border-radius: var(--hermes-radius-pill);
   background: var(--hermes-color-surface-raised);
   animation: hermes-pulse var(--hermes-motion-slow) ease-in-out infinite alternate;
@@ -399,14 +429,14 @@ textarea {
 .turn__skeleton span:nth-child(3) { width: 60%; }
 
 @keyframes hermes-pulse {
-  from { opacity: 0.45; }
+  from { opacity: var(--hermes-opacity-skeleton); }
   to { opacity: 1; }
 }
 
 /* ---------- Composer ---------- */
 
 .composer {
-  width: min(var(--hermes-content-max), 100%);
+  width: min(var(--hermes-layout-content-max-width), 100%);
   margin: 0 auto;
   padding: var(--hermes-space-2) var(--hermes-space-3) var(--hermes-space-3);
   display: flex;
@@ -415,7 +445,7 @@ textarea {
 }
 
 .composer__box {
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-xl);
   background: var(--hermes-color-surface);
   padding: var(--hermes-space-2);
@@ -426,16 +456,24 @@ textarea {
   border: 0;
   background: transparent;
   resize: vertical;
-  min-height: 48px;
+  min-height: var(--hermes-size-composer-input-min-height);
   padding: var(--hermes-space-1);
 }
 
-.composer__input:focus {
+/*
+ * Le contour est retiré du <textarea> brut puis reporté sur son cadre : un
+ * simple changement de teinte de bordure est un indicateur trop faible, le
+ * cadre reçoit donc le même contour de 2 px que les autres commandes.
+ */
+.composer__input:focus,
+.composer__input:focus-visible {
   outline: none;
 }
 
 .composer__box:focus-within {
   border-color: var(--hermes-color-accent);
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: var(--hermes-border-focus);
 }
 
 .composer__controls {
@@ -448,48 +486,34 @@ textarea {
 
 .composer__legend {
   color: var(--hermes-color-muted);
-  font-size: 12px;
+  font-size: var(--hermes-font-size-sm);
   text-align: center;
 }
 
 /* ---------- Sources ---------- */
 
+/*
+ * Un composant, deux présentations : colonne au-delà du point de bascule
+ * « sources », tiroir superposé en dessous — sinon la conversation tomberait
+ * sous sa largeur minimale lisible.
+ */
 .sources {
   position: fixed;
-  inset: var(--hermes-header-height) 0 0 auto;
+  inset: var(--hermes-layout-header-height) 0 0 auto;
   z-index: 3;
-  width: min(360px, 92vw);
+  width: min(var(--hermes-size-sources-overlay-width), 92vw);
   display: flex;
   flex-direction: column;
   gap: var(--hermes-space-2);
   padding: var(--hermes-space-3);
-  border-left: 1px solid var(--hermes-color-border);
+  border-left: var(--hermes-border-hairline) solid var(--hermes-color-border);
   background: var(--hermes-color-surface);
   overflow-y: auto;
   min-width: 0;
 }
 
-@media (min-width: 1100px) {
-  .sources {
-    position: static;
-    width: auto;
-  }
-
-  .sources__scrim {
-    display: none;
-  }
-}
-
-/* Voile du panneau superposé : il signale que la conversation passe au second
-   plan et offre une zone de fermeture au pointeur. */
-.sources__scrim {
-  position: fixed;
-  inset: var(--hermes-header-height) 0 0 0;
-  z-index: 2;
-  border: 0;
-  background: var(--hermes-color-background);
-  opacity: 0.55;
-  cursor: pointer;
+.sources:focus-visible {
+  outline-offset: calc(-1 * var(--hermes-border-focus));
 }
 
 .sources__head {
@@ -499,12 +523,18 @@ textarea {
   gap: var(--hermes-space-2);
 }
 
+.sources__close {
+  flex: none;
+  padding: 0;
+  border-color: transparent;
+}
+
 .sources__card {
   display: flex;
   flex-direction: column;
   gap: var(--hermes-space-1);
   padding: var(--hermes-space-2);
-  border: 1px solid var(--hermes-color-border);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface-raised);
   overflow-wrap: anywhere;
@@ -512,13 +542,13 @@ textarea {
 
 .sources__label {
   color: var(--hermes-color-muted);
-  font-size: 12px;
+  font-size: var(--hermes-font-size-sm);
 }
 
 /* ---------- Écrans de démonstration ---------- */
 
 .placeholder {
-  width: min(var(--hermes-content-max), 100%);
+  width: min(var(--hermes-layout-content-max-width), 100%);
   margin: 0 auto;
   padding: var(--hermes-space-4) var(--hermes-space-3);
   display: flex;
@@ -532,18 +562,94 @@ textarea {
 
 .placeholder__notice {
   padding: var(--hermes-space-2);
-  border: 1px dashed var(--hermes-color-border);
+  border: var(--hermes-border-hairline) dashed var(--hermes-color-border);
   border-radius: var(--hermes-radius-md);
   color: var(--hermes-color-muted);
 }
 
-/* ---------- Mobile ---------- */
+/* ---------- Colonne de sources (token layout.sourcesColumnBreakpointPx) ---------- */
+
+@media (min-width: 1100px) {
+  .app--sources .app__body {
+    grid-template-columns:
+      var(--hermes-layout-nav-width)
+      minmax(0, 1fr)
+      var(--hermes-size-sources-width);
+  }
+
+  .sources {
+    position: static;
+    width: auto;
+  }
+}
+
+/* ---------- Voile du panneau superposé, sous ce même point de bascule ---------- */
+
+@media (max-width: 1099px) {
+  .sources__scrim {
+    display: block;
+    position: fixed;
+    inset: var(--hermes-layout-header-height) 0 0 0;
+    z-index: 2;
+    border: 0;
+    background: var(--hermes-color-background);
+    opacity: var(--hermes-opacity-scrim);
+    cursor: pointer;
+  }
+}
+
+/* ---------- Mobile (token layout.mobileBreakpointPx) ---------- */
 
 @media (max-width: 680px) {
+  .header {
+    row-gap: var(--hermes-space-0);
+    padding: var(--hermes-space-1) var(--hermes-space-2);
+  }
+
   .header__nav-toggle {
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .header__state {
+    order: 3;
+    width: 100%;
+    font-size: var(--hermes-font-size-sm);
+  }
+
+  /*
+   * Le séparateur disparaît, l'interlettrage du sigle se resserre et le
+   * sélecteur se compacte : sans cela l'en-tête passe sur trois lignes dès
+   * 320 px et mange une part visible de l'écran utile.
+   */
+  .header__divider {
+    display: none;
+  }
+
+  .header__wordmark {
+    letter-spacing: var(--hermes-tracking-wide);
+  }
+
+  .header__appearance {
+    margin-left: auto;
+    min-width: 0;
+  }
+
+  .header__appearance select {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--hermes-size-appearance-mobile-max-width);
+  }
+
+  .header__appearance-label {
+    position: absolute;
+    width: var(--hermes-border-hairline);
+    height: var(--hermes-border-hairline);
+    margin: calc(-1 * var(--hermes-border-hairline));
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   .app__body,
@@ -551,63 +657,50 @@ textarea {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /*
+   * Tiroir fermé : `visibility: hidden` retire ses commandes de l'ordre de
+   * tabulation ET de l'arbre d'accessibilité. Un simple déplacement hors champ
+   * les laisserait focalisables et lisibles par un lecteur d'écran, en
+   * contradiction directe avec aria-expanded="false".
+   */
   .app__nav {
     position: fixed;
-    inset: var(--hermes-header-height) auto 0 0;
+    inset: var(--hermes-layout-header-height) auto 0 0;
     z-index: 2;
-    width: min(var(--hermes-nav-width), 86vw);
+    width: min(var(--hermes-layout-nav-width), var(--hermes-size-nav-mobile-width));
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform var(--hermes-motion-normal) ease;
+    transition:
+      transform var(--hermes-motion-normal) ease,
+      visibility var(--hermes-motion-normal) ease;
   }
 
   .app__nav--open {
+    visibility: visible;
     transform: translateX(0);
   }
 
   .app__scrim {
     display: block;
     position: fixed;
-    inset: var(--hermes-header-height) 0 0 0;
+    inset: var(--hermes-layout-header-height) 0 0 0;
     z-index: 1;
     border: 0;
     background: var(--hermes-color-background);
-    opacity: 0.6;
+    opacity: var(--hermes-opacity-scrim);
   }
 
   .sources {
-    position: fixed;
     inset: auto 0 0 0;
-    z-index: 3;
     width: auto;
-    max-height: 70dvh;
+    max-height: var(--hermes-size-sources-mobile-max-height);
     border-left: 0;
-    border-top: 1px solid var(--hermes-color-border);
+    border-top: var(--hermes-border-hairline) solid var(--hermes-color-border);
     border-radius: var(--hermes-radius-xl) var(--hermes-radius-xl) 0 0;
   }
 
   .welcome__tiles {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .header__state {
-    order: 3;
-    width: 100%;
-    font-size: 12px;
-  }
-
-  .header__appearance-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-
-  .header {
-    row-gap: var(--hermes-space-0);
-    padding: var(--hermes-space-1) var(--hermes-space-2);
   }
 }
 
@@ -618,5 +711,24 @@ textarea {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- Très petits écrans (token layout.compactBreakpointPx) ---------- */
+
+@media (max-width: 379px) {
+  /*
+   * Sous 380 px, le sigle textuel ne laisse plus la place au sélecteur sur la
+   * même ligne : seule la marque graphique reste, le nom restant lisible par
+   * les lecteurs d'écran.
+   */
+  .header__wordmark {
+    position: absolute;
+    width: var(--hermes-border-hairline);
+    height: var(--hermes-border-hairline);
+    margin: calc(-1 * var(--hermes-border-hairline));
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }

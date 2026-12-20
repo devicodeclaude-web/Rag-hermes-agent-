@@ -77,3 +77,89 @@ Build de production : `dist/assets/index-*.js` 230,48 ko (72,34 ko gzip),
 `dist/assets/index-*.css` 8,94 ko (1,97 ko gzip), build en 379 ms.
 Aucune mesure de latence d'interaction ni d'images par seconde n'a été prise :
 ces objectifs restent **non mesurés**.
+
+## 0.1.1 — 2026-12-20 — UI-001b « Suites de la double contre-revue »
+
+Révision déclenchée par une **revue d'ingénierie indépendante** du commit
+`4144762` (sous-agent isolé, lecture du code sans exécution des tests
+navigateur) et par une **seconde revue visuelle** des captures. Verdict reçu :
+« rejeté en l'état — 3 bloquants, 11 points importants, mais aucun défaut de
+correction métier ». Les trois bloquants sont traités ci-dessous.
+
+### Corrigé — bloquants
+
+- **La règle « source unique » était enfreinte par la feuille de base
+  elle-même.** `base.css` portait des valeurs graphiques en dur. Toutes les
+  couleurs, tailles, graisses, rayons, opacités et durées passent désormais par
+  des variables. Un test (`tests/unit/cssTokens.test.ts`) refuse toute couleur
+  ou longueur littérale dans `base.css`, hors dérogation déclarée nommément.
+- **Le pipeline de jetons ne produisait rien avant le premier rendu.** Les
+  variables étaient injectées par `useEffect` : l'interface restait nue tant que
+  React n'avait pas monté, et définitivement nue si le JavaScript échouait.
+  Elles sont maintenant générées par `scripts/generate-tokens-css.mjs` depuis
+  `tokens.json` vers `tokens.generated.css`, **committé** et importé
+  statiquement. Un test vérifie que le fichier généré correspond au JSON, donc
+  il ne peut pas dériver en silence.
+- **Le tiroir de navigation fermé restait focalisable hors écran.** Il était
+  seulement déplacé par `transform`, en contradiction avec son
+  `aria-expanded="false"` : un utilisateur clavier tombait dans des commandes
+  invisibles. Il est désormais retiré par `visibility: hidden`, et un test
+  navigateur presse 14 fois Tab pour vérifier qu'aucun focus n'y entre.
+
+### Corrigé — tests qui ne testaient pas ce qu'ils annonçaient
+
+- Le test « focus visible » collectait le style de contour **sans jamais
+  l'asserter**. Il vérifie maintenant qu'un contour d'au moins 2 px, non
+  transparent, est réellement peint sur chaque élément atteint au clavier.
+  Il a immédiatement trouvé un défaut réel : la zone de saisie n'avait aucun
+  indicateur propre, seul le cadre changeait de teinte. Le contour a été reporté
+  sur le cadre du composer.
+- Le test des cibles tactiles mesurait `width < 24` alors que l'exigence
+  produit est 44 px. Seuil corrigé sur les deux dimensions.
+- Le contrôle de contraste ne couvrait que trois paires ; il couvre désormais
+  les neuf paires réellement composées à l'écran, sur les deux thèmes.
+- Onze tests de cas limites ajoutés via un **adaptateur injectable** : témoin
+  positif avant chaque assertion négative, annulation d'une requête par la
+  suivante, question vide, démontage en cours de requête, changement de thème
+  pendant la requête, fermeture du panneau de sources au changement d'écran,
+  retour du focus au déclencheur.
+
+### Corrigé — cohérence
+
+- `aria-controls` de la bascule pointait vers un élément qui n'était pas le
+  tiroir ; la classe `sidenav--open` n'avait aucune règle CSS correspondante.
+- Le bouton « Envoyer » utilisait `disabled` : désactivé alors qu'il portait le
+  focus, il renvoyait le focus sur `<body>` et l'utilisateur perdait sa place.
+  Remplacé par `aria-disabled`.
+- La latence simulée (480 ms) et le délai d'affichage du chargement (140 ms)
+  étaient des nombres en dur ; ce sont désormais des jetons.
+- Les points de bascule ne sont plus émis en variables CSS : une media query ne
+  peut pas lire `var()`, les exposer laissait croire le contraire. Ils restent
+  dans `tokens.json`, lu par les tests.
+
+### Corrigé après seconde revue visuelle
+
+- L'élément de navigation courant portait un cadre complet qui le faisait lire
+  comme un champ de saisie : remplacé par un fond et une barre d'accent.
+- Le bouton de fermeture des sources, plein et large, concurrençait le titre de
+  la colonne : réduit à une croix discrète (44 × 44 px conservés).
+- L'état « démonstration » et le sélecteur d'apparence se touchaient dans
+  l'en-tête : un séparateur les détache.
+- Sous le composer, le slogan de marque et l'avertissement technique étaient
+  fondus dans une même ligne grise ; seul l'avertissement subsiste.
+- L'en-tête mobile repassait sur trois lignes à 320–430 px. Sous 380 px, le
+  sigle textuel cède la place à la seule marque graphique (le nom reste lu par
+  les lecteurs d'écran). Verrouillé par un test navigateur aux quatre largeurs.
+
+### Vérifications de cette révision
+
+`tsc --noEmit` : succès. Vitest : **37 tests**, tous verts. Playwright :
+**19 tests**, tous verts, dont axe sur les deux thèmes. Build : succès.
+Captures régénérées aux 8 largeurs × 2 thèmes.
+
+### Périmètre inchangé
+
+Toujours aucun appel réseau, aucun adaptateur HTTP, aucune persistance, aucune
+police embarquée, aucune télémétrie, et aucune modification du moteur RAG, des
+ACL, de Qdrant, des tests RAG ou des workflows.
+

@@ -29,6 +29,8 @@ test('parcours de démonstration : question, réponse fictive, sources', async (
 
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
+  // Le focus revient au déclencheur : l'utilisateur clavier ne repart pas du haut.
+  await expect(page.getByRole('button', { name: 'Voir la source fictive' })).toBeFocused();
   expect(external, `requêtes externes inattendues : ${external.join(', ')}`).toEqual([]);
 });
 
@@ -49,23 +51,53 @@ test('abstention et erreur restent deux états distincts', async ({ page }) => {
   await expect(page.getByText(/Abstention de démonstration/)).toHaveCount(0);
 });
 
-test('navigation au clavier : chaque contrôle est atteignable et son focus visible', async ({ page }) => {
+test('navigation au clavier : chaque contrôle est atteignable ET son focus réellement peint', async ({ page }) => {
   await page.goto('/');
   const reachable: string[] = [];
+  const invisibleFocus: string[] = [];
+
   for (let i = 0; i < 24; i += 1) {
     await page.keyboard.press('Tab');
     const described = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       if (!el || el === document.body) return null;
-      const style = getComputedStyle(el, ':focus-visible');
-      return { tag: el.tagName, label: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40), outline: style.outlineStyle };
+      // getComputedStyle reflète les pseudo-classes appliquées, donc la règle
+      // :focus-visible réellement en vigueur sur l'élément focalisé au clavier.
+      const painted = (node: Element) => {
+        const style = getComputedStyle(node);
+        const width = parseFloat(style.outlineWidth) || 0;
+        return (
+          style.outlineStyle !== 'none' &&
+          width >= 2 &&
+          style.outlineColor !== 'transparent' &&
+          !style.outlineColor.includes('rgba(0, 0, 0, 0)')
+        );
+      };
+      // Un champ peut déléguer son indicateur à son cadre (:focus-within) :
+      // l'utilisateur voit alors bien le focus, sur un conteneur direct.
+      const container = el.closest('.composer__box');
+      const style = getComputedStyle(el);
+      return {
+        tag: el.tagName,
+        label: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40),
+        detail: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
+        painted: painted(el) || (container !== null && painted(container)),
+        // Un <select> natif conserve son propre indicateur système.
+        native: el.tagName === 'SELECT',
+      };
     });
-    if (described) reachable.push(`${described.tag}:${described.label}`);
+    if (!described) continue;
+    reachable.push(`${described.tag}:${described.label}`);
+    if (!described.painted && !described.native) {
+      invisibleFocus.push(`${described.tag}:${described.label} (${described.detail})`);
+    }
   }
+
   expect(reachable.some((item) => item.includes('Accueil'))).toBe(true);
   expect(reachable.some((item) => item.startsWith('TEXTAREA'))).toBe(true);
   expect(reachable.some((item) => item.includes('Envoyer'))).toBe(true);
   expect(reachable.some((item) => item.includes('Nouvelle discussion'))).toBe(true);
+  expect(invisibleFocus, `focus clavier non visible sur : ${invisibleFocus.join(' | ')}`).toEqual([]);
 });
 
 test('sur mobile, la bascule de navigation est la première cible clavier', async ({ page }) => {
@@ -74,6 +106,51 @@ test('sur mobile, la bascule de navigation est la première cible clavier', asyn
   await page.keyboard.press('Tab');
   const label = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
   expect(label).toBe('Afficher la navigation');
+});
+
+test('l’en-tête mobile ne dépasse pas deux lignes', async ({ page }) => {
+  // Un en-tête qui déborde sur trois lignes mange l'écran utile : la marque et
+  // le sélecteur d'apparence doivent partager la première ligne.
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/');
+    const header = await page.locator('.header').boundingBox();
+    const brand = await page.locator('.header__brand').boundingBox();
+    const appearance = await page.locator('.header__appearance select').boundingBox();
+    expect(header, `en-tête introuvable à ${width}px`).not.toBeNull();
+    // Deux lignes au plus : hauteur d'en-tête ≤ 2 × hauteur de référence (64 px).
+    expect(header!.height, `en-tête sur plus de deux lignes à ${width}px`).toBeLessThanOrEqual(128);
+    // Marque et sélecteur sur la même ligne : leurs bandes verticales se croisent.
+    const sameRow = Math.abs(brand!.y - appearance!.y) < Math.max(brand!.height, appearance!.height);
+    expect(sameRow, `marque et sélecteur sur deux lignes à ${width}px`).toBe(true);
+  }
+});
+
+test('le tiroir fermé n’est ni focalisable ni exposé aux lecteurs d’écran', async ({ page }) => {
+  // aria-expanded="false" doit correspondre à la réalité : des commandes hors
+  // champ mais focalisables piégeraient l'utilisateur clavier dans le vide.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+
+  const navItem = page.getByRole('button', { name: /Bibliothèque/ });
+  await expect(navItem).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Afficher la navigation' })).toHaveAttribute('aria-expanded', 'false');
+
+  // Aucune touche Tab ne doit poser le focus dans le tiroir fermé.
+  const visited: string[] = [];
+  for (let i = 0; i < 14; i += 1) {
+    await page.keyboard.press('Tab');
+    visited.push(await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return '';
+      return el.closest('.app__nav') ? `DANS LE TIROIR: ${(el.textContent ?? '').trim().slice(0, 30)}` : '';
+    }));
+  }
+  expect(visited.filter(Boolean), 'le tiroir fermé reste focalisable').toEqual([]);
+
+  // Une fois ouvert, il redevient accessible.
+  await page.getByRole('button', { name: 'Afficher la navigation' }).click();
+  await expect(page.getByRole('button', { name: /Bibliothèque/ })).toBeVisible();
 });
 
 test('la bascule de navigation n’apparaît que sur petit écran', async ({ page }) => {
@@ -106,15 +183,18 @@ test('la colonne de conversation reste lisible quand les sources sont ouvertes',
   }
 });
 
-test('les cibles tactiles interactives respectent 44 px CSS', async ({ page }) => {
+test('les cibles tactiles interactives respectent 44 × 44 px CSS', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
+  // Exigence produit (au-delà du minimum WCAG 2.2 AA de 24 px) : la mesure doit
+  // donc porter sur les DEUX dimensions, sinon elle ne vérifie pas la règle.
   const undersized = await page.evaluate(() => {
     const items = [...document.querySelectorAll('button, select, [role="button"]')];
     return items
       .filter((el) => (el as HTMLElement).offsetParent !== null)
-      .map((el) => ({ label: (el.textContent ?? '').trim().slice(0, 30), box: el.getBoundingClientRect() }))
-      .filter((item) => item.box.height < 44 || item.box.width < 24)
+      .filter((el) => !el.classList.contains('app__scrim') && !el.classList.contains('sources__scrim'))
+      .map((el) => ({ label: (el.textContent ?? el.getAttribute('aria-label') ?? '').trim().slice(0, 30), box: el.getBoundingClientRect() }))
+      .filter((item) => item.box.height < 44 || item.box.width < 44)
       .map((item) => `${item.label} ${Math.round(item.box.width)}x${Math.round(item.box.height)}`);
   });
   expect(undersized, `cibles trop petites : ${undersized.join(' | ')}`).toEqual([]);

@@ -15,7 +15,7 @@ export function AppHeader({ navOpen, onToggleNav, theme, onThemeChange }: Props)
         className="header__nav-toggle"
         aria-label={navOpen ? 'Masquer la navigation' : 'Afficher la navigation'}
         aria-expanded={navOpen}
-        aria-controls="hermes-nav"
+        aria-controls="hermes-nav-drawer"
         onClick={onToggleNav}
       >
         <span aria-hidden="true">{navOpen ? '✕' : '☰'}</span>
@@ -25,7 +25,12 @@ export function AppHeader({ navOpen, onToggleNav, theme, onThemeChange }: Props)
         <span className="header__wordmark">HERMES</span>
       </span>
       <span className="header__spacer" />
+      {/*
+        L'état et le sélecteur d'apparence sont deux informations distinctes :
+        un séparateur les détache visuellement au lieu de les laisser se toucher.
+      */}
       <p className="header__state">Démonstration · aucun moteur connecté</p>
+      <span className="header__divider" aria-hidden="true" />
       <span className="field field--inline header__appearance">
         <label htmlFor="appearance" className="header__appearance-label">Apparence</label>
         <select

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useEscapeKey } from '../accessibility/useEscapeKey';
 import type { DemoSource } from '../services/mockConversation';
 
@@ -7,17 +8,40 @@ type Props = {
 };
 
 /**
- * Panneau latéral sur grand écran, tiroir bas sur mobile (même composant, une
- * seule règle CSS de bascule) : le contenu reste identifié comme fictif.
+ * Panneau latéral sur grand écran, tiroir superposé en dessous (même composant,
+ * une seule bascule CSS) : le contenu reste identifié comme fictif.
+ *
+ * Le panneau prend le focus à l'ouverture pour qu'un lecteur d'écran annonce la
+ * région apparue ; `App` rend le focus au déclencheur à la fermeture.
  */
 export function SourcesPanel({ sources, onClose }: Props) {
+  const panel = useRef<HTMLElement>(null);
   useEscapeKey(true, onClose);
+  useEffect(() => {
+    panel.current?.focus();
+  }, []);
+
   return (
-    <aside className="sources" aria-label="Sources de démonstration">
+    <aside
+      id="hermes-sources"
+      ref={panel}
+      tabIndex={-1}
+      className="sources"
+      aria-label="Sources de démonstration"
+    >
       <div className="sources__head">
         <h2>Sources</h2>
-        <button type="button" className="button button--quiet" onClick={onClose}>
-          Fermer les sources
+        {/*
+          Bouton discret : un bouton plein concurrencerait le titre de la
+          colonne, alors qu'il n'est pas l'action principale de la page.
+        */}
+        <button
+          type="button"
+          className="button button--quiet sources__close"
+          aria-label="Fermer les sources"
+          onClick={onClose}
+        >
+          <span aria-hidden="true">✕</span>
         </button>
       </div>
       {sources.map((item) => (
