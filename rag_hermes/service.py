@@ -150,10 +150,19 @@ class RagService:
         snapshot = digest = None
         if self._repository is None:
             snapshot, digest = _memory_document_snapshot(document)
-        chunks = self._chunker(document)
+        try:
+            chunks = self._chunker(document)
+        except (KeyError, TypeError, ValueError) as exc:
+            if self._repository is None:
+                # The HTTP document has already been parsed; a configured
+                # chunker failing on it is a server-side component failure.
+                raise ImportEvidenceError("chunker failed during import") from exc
+            raise
         if self._repository is None and type(chunks) is not list:
             raise ImportEvidenceError("an import must carry a list of passages")
         if not chunks:
+            if self._repository is None and snapshot is not None and snapshot.content.strip():
+                raise ImportEvidenceError("chunker produced no passages for a nonempty document")
             raise ValueError("an import must carry at least one passage")
         if self._repository is not None:
             result = self._repository.replace_document(document, chunks)
