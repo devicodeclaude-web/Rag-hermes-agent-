@@ -1,0 +1,43 @@
+import type { ThemePreference } from '../hooks/useTheme';
+
+type Props = {
+  navOpen: boolean;
+  onToggleNav: () => void;
+  theme: ThemePreference;
+  onThemeChange: (value: ThemePreference) => void;
+};
+
+export function AppHeader({ navOpen, onToggleNav, theme, onThemeChange }: Props) {
+  return (
+    <header className="header">
+      <button
+        type="button"
+        className="header__nav-toggle"
+        aria-label={navOpen ? 'Masquer la navigation' : 'Afficher la navigation'}
+        aria-expanded={navOpen}
+        aria-controls="hermes-nav"
+        onClick={onToggleNav}
+      >
+        <span aria-hidden="true">{navOpen ? '✕' : '☰'}</span>
+      </button>
+      <span className="header__brand">
+        <span className="header__mark" aria-hidden="true">✳</span>
+        <span className="header__wordmark">HERMES</span>
+      </span>
+      <span className="header__spacer" />
+      <p className="header__state">Démonstration · aucun moteur connecté</p>
+      <span className="field field--inline header__appearance">
+        <label htmlFor="appearance" className="header__appearance-label">Apparence</label>
+        <select
+          id="appearance"
+          value={theme}
+          onChange={(event) => onThemeChange(event.target.value as ThemePreference)}
+        >
+          <option value="system">Système</option>
+          <option value="obsidian">Obsidian · sombre</option>
+          <option value="porcelain">Porcelain · clair</option>
+        </select>
+      </span>
+    </header>
+  );
+}
