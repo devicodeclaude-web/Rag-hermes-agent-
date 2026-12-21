@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 import hashlib
+from threading import RLock
 from typing import Any, Callable
 
 from .acl import AuthorizationContext, Chunk
@@ -132,6 +134,9 @@ class RagService:
         self._strict_citations = strict_citations
         self._chunks: list[Chunk] = []
         self._document_owners: dict[tuple[str, str], str] = {}
+        # Memory mode only: ownership check, chunking and publication share a
+        # linearization boundary with readers of the in-process snapshot.
+        self._memory_lock = RLock()
 
     def import_document(
         self,
@@ -144,44 +149,44 @@ class RagService:
         if document.owner_id != context.user_id:
             raise PermissionError("only the document owner can import it")
         document_key = (document.tenant_id, document.document_id)
-        existing_owner = self._document_owners.get(document_key)
-        if existing_owner is not None and existing_owner != context.user_id:
-            raise PermissionError("only the existing document owner can replace it")
-        snapshot = digest = None
-        if self._repository is None:
-            snapshot, digest = _memory_document_snapshot(document)
-        try:
-            chunks = self._chunker(document)
-        except (KeyError, TypeError, ValueError) as exc:
+        guard = self._memory_lock if self._repository is None else nullcontext()
+        with guard:
+            existing_owner = self._document_owners.get(document_key)
+            if existing_owner is not None and existing_owner != context.user_id:
+                raise PermissionError("only the existing document owner can replace it")
+            snapshot = digest = None
             if self._repository is None:
-                # The HTTP document has already been parsed; a configured
-                # chunker failing on it is a server-side component failure.
-                raise ImportEvidenceError("chunker failed during import") from exc
-            raise
-        if self._repository is None and type(chunks) is not list:
-            raise ImportEvidenceError("an import must carry a list of passages")
-        if not chunks:
-            if self._repository is None and snapshot is not None and snapshot.content.strip():
-                raise ImportEvidenceError("chunker produced no passages for a nonempty document")
-            raise ValueError("an import must carry at least one passage")
-        if self._repository is not None:
-            result = self._repository.replace_document(document, chunks)
-            self._document_owners[document_key] = document.owner_id
-            return ImportResult(result.document_id, result.chunk_count)
-        if snapshot is None or digest is None:
-            raise RuntimeError("memory import snapshot is missing")
-        chunks = _validated_memory_chunks(snapshot, digest, chunks)
-        self._chunks = [
-            chunk
-            for chunk in self._chunks
-            if not (
-                chunk.document_id == snapshot.document_id
-                and chunk.tenant_id == snapshot.tenant_id
-            )
-        ]
-        self._chunks.extend(chunks)
-        self._document_owners[document_key] = snapshot.owner_id
-        return ImportResult(snapshot.document_id, len(chunks))
+                snapshot, digest = _memory_document_snapshot(document)
+            try:
+                chunks = self._chunker(document)
+            except (KeyError, TypeError, ValueError) as exc:
+                if self._repository is None:
+                    # Parsed input is valid; a broken injected chunker is a server fault.
+                    raise ImportEvidenceError("chunker failed during import") from exc
+                raise
+            if self._repository is None and type(chunks) is not list:
+                raise ImportEvidenceError("an import must carry a list of passages")
+            if not chunks:
+                if self._repository is None and snapshot is not None and snapshot.content.strip():
+                    raise ImportEvidenceError("chunker produced no passages for a nonempty document")
+                raise ValueError("an import must carry at least one passage")
+            if self._repository is not None:
+                result = self._repository.replace_document(document, chunks)
+                self._document_owners[document_key] = document.owner_id
+                return ImportResult(result.document_id, result.chunk_count)
+            if snapshot is None or digest is None:
+                raise RuntimeError("memory import snapshot is missing")
+            chunks = _validated_memory_chunks(snapshot, digest, chunks)
+            # Construct the complete replacement before a single publication.
+            self._chunks = [
+                chunk for chunk in self._chunks
+                if not (
+                    chunk.document_id == snapshot.document_id
+                    and chunk.tenant_id == snapshot.tenant_id
+                )
+            ] + chunks
+            self._document_owners[document_key] = snapshot.owner_id
+            return ImportResult(snapshot.document_id, len(chunks))
 
     def _search(
         self, question: str, *, context: AuthorizationContext
@@ -189,7 +194,9 @@ class RagService:
         fetch = self._retrieval_k if self._reranker is not None else self._top_k
         if self._repository is not None:
             return self._repository.search(question, context=context, limit=fetch)
-        return LexicalRetriever(self._chunks).search(
+        with self._memory_lock:
+            snapshot = self._chunks
+        return LexicalRetriever(snapshot).search(
             question,
             context=context,
             limit=fetch,
