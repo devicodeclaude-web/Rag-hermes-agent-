@@ -1,14 +1,464 @@
 """CPU-only safety tests for the exploratory eight-case G1 diagnostic."""
+from dataclasses import asdict, replace
+import hashlib
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 from scripts.run_g1_micro_diagnostic import (
     IDS, select_cases, run_micro, classify_transport, private_write,
     InstrumentedGenerator, preflight_inputs, run_micro_to_private,
+    bind_audited_executor, PrivateJournal, read_private_journal,
+    summarize_private_journal,
 )
 from urllib.error import HTTPError
 import io
+
+from rag_hermes.acl import AuthorizationContext
+from rag_hermes.index_integrity import verify_index_snapshot
+from rag_hermes.ingestion import Document, chunk_document
+from rag_hermes.qdrant_store import chunk_to_point
+from rag_hermes.retrieval import CanonicalAclError
+from tests.test_evaluation_runner import (
+    DOC_CONTENT, _answerable_case, _documents, _manifest,
+)
+from tests.test_g1_audited_candidate_window import (
+    FakeAuditClient, FakeQueryClient, FakeReranker, FakeTokenizer,
+)
+
+
+def _micro_cases():
+    """The eight predeclared IDs carried by real evaluation-v2 shaped cases."""
+    cases = []
+    for case_id in IDS:
+        case = dict(_answerable_case())
+        case["case_id"] = case_id
+        case["question"] = f"Comment installer Hermes ? ({case_id})"
+        cases.append(case)
+    return cases
+
+
+class _BoundFixture:
+    """Real audited G1 runtime wired to FAKE Qdrant clients, for CPU use only.
+
+    Reusable from a child process (the interruption test), hence module level.
+    """
+
+    def __init__(self, directory: Path) -> None:
+        self.path = directory / "documents.jsonl"
+        self.document = Document(
+            document_id="guide", content=DOC_CONTENT, tenant_id="public",
+            visibility="public", owner_id="system", allowed_groups=(),
+            allowed_users=(), classification=0, doc_version=1,
+            source_uri="synthetic://guide",
+        )
+        self.path.write_text(json.dumps(asdict(self.document)) + "\n", encoding="utf-8")
+        self.source_sha = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        self.chunks = chunk_document(self.document)
+        self.points = [chunk_to_point(chunk, [1.0, 0.0]) for chunk in self.chunks]
+        self.manifest_sha = verify_index_snapshot(self.chunks, self.points).payload_sha256
+        self.events: list[tuple[object, ...]] = []
+        self.audit = FakeAuditClient(self.points, self.events)
+        self.query = FakeQueryClient(self.points, self.events)
+        self.patchers = [
+            patch(f"rag_hermes.g1_audited_candidates.{target}",
+                  side_effect=lambda url, *, api_key="", _client=client: _client)
+            for target, client in (("QdrantAuditClient", self.audit),
+                                   ("QdrantRestClient", self.query))
+        ]
+        for patcher in self.patchers:
+            patcher.start()
+
+    def stop(self) -> None:
+        for patcher in self.patchers:
+            patcher.stop()
+
+    def executor(self, **overrides):
+        runtime = {
+            "base_url": "http://localhost:6333", "collection": "audited_chunks",
+            "source_path": self.path, "expected_source_sha256": self.source_sha,
+            "expected_manifest_sha256": self.manifest_sha, "chunker": chunk_document,
+            "embed_hybrid": lambda question: ([1.0, 0.0], {"7": 0.5}),
+            "reranker": FakeReranker(self.events), "tokenizer": FakeTokenizer(),
+            "documents": _documents(), "evaluation_manifest": _manifest(),
+            "context_for_case": lambda case: AuthorizationContext(
+                "public", "evaluator", (), 0),
+            "k": 1, "top_k": 1,
+            "gpu_manifest": {"job_id": "g1-micro-diagnostic", "protocol": {
+                "evaluation_protocol": "docs/evaluation-protocol-v2.md",
+                "evaluation_protocol_status": "DRAFT_not_frozen_run_is_not_pre_registered",
+                "acceptance_criteria": "docs/acceptance-criteria.md",
+                "configuration": "G1"}},
+            "manifest_path": "manifests/gpu/g1-human-154.json",
+            "manifest_sha256": "a" * 64, "code_revision": "b" * 40,
+            "dataset_attestation": {"path": "data/benchmark/dataset-v2-human-154.jsonl",
+                                    "sha256": "c" * 64},
+            "source_attestation": {"path": "data/benchmark/g1-source.jsonl",
+                                   "sha256": self.source_sha},
+            "protocol_attestation": None,
+            "generator_identity": {"repo_id": "Qwen/Qwen2.5-7B-Instruct",
+                                   "revision": "a09a354"},
+            "retrieval_profile": {"stage": "R3", "top_k": 1, "reranked": True},
+            "hardware": {"python": "3.13"},
+        }
+        runtime.update(overrides)
+        return bind_audited_executor(**runtime)
+
+
+class BoundAuditedMicroPathTests(unittest.TestCase):
+    """The micro core drives the REAL audited G1 path, on fake transports only.
+
+    Fake Qdrant clients, fake reranker/tokenizer and a fake HTTP transport are
+    used in EVERY test: nothing here attests a live index, a served checkpoint
+    or any model behaviour.
+    """
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.fixture = _BoundFixture(Path(temp.name))
+        self.addCleanup(self.fixture.stop)
+        self.chunks = self.fixture.chunks
+        self.query = self.fixture.query
+        self.events = self.fixture.events
+
+    def executor(self, **overrides):
+        return self.fixture.executor(**overrides)
+
+    def test_bound_executor_runs_the_real_audited_campaign_for_eight_cases(self):
+        result = run_micro(
+            _micro_cases(), self.executor(),
+            lambda question, evidence: "Installez avec pipx [S1].", 1200,
+        )
+        body = result["private"]["body"]
+        self.assertEqual(body["configuration"], "G1")
+        self.assertEqual(body["status"], "intermediate_g1_rag_campaign")
+        self.assertFalse(body["quality_gate_passed"])
+        self.assertEqual([row["case_id"] for row in body["terminal_statuses"]], list(IDS))
+        self.assertEqual(result["public"]["counts"], {"answered": 8})
+        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertFalse(result["public"]["quality_gate_passed"])
+        # One opening audit before every case, one closing audit at the end.
+        self.assertEqual([event[0] for event in self.events][:2], ["schema", "audit"])
+        self.assertEqual([event[0] for event in self.events][-1], "audit")
+        self.assertEqual([event[0] for event in self.events].count("rerank"), 8)
+
+    def test_bound_executor_refuses_to_let_a_caller_own_cases_or_generator(self):
+        for forbidden in ({"cases": _micro_cases()},
+                          {"generator": lambda question, evidence: "x"}):
+            with self.subTest(forbidden=sorted(forbidden)):
+                with self.assertRaises(ValueError):
+                    self.executor(**forbidden)
+
+    def private_journal(self):
+        temp = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(temp.cleanup)
+        path = Path(temp.name) / "journal.jsonl"
+        journal = PrivateJournal(path)
+        self.addCleanup(journal.close)
+        return journal, path
+
+    def instrumented(self, transport):
+        return InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture", transport)
+
+    def test_strict_citation_rejection_is_journaled_per_case_as_backend_error(self):
+        journal, path = self.private_journal()
+        raw = json.dumps({"choices": [{"message": {"content": "SECRET prose sans source"},
+                                       "finish_reason": "stop"}]}).encode()
+        result = run_micro(_micro_cases(), self.executor(),
+                           self.instrumented(lambda request, *, timeout: raw), 1200,
+                           journal=journal)
+        body = result["private"]["body"]
+        self.assertEqual({row["status"] for row in body["terminal_statuses"]},
+                         {"backend_error"})
+        self.assertEqual({record["failure_code"] for record in body["answer_records"]},
+                         {"generator_missing_citations"})
+        self.assertTrue(all(record["answer"] is None for record in body["answer_records"]))
+        self.assertNotIn("SECRET", json.dumps(result["public"]))
+        state = read_private_journal(path)
+        self.assertEqual(state["call_case_ids"], list(IDS))
+        self.assertTrue(state["complete"])
+        calls = [record for record in state["records"] if record["kind"] == "call"]
+        self.assertEqual({record["failure_code"] for record in calls}, {"CITATIONS"})
+        # The raw body is retained privately, correlated with its case.
+        self.assertIn("SECRET", calls[0]["raw_http"])
+
+    def test_http_timeout_and_decode_failures_are_journaled_with_direct_codes(self):
+        journal, path = self.private_journal()
+        attempts = []
+
+        def transport(request, *, timeout):
+            attempts.append(1)
+            index = len(attempts)
+            if index <= 3:
+                raise HTTPError(request.full_url, 503, "SECRET OOM", {}, io.BytesIO(b"SECRET"))
+            if index <= 6:
+                raise TimeoutError("SECRET timeout")
+            return b"not-json SECRET"
+
+        result = run_micro(_micro_cases(), self.executor(),
+                           self.instrumented(transport), 1200, journal=journal)
+        body = result["private"]["body"]
+        self.assertEqual({row["status"] for row in body["terminal_statuses"]},
+                         {"backend_error"})
+        state = read_private_journal(path)
+        calls = [record for record in state["records"] if record["kind"] == "call"]
+        self.assertEqual([record["failure_code"] for record in calls],
+                         ["HTTP"] * 3 + ["TIMEOUT"] * 3 + ["DECODE"] * 2)
+        self.assertEqual([record["case_id"] for record in calls], list(IDS))
+        self.assertEqual(calls[0]["http_status"], 503)
+        self.assertNotIn("OOM", json.dumps(result["public"]))
+        self.assertNotIn("SECRET", json.dumps(result["public"]))
+
+    def test_acl_divergence_aborts_the_run_and_leaves_an_incomplete_journal(self):
+        journal, path = self.private_journal()
+        forged = replace(self.chunks[0], owner_id="intruder")
+        self.query.points = [chunk_to_point(forged, [1.0, 0.0])]
+        with self.assertRaises(CanonicalAclError):
+            run_micro(_micro_cases(), self.executor(),
+                      lambda question, evidence: "Installez avec pipx [S1].", 1200,
+                      journal=journal)
+        state = read_private_journal(path)
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["call_case_ids"], [])
+        self.assertEqual([event[0] for event in self.events],
+                         ["schema", "audit", "dense", "sparse"])
+
+
+_KILLED_CHILD = '''
+import os, signal, sys
+from pathlib import Path
+from tests.test_g1_micro_diagnostic import _BoundFixture, _micro_cases
+from scripts.run_g1_micro_diagnostic import run_micro_to_private
+
+fixture = _BoundFixture(Path(sys.argv[1]))
+seen = []
+
+
+def generator(question, evidence):
+    seen.append(question)
+    if len(seen) > 3:  # interrupt mid-run, after three acknowledged records
+        os.kill(os.getpid(), signal.SIGKILL)
+    return "Installez avec pipx [S1]."
+
+
+run_micro_to_private(_micro_cases(), fixture.executor(), generator,
+                     Path(sys.argv[2]), 1200, journal_path=Path(sys.argv[3]))
+'''
+
+
+class DurableJournalRunTests(unittest.TestCase):
+    """Durability, resumption and the effective call/wall caps on the bound path."""
+
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+        private = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(private.cleanup)
+        self.private = Path(private.name)
+        self.fixture = _BoundFixture(self.work)
+        self.addCleanup(self.fixture.stop)
+
+    def test_private_report_and_journal_are_both_written_mode_0600(self):
+        report = self.private / "report.json"
+        journal = self.private / "journal.jsonl"
+        public = run_micro_to_private(
+            _micro_cases(), self.fixture.executor(),
+            lambda question, evidence: "Installez avec pipx [S1].",
+            report, 1200, metadata={"dataset_sha256": "a" * 64},
+            journal_path=journal,
+        )
+        self.assertNotIn("installer Hermes", json.dumps(public))
+        self.assertEqual(public["counts"], {"answered": 8})
+        self.assertEqual(report.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
+        state = read_private_journal(journal)
+        self.assertEqual(state["call_case_ids"], list(IDS))
+        self.assertTrue(state["complete"])
+        self.assertEqual(json.loads(report.read_text())["journal_path"], str(journal))
+        with self.assertRaises(FileExistsError):
+            run_micro_to_private(
+                _micro_cases(), self.fixture.executor(),
+                lambda question, evidence: "x", self.private / "other.json", 1200,
+                journal_path=journal,
+            )
+
+    def test_killed_process_keeps_every_acknowledged_journal_record(self):
+        import subprocess
+        import sys
+
+        report = self.private / "killed-report.json"
+        journal = self.private / "killed-journal.jsonl"
+        child_work = self.work / "child"
+        child_work.mkdir()
+        root = Path(__file__).resolve().parents[1]
+        completed = subprocess.run(
+            [sys.executable, "-c", _KILLED_CHILD, str(child_work), str(report),
+             str(journal)],
+            cwd=str(root), capture_output=True,
+            env={**os.environ, "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        self.assertEqual(completed.returncode, -9, completed.stderr.decode())
+        # The already-written records survived the kill, correlated by case_id.
+        state = read_private_journal(journal)
+        self.assertEqual(state["call_case_ids"], list(IDS[:3]))
+        self.assertFalse(state["complete"])
+        self.assertFalse(state["truncated_tail"])
+        # An interrupted run publishes no report and no public summary at all.
+        self.assertFalse(report.exists())
+        self.assertNotIn(b"installer Hermes", completed.stdout + completed.stderr)
+
+    def test_failed_calls_consume_the_eight_call_cap_and_are_journaled(self):
+        journal = PrivateJournal(self.private / "capped.jsonl")
+        self.addCleanup(journal.close)
+        raw = json.dumps({"choices": [{"message": {"content": "prose sans source"},
+                                       "finish_reason": "stop"}]}).encode()
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
+                                          lambda request, *, timeout: raw)
+        result = run_micro(_micro_cases(), self.fixture.executor(), generator, 1200,
+                           journal=journal)
+        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertEqual(result["public"]["counts"], {"backend_error": 8})
+        state = read_private_journal(journal.path)
+        self.assertEqual(len(state["call_case_ids"]), 8)
+        self.assertTrue(all(record["failed"] for record in state["records"]
+                            if record["kind"] == "call"))
+        # A ninth call is refused even though all eight already failed.
+        rogue = PrivateJournal(self.private / "rogue.jsonl")
+        self.addCleanup(rogue.close)
+
+        def ask_nine(cases, bounded):
+            for case in list(cases) + [cases[0]]:
+                bounded(case["question"], ())
+
+        with self.assertRaises(RuntimeError):
+            run_micro(_micro_cases(), ask_nine,
+                      lambda question, evidence: "x", 1200, journal=rogue)
+        self.assertEqual(len(read_private_journal(rogue.path)["call_case_ids"]), 8)
+
+    def test_wall_deadline_abort_keeps_the_journal_and_publishes_nothing(self):
+        import time
+
+        report = self.private / "late-report.json"
+        journal = self.private / "late-journal.jsonl"
+
+        def slow(question, evidence):
+            time.sleep(0.4)
+            return "Installez avec pipx [S1]."
+
+        with self.assertRaisesRegex(RuntimeError, "wall deadline exceeded"):
+            run_micro_to_private(_micro_cases(), self.fixture.executor(), slow,
+                                 report, 1, journal_path=journal)
+        state = read_private_journal(journal)
+        self.assertFalse(state["complete"])
+        self.assertFalse(report.exists())
+        calls = state["call_case_ids"]
+        self.assertTrue(1 <= len(calls) <= 8, calls)
+        # Whatever the machine's speed, the records stay ordered and unique.
+        self.assertEqual(calls, list(IDS[:len(calls)]))
+
+    def test_interrupted_journal_summary_publishes_counts_only(self):
+        journal = PrivateJournal(self.private / "mixed.jsonl")
+        self.addCleanup(journal.close)
+        attempts = []
+
+        def transport(request, *, timeout):
+            attempts.append(1)
+            if len(attempts) <= 2:
+                raise HTTPError(request.full_url, 503, "SECRET OOM", {},
+                                io.BytesIO(b"SECRET"))
+            return json.dumps({"choices": [{"message": {
+                "content": "SECRET prose sans source"}, "finish_reason": "stop"}]}).encode()
+
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture", transport)
+        run_micro(_micro_cases(), self.fixture.executor(), generator, 1200,
+                  journal=journal)
+        summary = summarize_private_journal(journal.path)
+        self.assertEqual(summary["call_count"], 8)
+        self.assertEqual(summary["failed_count"], 8)
+        self.assertEqual(summary["failure_codes"], {"HTTP": 2, "CITATIONS": 6})
+        self.assertEqual(summary["http_statuses"], {"503": 2})
+        self.assertTrue(summary["complete"])
+        self.assertFalse(summary["truncated_tail"])
+        self.assertEqual(
+            summary["limitations"],
+            "Counts of locally observed transport facts; no cause, no quality verdict",
+        )
+        # Counts only: no case ID, no question, no answer, no raw body.
+        rendered = json.dumps(summary)
+        for leak in ("SECRET", "OOM", "m-004", "installer Hermes", "prose"):
+            self.assertNotIn(leak, rendered)
+
+
+class PrivateJournalTests(unittest.TestCase):
+
+    def setUp(self):
+        temp = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(temp.cleanup)
+        self.directory = Path(temp.name)
+        self.path = self.directory / "journal.jsonl"
+
+    def test_journal_is_exclusive_mode_0600_and_appends_one_line_per_record(self):
+        journal = PrivateJournal(self.path)
+        try:
+            journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                            "raw_http": "SECRET RESPONSE"})
+            journal.append({"kind": "call", "case_id": IDS[1], "call": 2})
+            self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+            # Already durable BEFORE the journal is closed.
+            self.assertEqual(len(self.path.read_bytes().splitlines()), 2)
+            with self.assertRaises(FileExistsError):
+                PrivateJournal(self.path)
+        finally:
+            journal.close()
+        state = read_private_journal(self.path)
+        self.assertEqual([record["case_id"] for record in state["records"]],
+                         [IDS[0], IDS[1]])
+        self.assertFalse(state["complete"])
+        self.assertFalse(state["truncated_tail"])
+
+    def test_journal_refuses_a_duplicate_case_and_call_record(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        with self.assertRaises(ValueError):
+            journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        for invalid in ({"kind": "call", "case_id": IDS[1]},
+                        {"kind": "call", "call": 2},
+                        {"kind": "forged", "case_id": IDS[1], "call": 2}):
+            with self.subTest(invalid=sorted(invalid)):
+                with self.assertRaises(ValueError):
+                    journal.append(invalid)
+        self.assertEqual(len(self.path.read_bytes().splitlines()), 1)
+
+    def test_journal_refuses_a_path_inside_any_git_worktree(self):
+        (self.directory / ".git").mkdir()
+        with self.assertRaises(ValueError):
+            PrivateJournal(self.directory / "journal.jsonl")
+        self.assertFalse((self.directory / "journal.jsonl").exists())
+
+    def test_reader_keeps_written_records_and_flags_a_partial_tail(self):
+        journal = PrivateJournal(self.path)
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        journal.close()
+        with self.path.open("ab") as handle:  # an interrupted partial write
+            handle.write(b'{"kind": "call", "case_id": "m-004-fr", "ca')
+        state = read_private_journal(self.path)
+        self.assertEqual([record["case_id"] for record in state["records"]], [IDS[0]])
+        self.assertTrue(state["truncated_tail"])
+        self.assertFalse(state["complete"])
+
+    def test_reader_fails_closed_on_duplicated_records(self):
+        journal = PrivateJournal(self.path)
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        journal.close()
+        with self.path.open("ab") as handle:  # a replayed/concatenated journal
+            handle.write(self.path.read_bytes())
+        with self.assertRaises(ValueError):
+            read_private_journal(self.path)
 
 
 class MicroDiagnosticTests(unittest.TestCase):

@@ -17,9 +17,67 @@ Le prévol constaté : huit IDs dans l'ordre `m-004-en`, `m-004-fr`, `m-007-en`,
 
 Le noyau `run_micro` prend uniquement les huit cas, borne les appels à huit (sans retry, une question unique par appel), pose un délai réel process de 1 à 1 200 s et refuse les statuts terminaux incomplets, dupliqués ou hors vocabulaire. `InstrumentedGenerator` conserve en mémoire privée la réponse HTTP brute (jusqu'au plafond du générateur), le contenu pré-rejet, la durée de l'appel, `usage`/`finish_reason` si fournis, et les codes `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` ou `UNKNOWN`. Il n'infère jamais `CONTEXT`, `OOM`, `ACL` d'un message d'erreur libre. `run_micro_to_private` refuse un chemin relatif/dans n'importe quel worktree Git, un parent non privé ou une cible déjà présente et crée le résultat complet en mode 0600 ; le retour public contient seulement comptes de statuts et nombre d'appels, sans question, sortie, citation ni message d'erreur. **Ces tests simulent le transport ; ils ne prouvent aucun comportement du modèle.**
 
+## Raccordement au VRAI chemin audité (CPU, doubles uniquement)
+
+`bind_audited_executor(**runtime)` rend l'exécuteur du noyau : il appelle
+`scripts/run_g1_campaign.execute_g1_campaign` (donc
+`run_bound_audited_g1_campaign_with_records` + `build_g1_report`), jamais un
+`answer_fn` arbitraire. Le seam ne possède que deux choses — les huit cas
+(re-filtrés par `select_cases` au moment de l'appel) et le générateur borné —
+et refuse qu'un appelant lui passe `cases`, `generator` ou `answer_fn` : tout le
+reste du runtime (client d'audit, client de requête, collection, source
+canonique épinglée, étage hybride, reranker, attestations) reste au propriétaire
+du runtime audité. Aucune garantie n'est ajoutée ni relâchée : audit d'ouverture
+avant tous les cas, audit de clôture avant le rapport, snapshot de provenance,
+barrière ACL canonique et `CaseExecutionError` réservé restent dans le chemin
+existant.
+
+Vérifié sur CPU avec clients Qdrant factices, reranker/tokenizer factices et
+transport HTTP factice : huit statuts terminaux uniques et ordonnés, rapport
+réel (`configuration=G1`, `status=intermediate_g1_rag_campaign`,
+`quality_gate_passed=false`), huit rerank, un audit d'ouverture et un de
+clôture. **Aucun Qdrant vivant, aucun GPU, aucun appel modèle sur cet hôte** :
+la couture est prouvée sur doubles, pas sur un index réel.
+
+## Journal privé durable et progressif
+
+`PrivateJournal(path)` crée le journal en `O_CREAT|O_EXCL|O_NOFOLLOW` mode 0600
+sous un parent privé vérifié par descripteur, hors de **tout** worktree Git,
+puis `fsync` l'entrée de répertoire. Chaque enregistrement est écrit en
+`O_APPEND` par un seul `os.write` puis `fsync` **avant** que l'appelant
+continue : une interruption conserve tous les enregistrements déjà acquittés.
+`run_micro(..., journal=...)` écrit un enregistrement par appel générateur
+(case_id, index d'appel, durée, `failed`, code de transport, `http_status`,
+`usage`, `finish_reason`, sortie brute) **dans le `finally` de l'appel**, donc
+avant que le rejet strict des citations n'atteigne l'adaptateur audité ; le
+marqueur `run_complete` n'est écrit qu'après validation des huit statuts.
+`read_private_journal` rejoue un journal interrompu : la dernière ligne
+partiellement écrite est signalée (`truncated_tail`) et jamais analysée, un
+enregistrement dupliqué échoue fermé. `summarize_private_journal` ne rend que
+des **comptes** (appels, échecs, codes, statuts HTTP) — jamais un ID de cas, une
+question, une réponse, une citation ni un corps brut. Un journal qui ne peut pas
+persister avorte le run plutôt que de produire un résultat non diagnosticable.
+
 ## Verrous non implémentés — NO-GO live
 
-1. Brancher le noyau sur `execute_g1_campaign`/le runtime audité réel avec audit Qdrant avant/après, attestations de code et de fichiers, contrôle de l'index effectivement présent, sans régression de la barrière ACL. Le CLI actuel ne possède volontairement aucune option de lancement : il est impossible de le confondre avec un essai du modèle.
-2. Journal privé **incrémental et durable avant chaque rejet** : la version CPU n'écrit qu'un résultat complet après le retour de l'exécuteur. En cas d'arrêt, elle n'a pas de trace persistée et ne doit pas servir à un essai payant. Relier chaque réponse HTTP à l'ID du cas et au journal serveur corrélé ; vérifier l'absence de fuite dans les exceptions et tracebacks.
-3. Vérifier indépendamment le checkpoint réellement servi et l'index courant ; recueillir des preuves explicites pour `CONTEXT`, `OOM` ou `ACL` avant d'émettre ces codes. À défaut, `UNKNOWN` est le seul verdict causal honnête. Contrôler budget de pod incluant démarrage et arrêt automatique, Qdrant en lecture seule, autorisation humaine du coût.
-4. Ne pas publier de reçu G1 v2 ni métrique de qualité depuis ce prévol ; le protocole est DRAFT et les huit cas sont sélectionnés sur les résultats historiques (exploratoires, pas holdout). Le rapport privé complet n'est pas comparable au rapport de campagne 154 cas.
+1. **Index et checkpoint réellement servis.** Le raccordement au chemin audité
+   est testé sur doubles : rien ici n'établit qu'une collection Qdrant existe,
+   que ses vecteurs concordent, ni quel checkpoint un endpoint sert. Le CLI
+   `scripts/run_g1_micro_diagnostic.py` n'a toujours aucune option de lancement
+   (`go_live=false`, `model_calls=0`) : il est impossible de le confondre avec
+   un essai du modèle. Avant tout run payant : provisionnement dense+sparse,
+   ingestion avec chunker/encodeur épinglés, digest canonique recalculé,
+   audit paginé complet, arrêt automatique du pod et accord humain sur le coût.
+2. **Corrélation avec le journal serveur.** Le journal privé corrèle par
+   `case_id` côté client seulement ; aucun identifiant de requête côté serveur
+   n'est encore apparié, et `fsync` ne protège pas d'un disque menteur.
+3. **Preuves causales.** `CONTEXT`, `OOM` et `ACL` resteraient des hypothèses :
+   seuls `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` sont des constats directs, et
+   `UNKNOWN` est le seul verdict causal honnête à défaut.
+4. **Pas de reçu G1 v2 ni de métrique de qualité** depuis ce prévol : protocole
+   DRAFT, huit cas choisis sur des résultats historiques (exploratoires, pas
+   holdout), rapport privé non comparable à une campagne de 154 cas.
+5. **`acl_error` reste impossible sur ce chemin** (par conception : une
+   divergence ACL/provenance avorte toute la campagne). Une fuite ne se lirait
+   que via `security_gate_passed`/`leaked_chunk_ids`, jamais via un compteur
+   d'erreurs par cas.

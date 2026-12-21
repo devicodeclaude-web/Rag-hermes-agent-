@@ -14,7 +14,7 @@ import signal
 import time
 from urllib.error import HTTPError
 from pathlib import Path
-from typing import Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator, _default_transport
 from scripts.run_g1_structured_window_pilot import write_private_result, _checked_parent_fd
@@ -113,6 +113,37 @@ def classify_transport(*, http_status: int | None = None, timed_out: bool = Fals
     return "UNKNOWN"
 
 
+def bind_audited_executor(**runtime: Any) -> Callable[
+    [Sequence[Mapping[str, object]], Callable], Mapping[str, object]
+]:
+    """Bind the REAL audited G1 path as the micro executor (no arbitrary callback).
+
+    The returned closure owns nothing but the two things the micro core supplies:
+    the eight whitelisted cases and the call-bounded generator. Every security
+    guarantee (opening/closing Qdrant audit, provenance snapshot, ACL barrier,
+    reserved CaseExecutionError, honest report body) stays inside
+    `execute_g1_campaign` / `run_bound_audited_g1_campaign_with_records`; this
+    seam adds none and relaxes none. Binding does NOT attest a live index or a
+    served checkpoint: with fake clients this proves wiring only.
+    """
+    if {"cases", "generator"} & set(runtime):
+        raise ValueError("bound executor owns the micro cases and the generator")
+    if "answer_fn" in runtime:
+        raise ValueError("the audited G1 path takes no arbitrary answer callback")
+
+    def execute(cases: Sequence[Mapping[str, object]],
+                generator: Callable) -> Mapping[str, object]:
+        from scripts.run_g1_campaign import execute_g1_campaign
+
+        # Re-check the whitelist at the seam: the executor must not be reusable
+        # with any other case set, even if the core is called incorrectly.
+        return execute_g1_campaign(
+            cases=select_cases(cases), generator=generator, **runtime,
+        )
+
+    return execute
+
+
 def _reject_git_ancestry(path: Path) -> None:
     if not path.is_absolute():
         raise ValueError("micro diagnostic output needs an absolute path")
@@ -126,6 +157,129 @@ def private_write(path: Path, payload: bytes) -> None:
     """Existing pilot's dirfd/O_EXCL/0600 guard plus all-worktree exclusion."""
     _reject_git_ancestry(path)
     write_private_result(path, payload)
+
+
+_JOURNAL_KINDS = frozenset({"call", "run_complete"})
+
+
+class PrivateJournal:
+    """Append-only, fsynced, mode-0600 private JSONL journal outside every repo.
+
+    Durability is the point: each record is written with a single `os.write` on
+    an O_APPEND descriptor and fsynced BEFORE the caller continues, so a kill,
+    a deadline abort or a crash keeps every record already acknowledged. The
+    file holds PRIVATE material (raw HTTP bodies, questions); it is never a
+    public artifact and never an attestation of model or index behaviour.
+    """
+
+    def __init__(self, path: Path) -> None:
+        _reject_git_ancestry(path)
+        parent_fd = _checked_parent_fd(path)
+        try:
+            self._fd = os.open(
+                path.name,
+                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_APPEND,
+                0o600, dir_fd=parent_fd,
+            )
+            os.fsync(parent_fd)  # the directory entry must survive a crash too
+        finally:
+            os.close(parent_fd)
+        self.path = path
+        self._keys: set[tuple[str, str, int]] = set()
+        self._closed = False
+
+    def append(self, record: Mapping[str, object]) -> None:
+        """Write one canonical JSON record and fsync it before returning."""
+        if self._closed:
+            raise ValueError("micro diagnostic journal is closed")
+        if type(record) is not dict:
+            raise ValueError("micro diagnostic journal takes a plain dict record")
+        kind = record.get("kind")
+        if kind not in _JOURNAL_KINDS:
+            raise ValueError("micro diagnostic journal record has an unknown kind")
+        case_id = record.get("case_id", "")
+        call = record.get("call", 0)
+        if kind == "call" and (type(case_id) is not str or not case_id
+                               or type(call) is not int or call < 1):
+            raise ValueError("journal call record needs a case_id and a call index")
+        key = (str(kind), case_id if type(case_id) is str else "", call if type(call) is int else 0)
+        if key in self._keys:
+            raise ValueError("micro diagnostic journal refuses a duplicate record")
+        payload = (json.dumps(dict(record), ensure_ascii=False, sort_keys=True,
+                              allow_nan=False) + "\n").encode("utf-8")
+        written = 0
+        while written < len(payload):
+            written += os.write(self._fd, payload[written:])
+        os.fsync(self._fd)
+        self._keys.add(key)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            os.close(self._fd)
+
+
+def read_private_journal(path: Path) -> dict[str, object]:
+    """Replay an interrupted journal: keep acknowledged records, flag the rest.
+
+    A partially written trailing line is dropped and reported, never parsed.
+    Duplicated records fail closed: a replayed or concatenated journal cannot
+    be reconciled with a per-case run, and its counts must not be trusted.
+    """
+    lines = path.read_bytes().split(b"\n")
+    truncated_tail = lines[-1] != b""
+    records: list[dict[str, object]] = []
+    keys: set[tuple[str, str, int]] = set()
+    for line in lines[:-1]:
+        if not line.strip():
+            continue
+        try:
+            record = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            raise ValueError("micro diagnostic journal has a corrupt record") from None
+        if type(record) is not dict or record.get("kind") not in _JOURNAL_KINDS:
+            raise ValueError("micro diagnostic journal has an unknown record")
+        call = record.get("call")
+        key = (str(record.get("kind")), str(record.get("case_id", "")),
+               call if type(call) is int else 0)
+        if key in keys:
+            raise ValueError("micro diagnostic journal has duplicate records")
+        keys.add(key)
+        records.append(record)
+    return {
+        "records": records,
+        "truncated_tail": truncated_tail,
+        "complete": any(record.get("kind") == "run_complete" for record in records),
+        "call_case_ids": [record.get("case_id") for record in records
+                          if record.get("kind") == "call"],
+    }
+
+
+def summarize_private_journal(path: Path) -> dict[str, object]:
+    """Public-safe recap of a journal: COUNTS ONLY, never an identifier or text.
+
+    Lets an operator report an interrupted run (or resume from the records
+    already written) without publishing a case ID, a question, an answer, a
+    quote or a raw body. The counts describe locally observed transport facts;
+    they are not a cause, not a model verdict and not a quality measurement.
+    """
+    state = read_private_journal(path)
+    records = [record for record in state["records"] if record.get("kind") == "call"]
+    codes = Counter(str(record.get("failure_code")) for record in records
+                    if type(record.get("failure_code")) is str)
+    statuses = Counter(str(record.get("http_status")) for record in records
+                       if type(record.get("http_status")) is int)
+    return {
+        "call_count": len(records),
+        "failed_count": sum(1 for record in records if record.get("failed") is True),
+        "failure_codes": dict(codes),
+        "http_statuses": dict(statuses),
+        "complete": state["complete"],
+        "truncated_tail": state["truncated_tail"],
+        "limitations": (
+            "Counts of locally observed transport facts; no cause, no quality verdict"
+        ),
+    }
 
 
 class InstrumentedGenerator:
@@ -214,6 +368,21 @@ class _Deadline(BaseException):
     pass
 
 
+def _observation(generator: object) -> dict[str, object]:
+    """Copy the generator's own last PRIVATE observation, or declare it absent.
+
+    A plain callable keeps no HTTP seam, so the journal records `null` codes
+    rather than inventing one: absence of evidence is never a cause.
+    """
+    fields = ("failure_code", "http_status", "usage", "finish_reason",
+              "raw_model_output", "raw_http")
+    observations = getattr(generator, "observations", None)
+    last = observations[-1] if type(observations) is list and observations else None
+    if type(last) is not dict:
+        return {field: None for field in fields}
+    return {field: last.get(field) for field in fields}
+
+
 def _deadline_handler(_signum, _frame):
     raise _Deadline()
 
@@ -221,13 +390,20 @@ def _deadline_handler(_signum, _frame):
 def run_micro(cases: Sequence[Mapping[str, object]],
               execute: Callable[[Sequence[Mapping[str, object]], Callable], Mapping],
               generator: Callable, max_seconds: int,
-              *, metadata: Mapping[str, object] | None = None) -> dict[str, object]:
+              *, metadata: Mapping[str, object] | None = None,
+              journal: "PrivateJournal | None" = None) -> dict[str, object]:
     """Single audited campaign, no retry; private body and strictly redacted summary.
 
-    This is a CPU-testable orchestration seam. `execute` must run the bound audited
-    G1 executor in production; this function does not attest an injected executor.
-    SIGALRM is a process-wide Unix wall deadline, intentionally aborting without
-    a partial/public report on expiration. Run only on the main thread.
+    `execute` must be the executor bound to the REAL audited G1 path
+    (`bind_audited_executor`); this function does not attest an injected
+    executor. SIGALRM is a process-wide Unix wall deadline, intentionally
+    aborting without a partial/public report on expiration. Run only on the
+    main thread.
+
+    With a `journal`, one fsynced private record is persisted per generator
+    call BEFORE the strict citation rejection reaches the audited adapter, so
+    an interrupted run keeps every acknowledged record. A journal that cannot
+    persist aborts the run rather than yielding undiagnosable results.
     """
     selected = select_cases(cases)
     if type(max_seconds) is not int or not 1 <= max_seconds <= MAX_SECONDS:
@@ -236,6 +412,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         raise ValueError("bound executor and generator are required")
     if metadata is not None and type(metadata) is not dict:
         raise ValueError("metadata must be an explicit plain dict")
+    if journal is not None and type(journal) is not PrivateJournal:
+        raise ValueError("micro diagnostic journal must be a PrivateJournal")
     if signal.getsignal(signal.SIGALRM) != signal.SIG_DFL or signal.getitimer(signal.ITIMER_REAL)[0] > 0:
         raise ValueError("micro diagnostic requires an unused SIGALRM")
     calls = 0
@@ -258,11 +436,19 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         consumed.add(question)
         calls += 1  # count failed attempts too, before calling the transport
         began = time.monotonic()
+        failed = True
         try:
-            return generator(question, evidence)
+            answer = generator(question, evidence)
+            failed = False
+            return answer
         finally:
-            elapsed.append({"case_id": question_ids[question], "call": calls,
-                            "seconds": time.monotonic() - began})
+            seconds = time.monotonic() - began
+            case_id = question_ids[question]
+            elapsed.append({"case_id": case_id, "call": calls, "seconds": seconds})
+            if journal is not None:
+                journal.append({"kind": "call", "case_id": case_id, "call": calls,
+                                "seconds": seconds, "failed": failed,
+                                **_observation(generator)})
 
     prior = signal.signal(signal.SIGALRM, _deadline_handler)
     signal.setitimer(signal.ITIMER_REAL, max_seconds)
@@ -287,6 +473,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
                "metadata": dict(metadata or {}), "body": body,
                "generator_call_count": calls, "call_timings": elapsed,
                "transport_observations": list(getattr(generator, "observations", [])),
+               "journal_path": str(journal.path) if journal is not None else None,
                "complete": True}
     public = {"classification": private["classification"],
               "case_count": len(terminal), "generator_call_count": calls,
@@ -294,15 +481,23 @@ def run_micro(cases: Sequence[Mapping[str, object]],
               "quality_gate_passed": False,
               "served_checkpoint_verified": False,
               "limitations": "CPU/fake transport is not model or index evidence; no quality verdict"}
+    if journal is not None:
+        # Only a record written here proves the campaign reached its end.
+        journal.append({"kind": "run_complete", "generator_call_count": calls,
+                        "counts": public["counts"]})
     return {"private": private, "public": public}
 
 
 def run_micro_to_private(cases, execute, generator, private_path: Path,
-                         max_seconds: int, *, metadata: Mapping[str, object] | None = None):
+                         max_seconds: int, *, metadata: Mapping[str, object] | None = None,
+                         journal_path: Path | None = None):
     """Preflight output before calls; publish ONLY redacted counts after private write.
 
-    This is not a crash-durable log: an abort has no complete report. A future
-    live runner must add incremental fsynced private records before any model use.
+    With `journal_path`, a durable 0600 journal is created (O_EXCL) BEFORE the
+    first call and keeps one fsynced record per generator call, so an aborted
+    or killed run still leaves correlatable per-case evidence. The complete
+    report is only written when the campaign finished: an interrupted run has
+    the journal and NO report, and never a public summary.
     """
     _reject_git_ancestry(private_path)
     fd = _checked_parent_fd(private_path)
@@ -315,7 +510,13 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
             raise FileExistsError("micro diagnostic private output already exists")
     finally:
         os.close(fd)
-    result = run_micro(cases, execute, generator, max_seconds, metadata=metadata)
+    journal = PrivateJournal(journal_path) if journal_path is not None else None
+    try:
+        result = run_micro(cases, execute, generator, max_seconds,
+                           metadata=metadata, journal=journal)
+    finally:
+        if journal is not None:
+            journal.close()
     private_write(private_path, (json.dumps(result["private"], ensure_ascii=False,
                                     sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))
     return result["public"]
