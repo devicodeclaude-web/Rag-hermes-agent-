@@ -45,6 +45,7 @@ export function App({ service }: Props = {}) {
   const generation = useRef(0);
   const loadingTimer = useRef<number | null>(null);
   const sourcesTrigger = useRef<HTMLElement | null>(null);
+  const navToggle = useRef<HTMLButtonElement | null>(null);
 
   useAppliedTheme(theme);
 
@@ -61,7 +62,10 @@ export function App({ service }: Props = {}) {
 
   useEffect(() => clearPending, [clearPending]);
 
-  const closeNav = useCallback(() => setNavOpen(false), []);
+  const closeNav = useCallback(() => {
+    setNavOpen(false);
+    if (navOpen) navToggle.current?.focus();
+  }, [navOpen]);
   useEscapeKey(navOpen, closeNav);
 
   /** Ferme le panneau et rend le focus au bouton qui l'avait ouvert. */
@@ -78,6 +82,7 @@ export function App({ service }: Props = {}) {
 
   function newDiscussion() {
     clearPending();
+    closeNav();
     setQuestion('');
     setAsked('');
     setReply(null);
@@ -135,7 +140,7 @@ export function App({ service }: Props = {}) {
     setSourcesOpen(false);
     sourcesTrigger.current = null;
     setScreen(id);
-    setNavOpen(false);
+    closeNav();
   }
 
   const definition = SCREENS.find((item) => item.id === screen) ?? SCREENS[0]!;
@@ -145,6 +150,7 @@ export function App({ service }: Props = {}) {
     <div className={`app${sourcesVisible ? ' app--sources' : ''}`}>
       <AppHeader
         navOpen={navOpen}
+        navToggleRef={navToggle}
         onToggleNav={() => setNavOpen((open) => !open)}
         theme={theme}
         onThemeChange={setTheme}

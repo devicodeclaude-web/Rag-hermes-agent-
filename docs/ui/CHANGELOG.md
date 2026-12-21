@@ -163,3 +163,15 @@ Toujours aucun appel réseau, aucun adaptateur HTTP, aucune persistance, aucune
 police embarquée, aucune télémétrie, et aucune modification du moteur RAG, des
 ACL, de Qdrant, des tests RAG ou des workflows.
 
+## 0.1.2 — 2026-12-21 — Revue indépendante de la PR #159
+
+- Revue des captures réelles Obsidian/Porcelain, mobile (320–430 px), tablette
+  (768 px) et desktop (1280–1920 px), ainsi que des états réponse avec source,
+  abstention et erreur. Aucun changement de palette ou de jetons nécessaire.
+- Corrigé : Échap et la fermeture du tiroir mobile rendent le focus à la bascule
+  de navigation ; « Nouvelle discussion » ferme aussi le tiroir pour révéler
+  l'écran remis à zéro. Deux tests navigateur ont d'abord échoué sur ces défauts,
+  puis sont passés après correction.
+- Aucun changement de backend, d'API ou de données ; les captures de revue
+  restent dans le répertoire temporaire indiqué par le rapport de revue.
+

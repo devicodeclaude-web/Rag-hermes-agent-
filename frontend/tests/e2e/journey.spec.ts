@@ -108,6 +108,26 @@ test('sur mobile, la bascule de navigation est la première cible clavier', asyn
   expect(label).toBe('Afficher la navigation');
 });
 
+test('fermer la navigation mobile rend le focus à sa bascule', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const toggle = page.getByRole('button', { name: 'Afficher la navigation' });
+  await toggle.click();
+  await page.getByRole('button', { name: /Bibliothèque/ }).focus();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
+  await expect(toggle).toBeFocused();
+});
+
+test('Nouvelle discussion ferme le tiroir mobile et montre la conversation vide', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Afficher la navigation' }).click();
+  await page.getByRole('button', { name: 'Nouvelle discussion' }).click();
+  await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeHidden();
+  await expect(page.getByRole('status')).toContainText('Conversation vide');
+});
+
 test('l’en-tête mobile ne dépasse pas deux lignes', async ({ page }) => {
   // Un en-tête qui déborde sur trois lignes mange l'écran utile : la marque et
   // le sélecteur d'apparence doivent partager la première ligne.

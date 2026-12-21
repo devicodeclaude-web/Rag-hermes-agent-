@@ -1,16 +1,19 @@
+import type { RefObject } from 'react';
 import type { ThemePreference } from '../hooks/useTheme';
 
 type Props = {
   navOpen: boolean;
+  navToggleRef: RefObject<HTMLButtonElement | null>;
   onToggleNav: () => void;
   theme: ThemePreference;
   onThemeChange: (value: ThemePreference) => void;
 };
 
-export function AppHeader({ navOpen, onToggleNav, theme, onThemeChange }: Props) {
+export function AppHeader({ navOpen, navToggleRef, onToggleNav, theme, onThemeChange }: Props) {
   return (
     <header className="header">
       <button
+        ref={navToggleRef}
         type="button"
         className="header__nav-toggle"
         aria-label={navOpen ? 'Masquer la navigation' : 'Afficher la navigation'}
