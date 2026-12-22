@@ -10,7 +10,8 @@ afterEach(() => {
 
 const ANSWER: DemoReply = {
   kind: 'answer',
-  text: 'Réponse de démonstration : aucun document réel ni moteur RAG n’a été interrogé.',
+  // Le marqueur [1] est ce qui rend la source atteignable depuis le texte.
+  text: 'Réponse de démonstration : aucun document réel ni moteur RAG n’a été interrogé [1].',
   sources: [{ id: 'demo-1', title: 'Guide Hermes fictif', excerpt: 'Extrait fictif.', label: 'Source fictive · aucune recherche réelle' }],
 };
 
@@ -34,7 +35,7 @@ function deferredAdapter() {
 
 function ask(question: string) {
   fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: question } });
-  fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
 }
 
 describe('cas limites de la conversation', () => {
@@ -58,22 +59,76 @@ describe('cas limites de la conversation', () => {
     warn.mockRestore();
   });
 
-  it('annule la requête précédente quand une nouvelle question part', async () => {
-    const { adapter, calls } = deferredAdapter();
+  /**
+   * Changement de règle assumé avec le fil à plusieurs tours : annuler
+   * silencieusement la question précédente la ferait disparaître du fil sous
+   * les yeux de l'utilisateur. Un seul tour est donc en vol à la fois, et la
+   * tentative d'envoi est refusée AVEC un message — jamais en silence.
+   */
+  it('refuse une seconde question pendant une requête en cours, sans annuler la première', async () => {
+    const { adapter, calls, resolve } = deferredAdapter();
     render(<App service={adapter} />);
     ask('Question A');
     const first = calls[0]!.signal;
-    expect(first?.aborted).toBe(false);
     ask('Question B');
-    expect(first?.aborted).toBe(true);
+    expect(first?.aborted).toBe(false);
+    expect(calls).toHaveLength(1);
+    expect(screen.getByRole('status').textContent).toContain('patientez');
+    await act(async () => resolve(ANSWER));
+    const questions = [...document.querySelectorAll('.turn__question')].map((node) => node.textContent);
+    expect(questions).toEqual(['Question A']);
+  });
+
+  it('refuse le réessai d’un ancien tour pendant le chargement du nouveau sans l’orpheliner', async () => {
+    const calls: { question: string; signal?: AbortSignal; resolve: (reply: DemoReply) => void; reject: (reason: unknown) => void }[] = [];
+    const adapter: ConversationAdapter = {
+      ask({ question, signal }) {
+        return new Promise<DemoReply>((resolve, reject) => {
+          calls.push({ question, signal, resolve, reject });
+          signal?.addEventListener('abort', () => reject(new DOMException('annulé', 'AbortError')), { once: true });
+        });
+      },
+    };
+    render(<App service={adapter} />);
+    ask('Ancienne question');
+    await act(async () => calls[0]!.reject(new Error('Panne fictive')));
+    expect(screen.getByRole('alert').textContent).toContain('Panne fictive');
+
+    ask('Nouvelle question');
     expect(calls).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' }));
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.signal?.aborted).toBe(false);
+    expect(screen.getByRole('status').textContent).toContain('patientez');
+
+    await act(async () => calls[1]!.resolve(ANSWER));
+    const turns = [...document.querySelectorAll('.turn')];
+    expect(turns).toHaveLength(2);
+    expect(within(turns[1] as HTMLElement).getByText(/Réponse de démonstration/)).toBeTruthy();
+    expect(within(turns[0] as HTMLElement).getByRole('alert').textContent).toContain('Panne fictive');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' }));
+    expect(calls).toHaveLength(3);
+    await act(async () => calls[2]!.resolve(ANSWER));
+    expect(within(turns[0] as HTMLElement).getByText(/Réponse de démonstration/)).toBeTruthy();
+  });
+
+  it('Nouvelle discussion depuis Bibliothèque revient à l’accueil vide', () => {
+    render(<App />);
+    const nav = screen.getByRole('navigation', { name: 'Navigation principale' });
+    fireEvent.click(within(nav).getByRole('button', { name: /Bibliothèque/ }));
+    expect(screen.getByRole('heading', { name: 'Bibliothèque' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }));
+    expect(screen.getByRole('status').textContent).toContain('Conversation vide');
+    expect(screen.getByRole('textbox', { name: 'Votre question' })).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: /Accueil/ }).getAttribute('aria-current')).toBe('page');
   });
 
   it('refuse une question vide en expliquant pourquoi', () => {
     const { adapter, calls } = deferredAdapter();
     render(<App service={adapter} />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: '   ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Envoyer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
     expect(calls).toHaveLength(0);
     expect(screen.getByRole('status').textContent).toContain('Saisissez une question');
   });
@@ -82,7 +137,7 @@ describe('cas limites de la conversation', () => {
     const { adapter } = deferredAdapter();
     render(<App service={adapter} />);
     ask('Question');
-    const send = screen.getByRole('button', { name: 'Envoyer' });
+    const send = screen.getByRole('button', { name: 'Envoyer la question' });
     expect(send.getAttribute('aria-disabled')).toBe('true');
     expect(send.hasAttribute('disabled')).toBe(false);
     send.focus();
@@ -94,7 +149,7 @@ describe('cas limites de la conversation', () => {
     render(<App service={adapter} />);
     ask('Question A');
     await act(async () => resolve(ANSWER));
-    fireEvent.click(await screen.findByRole('button', { name: /Voir la source fictive/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Source 1 :/ }));
     expect(screen.getByRole('complementary', { name: 'Sources de démonstration' })).toBeTruthy();
     ask('Question B');
     expect(screen.queryByRole('complementary', { name: 'Sources de démonstration' })).toBeNull();
@@ -105,7 +160,7 @@ describe('cas limites de la conversation', () => {
     render(<App service={adapter} />);
     ask('Question');
     await act(async () => resolve(ANSWER));
-    fireEvent.click(await screen.findByRole('button', { name: /Voir la source fictive/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /^Source 1 :/ }));
     const nav = screen.getByRole('navigation', { name: 'Navigation principale' });
     fireEvent.click(within(nav).getByRole('button', { name: /Bibliothèque/ }));
     expect(screen.queryByRole('complementary', { name: 'Sources de démonstration' })).toBeNull();
@@ -117,13 +172,13 @@ describe('cas limites de la conversation', () => {
     render(<App service={adapter} />);
     ask('Question');
     await act(async () => resolve(ANSWER));
-    const trigger = await screen.findByRole('button', { name: /Voir la source fictive/ });
+    const trigger = await screen.findByRole('button', { name: /^Source 1 :/ });
     trigger.focus();
     fireEvent.click(trigger);
     expect(document.activeElement).toBe(screen.getByRole('complementary', { name: 'Sources de démonstration' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByRole('complementary', { name: 'Sources de démonstration' })).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: /Voir la source fictive/ }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^Source 1 :/ }));
   });
 
   it('le déclencheur de sources annonce l’état du panneau', async () => {
@@ -131,18 +186,18 @@ describe('cas limites de la conversation', () => {
     render(<App service={adapter} />);
     ask('Question');
     await act(async () => resolve(ANSWER));
-    const trigger = await screen.findByRole('button', { name: /Voir la source fictive/ });
+    const trigger = await screen.findByRole('button', { name: /^Source 1 :/ });
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(trigger.getAttribute('aria-controls')).toBe('hermes-sources');
     fireEvent.click(trigger);
-    expect(screen.getByRole('button', { name: /Voir la source fictive/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /^Source 1 :/ }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it('un changement de thème pendant la requête ne perturbe pas la réponse', async () => {
     const { adapter, resolve } = deferredAdapter();
     render(<App service={adapter} />);
     ask('Question');
-    fireEvent.change(screen.getByRole('combobox', { name: 'Apparence' }), { target: { value: 'obsidian' } });
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Apparence' })).getByRole('radio', { name: 'Sombre' }));
     await act(async () => resolve(ANSWER));
     await waitFor(() => expect(screen.getByText(/Réponse de démonstration/)).toBeTruthy());
     expect(document.documentElement.dataset.theme).toBe('obsidian');

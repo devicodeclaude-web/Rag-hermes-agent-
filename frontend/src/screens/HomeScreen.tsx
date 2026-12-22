@@ -1,10 +1,12 @@
+import type { RefObject } from 'react';
+import { AnswerBody } from '../components/AnswerBody';
 import { Composer } from '../components/Composer';
-import type { DemoReply, DemoScenario } from '../services/mockConversation';
+import { HermesMark } from '../components/HermesMark';
+import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
+import type { Turn, TurnStatus } from '../App';
+import type { DemoScenario } from '../services/mockConversation';
 
-export type Phase = 'empty' | 'waiting' | 'loading' | 'complete' | 'abstained' | 'error';
-
-const PHASE_LABEL: Record<Phase, string> = {
-  empty: 'Conversation vide.',
+const STATUS_LABEL: Record<TurnStatus, string> = {
   waiting: 'En attente · simulation',
   loading: 'Chargement · simulation',
   complete: 'Réponse terminée · démonstration',
@@ -12,54 +14,69 @@ const PHASE_LABEL: Record<Phase, string> = {
   error: 'Erreur · démonstration',
 };
 
+const EMPTY_LABEL = 'Conversation vide.';
+
 type Props = {
-  phase: Phase;
-  asked: string;
-  reply: DemoReply | null;
-  error: string;
-  /** Message d'aide (question vide), distinct d'une panne. */
+  turns: Turn[];
+  /** Message d'aide (question vide, envoi pendant une requête) : pas une panne. */
   hint: string;
   question: string;
   scenario: DemoScenario;
-  sourcesOpen: boolean;
+  openSourcesTurnId: string | null;
+  composerRef: RefObject<HTMLTextAreaElement | null>;
   onQuestionChange: (value: string) => void;
   onScenarioChange: (value: DemoScenario) => void;
   onSubmit: () => void;
-  onOpenSources: () => void;
+  onOpenSources: (turnId: string, sourceId: string | null) => void;
+  onRetry: (turnId: string) => void;
+  onRephrase: (turnId: string) => void;
 };
 
-const SUGGESTIONS = ['Analyser un document', 'Explorer mes connaissances', 'Préparer une synthèse', 'Rédiger une note'];
+const SUGGESTIONS = [
+  { label: 'Analyser un document', Icon: IconDocument },
+  { label: 'Explorer mes connaissances', Icon: IconCompass },
+  { label: 'Préparer une synthèse', Icon: IconSynthesis },
+  { label: 'Rédiger une note', Icon: IconNote },
+];
 
 export function HomeScreen({
-  phase,
-  asked,
-  reply,
-  error,
+  turns,
   hint,
   question,
   scenario,
-  sourcesOpen,
+  openSourcesTurnId,
+  composerRef,
   onQuestionChange,
   onScenarioChange,
   onSubmit,
   onOpenSources,
+  onRetry,
+  onRephrase,
 }: Props) {
-  const busy = phase === 'waiting' || phase === 'loading';
-  const started = Boolean(asked);
+  const last = turns[turns.length - 1];
+  const busy = last?.status === 'waiting' || last?.status === 'loading';
+  const started = turns.length > 0;
 
   return (
     <div className="home">
       <div className="home__scroll">
         {!started && (
           <section className="welcome">
+            {/*
+              Le symbole animé n'apparaît qu'ici, sur un écran au repos, et une
+              seule fois : une marque qui bouge au-dessus d'un texte en train
+              d'être lu serait une distraction, pas une signature.
+            */}
+            <HermesMark className="welcome__mark" animated />
             <p className="welcome__eyebrow">VOTRE INTELLIGENCE PERSONNELLE</p>
             <h1>Que souhaitez-vous explorer aujourd’hui ?</h1>
             <p className="welcome__lead">Toutes vos connaissances, à portée de question.</p>
-            <ul className="welcome__tiles">
-              {SUGGESTIONS.map((label) => (
+            <ul className="welcome__tiles" aria-label="Suggestions de démonstration">
+              {SUGGESTIONS.map(({ label, Icon }) => (
                 <li key={label}>
                   <button type="button" className="tile" onClick={() => onQuestionChange(label)}>
-                    {label}
+                    <Icon className="tile__icon" />
+                    <span>{label}</span>
                   </button>
                 </li>
               ))}
@@ -70,37 +87,69 @@ export function HomeScreen({
         {started && <h1 className="visually-hidden">Que souhaitez-vous explorer aujourd’hui ?</h1>}
 
         <p className="turn__phase" role="status" aria-live="polite">
-          {hint || PHASE_LABEL[phase]}
+          {hint || (last ? STATUS_LABEL[last.status] : EMPTY_LABEL)}
         </p>
 
-        {started && (
-          <article className="turn" aria-busy={busy}>
-            <p className="turn__question">{asked}</p>
-            {busy && (
+        {turns.map((turn, index) => (
+          <article
+            key={turn.id}
+            className="turn"
+            aria-label={`Échange ${index + 1} sur ${turns.length}`}
+            aria-busy={turn.status === 'waiting' || turn.status === 'loading'}
+          >
+            <p className="turn__question">{turn.question}</p>
+
+            {(turn.status === 'waiting' || turn.status === 'loading') && (
               <div className="turn__skeleton" aria-hidden="true">
                 <span /><span /><span />
               </div>
             )}
-            {error && <p className="turn__error" role="alert">{error}</p>}
-            {reply && (
-              <div className={`turn__answer turn__answer--${reply.kind}`}>
-                <p className="turn__author"><span aria-hidden="true">✳</span> Hermes · simulation</p>
-                <p>{reply.text}</p>
-                {reply.kind === 'answer' && (
-                  <button
-                    type="button"
-                    className="button button--quiet"
-                    aria-expanded={sourcesOpen}
-                    aria-controls="hermes-sources"
-                    onClick={onOpenSources}
-                  >
-                    Voir la source fictive
+
+            {turn.status === 'error' && (
+              <div className="failure" role="alert">
+                <p className="failure__text">{turn.error}</p>
+                {/*
+                  Deux actions, toutes deux RÉELLEMENT effectives en simulation :
+                  « Réessayer » relance la même question sur le même tour,
+                  « Reformuler » la remet dans le champ et lui rend le focus.
+                  Aucun bouton décoratif : une action qui ne fait rien ment.
+                */}
+                <p className="failure__actions">
+                  <button type="button" className="button" aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
+                    <IconRetry />
+                    <span>Réessayer</span>
                   </button>
-                )}
+                  <button type="button" className="button button--quiet" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
+                    <IconEdit />
+                    <span>Reformuler</span>
+                  </button>
+                </p>
               </div>
             )}
+
+            {turn.reply?.kind === 'abstention' && (
+              <div className="abstention">
+                <p className="abstention__tag">Abstention</p>
+                <p className="abstention__text">{turn.reply.text}</p>
+                <p className="abstention__actions">
+                  <button type="button" className="button" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
+                    <IconEdit />
+                    <span>Reformuler</span>
+                  </button>
+                </p>
+              </div>
+            )}
+
+            {turn.reply?.kind === 'answer' && (
+              <AnswerBody
+                text={turn.reply.text}
+                sources={turn.reply.sources}
+                sourcesOpen={openSourcesTurnId === turn.id}
+                onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
+              />
+            )}
           </article>
-        )}
+        ))}
       </div>
 
       <Composer
@@ -110,6 +159,7 @@ export function HomeScreen({
         onScenarioChange={onScenarioChange}
         onSubmit={onSubmit}
         busy={busy}
+        inputRef={composerRef}
       />
     </div>
   );

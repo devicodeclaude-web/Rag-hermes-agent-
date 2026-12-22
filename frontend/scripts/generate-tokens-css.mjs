@@ -78,10 +78,17 @@ export function buildCss(tokens) {
   tokens.spacing.forEach((value, index) => scale.push(`  --hermes-space-${index}: ${px(value)};`));
   for (const [key, value] of Object.entries(tokens.radius)) scale.push(`  --hermes-radius-${key}: ${px(value)};`);
   for (const [key, value] of Object.entries(tokens.borderWidth)) scale.push(`  --hermes-border-${key}: ${px(value)};`);
+  // Les épaisseurs de tracé SVG sont exprimées en unités de viewBox : elles
+  // n'ont donc PAS d'unité CSS. Les suffixer en px les ferait dépendre de la
+  // taille de rendu au lieu de la grille du dessin.
+  for (const [key, value] of Object.entries(tokens.strokeWidth)) scale.push(`  --hermes-stroke-${kebab(key)}: ${value};`);
   scale.push(`  --hermes-motion-fast: ${tokens.motion.fastMs}ms;`);
   scale.push(`  --hermes-motion-normal: ${tokens.motion.normalMs}ms;`);
   scale.push(`  --hermes-motion-slow: ${tokens.motion.slowMs}ms;`);
-  for (const [key, value] of Object.entries(tokens.opacity)) scale.push(`  --hermes-opacity-${key}: ${value};`);
+  // Respiration du symbole : durée longue, volontairement hors de l'échelle
+  // d'interaction (150/200/250 ms) qui, elle, sert aux transitions de commandes.
+  scale.push(`  --hermes-motion-mark-breath: ${tokens.motion.markBreathMs}ms;`);
+  for (const [key, value] of Object.entries(tokens.opacity)) scale.push(`  --hermes-opacity-${kebab(key)}: ${value};`);
   scale.push(`  --hermes-touch-target: ${px(tokens.touchTargetPx)};`);
   for (const [key, value] of Object.entries(tokens.size)) scale.push(`  --hermes-size-${kebab(key)}: ${px(value)};`);
   // Les points de bascule et la largeur minimale de conversation restent hors

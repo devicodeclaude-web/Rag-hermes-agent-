@@ -136,6 +136,141 @@ textarea {
   max-width: 100%;
 }
 
+/* ---------- Icônes et symbole ---------- */
+
+/*
+ * Un seul réglage de tracé pour toutes les icônes : elles partagent la grille
+ * 24 × 24 et prennent la couleur du texte environnant, donc aucun contraste
+ * nouveau n'est introduit par une icône.
+ */
+.icon {
+  width: var(--hermes-size-icon-size);
+  height: var(--hermes-size-icon-size);
+  flex: none;
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.mark {
+  width: var(--hermes-size-mark-size);
+  height: var(--hermes-size-mark-size);
+  flex: none;
+  color: var(--hermes-color-accent);
+}
+
+.mark__ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-mark-ring);
+  opacity: var(--hermes-opacity-mark-ring);
+}
+
+.mark__ring:first-child {
+  opacity: var(--hermes-opacity-mark-ring-faint);
+}
+
+.mark__ray {
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-mark-ray);
+  stroke-linecap: round;
+}
+
+/* Disque central clair : c'est le seul élément non accentué du symbole. */
+.mark__core {
+  fill: var(--hermes-color-text);
+}
+
+/*
+ * Animation volontairement imperceptible au premier regard : les anneaux
+ * respirent, les rayons tournent d'un huitième de tour sur sept secondes.
+ * Rien ne clignote, rien ne saute. Le bloc prefers-reduced-motion global
+ * ramène ces durées à 1 ms et coupe la répétition.
+ */
+.mark--animated .mark__rings {
+  transform-origin: center;
+  animation: hermes-mark-breath var(--hermes-motion-mark-breath) ease-in-out infinite alternate;
+}
+
+.mark--animated .mark__rays {
+  transform-origin: center;
+  animation: hermes-mark-turn var(--hermes-motion-mark-breath) ease-in-out infinite alternate;
+}
+
+@keyframes hermes-mark-breath {
+  from { opacity: var(--hermes-opacity-mark-ring-faint); transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes hermes-mark-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(45deg); }
+}
+
+/* ---------- Commande segmentée (apparence) ---------- */
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+}
+
+.segmented__option {
+  display: inline-flex;
+  position: relative;
+}
+
+/*
+ * L'input natif est conservé (jamais display:none) : il apporte le focus
+ * clavier, la navigation par flèches et l'état coché. Il est rendu
+ * transparent mais RECOUVRE toute l'option : c'est lui qui reçoit le clic.
+ * `pointer-events: none` serait une fausse bonne idée — le contrôle cesserait
+ * d'être actionnable à la souris et au test automatisé, alors même qu'il reste
+ * annoncé comme un bouton radio.
+ */
+.segmented__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hermes-touch-target);
+  min-height: var(--hermes-touch-target);
+  border-radius: var(--hermes-radius-md);
+  color: var(--hermes-color-muted);
+  cursor: pointer;
+}
+
+.segmented__input:checked + .segmented__label {
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-accent);
+  box-shadow: inset 0 0 0 var(--hermes-border-hairline) var(--hermes-color-border);
+}
+
+/*
+ * L'input étant visuellement effacé, son contour de focus doit être reporté
+ * sur le libellé : sans cette règle, l'utilisateur clavier ne verrait rien.
+ */
+.segmented__input:focus-visible + .segmented__label {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+}
+
 /* ---------- Coque ---------- */
 
 .app {
@@ -174,10 +309,6 @@ textarea {
   gap: var(--hermes-space-1);
 }
 
-.header__mark {
-  color: var(--hermes-color-accent);
-}
-
 .header__wordmark {
   font-weight: var(--hermes-weight-bold);
   letter-spacing: var(--hermes-tracking-widest);
@@ -190,12 +321,6 @@ textarea {
 .header__state {
   color: var(--hermes-color-muted);
   font-size: var(--hermes-font-size-md);
-}
-
-.header__divider {
-  width: var(--hermes-border-hairline);
-  height: var(--hermes-font-size-xl);
-  background: var(--hermes-color-border);
 }
 
 .app__body {
@@ -220,8 +345,32 @@ textarea {
   min-width: 0;
 }
 
-.app__new {
-  margin-top: auto;
+.sidenav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  min-width: 0;
+}
+
+/*
+ * « Nouvelle discussion » ouvre la colonne : c'est l'action la plus fréquente.
+ * Reléguée en bas (margin-top: auto), elle passait sous six entrées de
+ * démonstration et sortait du champ sur un tiroir mobile court.
+ */
+.sidenav__new {
+  justify-content: flex-start;
+  width: 100%;
+  border-style: dashed;
+}
+
+/*
+ * Le libellé a le droit de passer à la ligne. Avec `text-overflow: ellipsis`,
+ * « Confidentialité » devenait « Confidential… » : une troncature inutile dans
+ * une colonne de 248 px qui peut parfaitement accueillir deux lignes.
+ */
+.sidenav__label {
+  flex: 1;
+  min-width: 0;
 }
 
 .sidenav__list {
@@ -234,11 +383,16 @@ textarea {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: var(--hermes-space-1);
   width: 100%;
   min-height: var(--hermes-touch-target);
-  padding: var(--hermes-space-1) var(--hermes-space-2);
+  /*
+   * Marge horizontale réduite à 8 px : avec 12 px, « Confidentialité » (110 px)
+   * ne tenait pas dans les 106 px restants à côté du badge « démo » et se
+   * faisait tronquer. Huit pixels suffisent visuellement et libèrent la place.
+   */
+  padding: var(--hermes-space-1);
   border: var(--hermes-border-hairline) solid transparent;
   border-radius: var(--hermes-radius-md);
   background: transparent;
@@ -326,6 +480,12 @@ textarea {
   padding-top: var(--hermes-space-4);
 }
 
+.welcome__mark {
+  width: var(--hermes-size-mark-hero-size);
+  height: var(--hermes-size-mark-hero-size);
+  align-self: center;
+}
+
 .welcome__eyebrow {
   color: var(--hermes-color-muted);
   font-size: var(--hermes-font-size-sm);
@@ -357,10 +517,19 @@ textarea {
   background: var(--hermes-color-surface);
   text-align: left;
   cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--hermes-space-2);
+  color: var(--hermes-color-text);
+  transition: border-color var(--hermes-motion-fast) ease, transform var(--hermes-motion-fast) ease;
 }
 
 .tile:hover {
   border-color: var(--hermes-color-accent);
+}
+
+.tile__icon {
+  color: var(--hermes-color-accent);
 }
 
 .turn__phase {
@@ -371,7 +540,7 @@ textarea {
 .turn {
   display: flex;
   flex-direction: column;
-  gap: var(--hermes-space-2);
+  gap: var(--hermes-space-3);
 }
 
 .turn__question {
@@ -383,33 +552,129 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.turn__answer {
+/*
+ * Présentation éditoriale : la réponse n'a ni cadre ni fond. Elle se lit comme
+ * un texte posé sur la page, précédé d'une unique ligne d'attribution. Une
+ * carte autour d'un long texte ajoute deux bordures qui ne disent rien de plus
+ * et hachent la lecture à chaque paragraphe.
+ */
+.answer {
   display: flex;
   flex-direction: column;
   gap: var(--hermes-space-2);
-  align-items: flex-start;
-  padding: var(--hermes-space-3);
+  overflow-wrap: anywhere;
+}
+
+.answer__author {
+  display: flex;
+  align-items: center;
+  gap: var(--hermes-space-1);
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+  text-transform: uppercase;
+  letter-spacing: var(--hermes-tracking-wide);
+}
+
+.answer__mark {
+  width: var(--hermes-size-icon-size);
+  height: var(--hermes-size-icon-size);
+}
+
+.answer__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+}
+
+/*
+ * Citation en ligne : un petit bouton posé dans le texte, à l'endroit exact de
+ * l'affirmation. Sa zone cliquable est élargie par un pseudo-élément plutôt
+ * que par une hauteur de 44 px, qui déformerait l'interlignage du paragraphe.
+ */
+.citation {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hermes-size-citation-min-width);
+  /*
+   * Marge à GAUCHE seulement : une marge à droite détache la ponctuation qui
+   * suit — « …passage précis  1  . » au lieu de « …passage précis 1. ».
+   */
+  margin-inline: var(--hermes-space-0) 0;
+  padding: 0 var(--hermes-space-0);
   border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-sm);
+  background: var(--hermes-color-surface-raised);
+  color: var(--hermes-color-accent);
+  font-size: var(--hermes-font-size-sm);
+  font-weight: var(--hermes-weight-semibold);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.citation::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--hermes-space-1)) calc(-1 * var(--hermes-space-0));
+}
+
+.citation:hover {
+  border-color: var(--hermes-color-accent);
+}
+
+.citation--orphan {
+  color: var(--hermes-color-muted);
+  cursor: default;
+}
+
+/* ---------- Abstention et panne : deux états disjoints ---------- */
+
+/*
+ * Abstention : bordure POINTILLÉE, ton neutre, pas de role="alert". Rien n'est
+ * cassé — le système dit seulement qu'il ne sait pas.
+ */
+.abstention {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-2);
+  padding: var(--hermes-space-3);
+  border: var(--hermes-border-hairline) dashed var(--hermes-color-border);
   border-radius: var(--hermes-radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.abstention__tag {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: var(--hermes-tracking-wide);
+}
+
+/*
+ * Panne : bordure PLEINE à l'accent, barre latérale marquée, role="alert".
+ * Un utilisateur doit pouvoir distinguer les deux états d'un seul coup d'œil,
+ * sans lire le texte.
+ */
+.failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-2);
+  padding: var(--hermes-space-3);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-accent);
+  border-left-width: var(--hermes-radius-sm);
+  border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface);
   overflow-wrap: anywhere;
 }
 
-.turn__answer--abstention {
-  border-style: dashed;
-}
-
-.turn__author {
-  color: var(--hermes-color-accent);
-  font-size: var(--hermes-font-size-md);
-  font-weight: var(--hermes-weight-semibold);
-}
-
-.turn__error {
-  padding: var(--hermes-space-2) var(--hermes-space-3);
-  border: var(--hermes-border-hairline) solid var(--hermes-color-accent);
-  border-radius: var(--hermes-radius-md);
-  background: var(--hermes-color-surface);
+.failure__actions,
+.abstention__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hermes-space-1);
 }
 
 .turn__skeleton {
@@ -451,13 +716,25 @@ textarea {
   padding: var(--hermes-space-2);
 }
 
+/*
+ * Hauteur pilotée par Composer.tsx (une ligne au repos, puis le contenu).
+ * `resize: none` : la poignée manuelle entrerait en conflit avec
+ * l'agrandissement automatique et laisserait une hauteur figée incohérente.
+ */
 .composer__input {
   width: 100%;
   border: 0;
   background: transparent;
-  resize: vertical;
-  min-height: var(--hermes-size-composer-input-min-height);
+  resize: none;
+  max-height: var(--hermes-size-composer-input-max-height);
   padding: var(--hermes-space-1);
+}
+
+/* Bouton d'envoi : carré, 44 x 44, sans libellé visible (nom accessible porté
+   par aria-label) — c'est la commande la plus fréquente du composer. */
+.composer__send {
+  flex: none;
+  padding: 0;
 }
 
 /*
@@ -488,6 +765,79 @@ textarea {
   color: var(--hermes-color-muted);
   font-size: var(--hermes-font-size-sm);
   text-align: center;
+}
+
+/* ---------- Réglage de simulation (replié) ---------- */
+
+.scenario {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.scenario__trigger {
+  gap: var(--hermes-space-1);
+  padding-inline: var(--hermes-space-2);
+  border-color: transparent;
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+  min-width: 0;
+}
+
+.scenario__trigger:hover {
+  color: var(--hermes-color-text);
+}
+
+.scenario__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Panneau ancré au-dessus du composer : ouvert vers le haut, il ne pousse pas
+ * la conversation et ne sort pas de l'écran sur un clavier virtuel ouvert.
+ */
+.scenario__panel {
+  position: absolute;
+  inset: auto auto 100% 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-0);
+  width: max-content;
+  max-width: min(var(--hermes-size-scenario-menu-width), 80vw);
+  margin: 0 0 var(--hermes-space-1);
+  padding: var(--hermes-space-1);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+}
+
+.scenario__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--hermes-space-1);
+  padding: var(--hermes-space-1);
+  border-radius: var(--hermes-radius-sm);
+}
+
+.scenario__option:hover {
+  background: var(--hermes-color-surface);
+}
+
+.scenario__option label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-0);
+  min-height: var(--hermes-touch-target);
+  justify-content: center;
+  cursor: pointer;
+}
+
+.scenario__option-hint {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-sm);
 }
 
 /* ---------- Sources ---------- */
@@ -538,6 +888,29 @@ textarea {
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface-raised);
   overflow-wrap: anywhere;
+}
+
+/* Source visée par la citation cliquée : repère visuel, jamais une alerte. */
+.sources__card--current {
+  border-color: var(--hermes-color-accent);
+}
+
+.sources__card h3 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--hermes-space-1);
+  font-size: var(--hermes-font-size-base);
+}
+
+.sources__index {
+  flex: none;
+  min-width: var(--hermes-size-citation-min-width);
+  padding: 0 var(--hermes-space-0);
+  border-radius: var(--hermes-radius-sm);
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-accent);
+  font-size: var(--hermes-font-size-sm);
+  text-align: center;
 }
 
 .sources__label {
@@ -619,37 +992,13 @@ textarea {
   }
 
   /*
-   * Le séparateur disparaît, l'interlettrage du sigle se resserre et le
-   * sélecteur se compacte : sans cela l'en-tête passe sur trois lignes dès
-   * 320 px et mange une part visible de l'écran utile.
+   * Le sigle resserre son interlettrage et l'état de démonstration passe sur
+   * sa propre ligne : la marque reste lisible jusqu'à 320 px sans que
+   * l'en-tête n'atteigne trois lignes.
    */
-  .header__divider {
-    display: none;
-  }
-
   .header__wordmark {
     letter-spacing: var(--hermes-tracking-wide);
-  }
-
-  .header__appearance {
-    margin-left: auto;
-    min-width: 0;
-  }
-
-  .header__appearance select {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: var(--hermes-size-appearance-mobile-max-width);
-  }
-
-  .header__appearance-label {
-    position: absolute;
-    width: var(--hermes-border-hairline);
-    height: var(--hermes-border-hairline);
-    margin: calc(-1 * var(--hermes-border-hairline));
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    font-size: var(--hermes-font-size-md);
   }
 
   .app__body,
@@ -718,17 +1067,25 @@ textarea {
 
 @media (max-width: 379px) {
   /*
-   * Sous 380 px, le sigle textuel ne laisse plus la place au sélecteur sur la
-   * même ligne : seule la marque graphique reste, le nom restant lisible par
-   * les lecteurs d'écran.
+   * Sous 380 px, la marque RESTE visible : c'est le seul repère d'identité de
+   * l'écran. On récupère la place ailleurs — marges d'en-tête, espace entre le
+   * symbole et le sigle, interlettrage — plutôt qu'en masquant le nom.
    */
+  .header {
+    padding-inline: var(--hermes-space-1);
+    column-gap: var(--hermes-space-1);
+  }
+
+  .header__brand {
+    gap: var(--hermes-space-0);
+  }
+
   .header__wordmark {
-    position: absolute;
-    width: var(--hermes-border-hairline);
-    height: var(--hermes-border-hairline);
-    margin: calc(-1 * var(--hermes-border-hairline));
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+    letter-spacing: normal;
+    font-size: var(--hermes-font-size-sm);
+  }
+
+  .composer__box {
+    padding: var(--hermes-space-1);
   }
 }

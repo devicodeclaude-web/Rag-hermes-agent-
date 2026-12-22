@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { ask, setTheme } from './helpers';
 
 const THEMES = ['obsidian', 'porcelain'] as const;
 
@@ -10,11 +11,10 @@ const THEMES = ['obsidian', 'porcelain'] as const;
 for (const theme of THEMES) {
   test(`axe ne relève aucune violation sérieuse — thème ${theme}`, async ({ page }) => {
     await page.goto('/');
-    await page.getByLabel('Apparence').selectOption(theme);
-    await page.getByRole('textbox', { name: 'Votre question' }).fill('Question de contrôle');
-    await page.getByRole('button', { name: 'Envoyer' }).click();
+    await setTheme(page, theme);
+    await ask(page, 'Question de contrôle');
     await expect(page.getByText(/Réponse de démonstration/)).toBeVisible();
-    await page.getByRole('button', { name: 'Voir la source fictive' }).click();
+    await page.getByRole('button', { name: /^Source 1 :/ }).click();
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])

@@ -6,7 +6,8 @@
 fichier porte les valeurs. Les deux changent ensemble, avec une entrée dans
 `docs/ui/CHANGELOG.md`.
 
-Version du système : **0.1.1** (tranche UI-001, après double contre-revue).
+Version du système : **0.2.0** (tranche UI-002 « Quiet Intelligence v0.2 »,
+après contre-revue artistique UX-01..UX-12).
 
 ## 1. Intention
 
@@ -51,6 +52,11 @@ peut pas lire `var()`, et les exposer laisserait croire le contraire.
 Points de bascule déclarés : `compactBreakpointPx` 380, `mobileBreakpointPx`
 680, `sourcesColumnBreakpointPx` 1100.
 
+Depuis la v0.2, `tokens.json` porte aussi un bloc `strokeWidth`. Ses valeurs
+sont émises **sans unité** (`--hermes-stroke-icon: 1.6`) : une épaisseur de
+tracé SVG s'exprime en unités de `viewBox`, pas en pixels CSS. Les suffixer en
+`px` les ferait dépendre de la taille de rendu au lieu de la grille du dessin.
+
 
 ## 3. Palette validée (identité, ne pas changer sans accord)
 
@@ -72,6 +78,24 @@ Contrastes mesurés par test automatisé (`tests/unit/tokens.test.ts`) : texte s
 fond, `muted` sur surface et `accent` sur fond sont tous ≥ 4,5:1 dans les deux
 thèmes. Ce contrôle ne couvre pas toutes les combinaisons de l'écran ; il ne vaut
 pas conformité WCAG complète.
+
+## 3 bis. Symbole de marque (v0.2)
+
+Le symbole est un **SVG local, reconstruit** — `frontend/src/components/HermesMark.tsx` :
+huit rayons partant d'un disque central clair, deux anneaux fins concentriques.
+
+- Ce n'est **pas** l'actif d'origine. C'est une reconstruction géométrique faite
+  à partir d'une capture ; elle est documentée comme telle et ne doit jamais
+  être présentée comme le fichier de marque officiel.
+- La géométrie vit dans le composant, en unités de `viewBox` ; les couleurs et
+  les épaisseurs viennent des jetons via les classes `.mark__*` de `base.css`.
+- Deux variantes : **statique** (en-tête, ligne d'attribution des réponses) et
+  **animée** (accueil au repos uniquement). L'animation est une respiration des
+  anneaux et un huitième de tour des rayons sur `motion.markBreathMs` (7 s) —
+  volontairement à peine perceptible. `prefers-reduced-motion: reduce` la
+  ramène à 1 ms par la règle globale.
+- Aucun caractère typographique de substitution (le `✳` de la v0.1 est retiré),
+  aucune ressource distante, aucun `<img>`, aucun `<use href>`.
 
 ## 4. Typographie
 
@@ -95,14 +119,46 @@ pas conformité WCAG complète.
 
 ## 6. Structure
 
-- `header` (bannière) : bascule de navigation (petit écran uniquement), marque,
-  état de démonstration, sélecteur d'apparence.
+- `header` (bannière) : bascule de navigation (petit écran uniquement), marque
+  (symbole + sigle, **jamais masqués**, y compris à 320 px), état de
+  démonstration, commande d'apparence segmentée à trois options.
 - `nav` « Navigation principale » : colonne fixe au-dessus de 680 px, tiroir
-  hors-champ en dessous, fermable par Échap et par le voile.
-- `main` : écran actif. Accueil = conversation simulée ; les autres écrans sont
-  des `PlaceholderScreen` déclarés « démo ».
+  hors-champ en dessous, fermable par Échap et par le voile. « Nouvelle
+  discussion » est **en tête** de colonne, avant les entrées d'écran.
+- `main` : écran actif. Accueil = conversation simulée à **plusieurs tours**,
+  empilés dans l'ordre ; les autres écrans sont des `PlaceholderScreen`
+  déclarés « démo ».
+- Composer : zone de saisie d'**une ligne au repos**, qui grandit avec le
+  contenu jusqu'à `size.composerInputMaxHeight` puis défile ; bouton d'envoi
+  **flèche** de 44 × 44 px avec nom accessible « Envoyer la question » ; réglage
+  de scénario replié derrière un bouton. Entrée envoie, Maj+Entrée insère une
+  ligne.
 - Panneau de sources : colonne de droite sur grand écran, tiroir bas sur mobile,
-  fermable par Échap.
+  fermable par Échap. Chaque source y porte son numéro de citation.
+
+### Présentation d'une réponse (v0.2)
+
+- **Éditoriale, sans carte** : la réponse n'a ni bordure ni fond propre. Elle se
+  lit comme un texte, précédé d'une seule ligne d'attribution. Un test navigateur
+  mesure l'absence de bordure et de fond distinct.
+- Les citations sont **dans** le texte : un marqueur `[n]` de la fixture devient
+  un bouton numéroté, à l'endroit exact de l'affirmation, qui ouvre le panneau
+  de sources sur la source correspondante et lui rend le focus à la fermeture.
+  Un marqueur sans source est rendu en clair, jamais en faux lien.
+- Un seul tour est en vol à la fois. Une seconde question pendant une requête
+  est **refusée avec un message**, jamais en silence, et n'annule pas la
+  précédente : annuler ferait disparaître une question du fil.
+
+### États de récupération (v0.2)
+
+- **Panne** (`.failure`) : bordure pleine à l'accent, barre latérale marquée,
+  `role="alert"`. Deux actions, toutes deux **réellement effectives** en
+  simulation : « Réessayer » relance la même question sur le même tour,
+  « Reformuler » la remet dans le champ et lui rend le focus.
+- **Abstention** (`.abstention`) : bordure **pointillée**, ton neutre, pas
+  d'alerte. Une seule action, « Reformuler », elle aussi effective.
+- **Aucune action décorative.** Un bouton qui ne fait rien ment ; s'il ne peut
+  rien faire, il n'est pas affiché.
 
 ## 7. Règles de contenu (non négociables)
 
@@ -133,7 +189,16 @@ pas conformité WCAG complète.
   `disabled` : désactiver un élément focalisé renvoie le focus sur `<body>` et
   l'utilisateur perd sa place.
 - Cibles tactiles : **44 × 44 px CSS** sur les deux dimensions (exigence
-  produit, au-delà du minimum WCAG 2.2 AA de 24 px).
+  produit, au-delà du minimum WCAG 2.2 AA de 24 px). **Une exception assumée** :
+  la citation en ligne, qui vit dans une phrase et dont l'agrandissement
+  déformerait l'interlignage. Sa zone d'activation est élargie par un
+  pseudo-élément et **mesurée** au seuil WCAG de 24 px par un test dédié.
+- Le contrôle d'apparence utilise des **boutons radio natifs** (navigation par
+  flèches, état coché et focus fournis par le navigateur), rendus transparents
+  mais recouvrant toute leur option. Jamais `pointer-events: none` : le contrôle
+  cesserait d'être actionnable tout en restant annoncé comme un radio.
+- Une icône est **toujours** décorative (`aria-hidden`). Le sens est porté par
+  le texte visible ou par le nom accessible du contrôle.
 - Tout est atteignable et actionnable au clavier ; Échap ferme navigation et
   sources.
 - `role="status"` annonce la phase (vide, attente, chargement, terminée,

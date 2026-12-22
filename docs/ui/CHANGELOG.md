@@ -175,3 +175,103 @@ ACL, de Qdrant, des tests RAG ou des workflows.
 - Aucun changement de backend, d'API ou de données ; les captures de revue
   restent dans le répertoire temporaire indiqué par le rapport de revue.
 
+## 0.2.0 — 2026-12-21 — UI-002 « Quiet Intelligence v0.2 »
+
+Révision déclenchée par une **contre-revue artistique et UX** de la PR #159
+(points UX-01 à UX-12). Travail en TDD vertical : un test rouge observé, puis
+le code, puis le vert, tranche par tranche. Le frontend existant n'a pas été
+réécrit : les composants ont été repris un par un.
+
+### Ajouté — identité
+
+- **Symbole Hermes en SVG local** (`src/components/HermesMark.tsx`) : huit
+  rayons issus d'un disque central clair, deux anneaux fins. Variante statique
+  (en-tête, attribution des réponses) et variante **animée** (accueil au repos
+  seulement) : respiration des anneaux et huitième de tour des rayons sur 7 s,
+  neutralisée par `prefers-reduced-motion`. Le caractère `✳` disparaît.
+  **Ce n'est pas l'actif d'origine** : c'est une reconstruction géométrique
+  faite d'après une capture, documentée comme telle dans `DESIGN_SYSTEM.md`.
+- **Jeu d'icônes SVG local** (`src/components/icons.tsx`) : navigation,
+  suggestions, envoi, apparence, réglages, récupération. Aucun paquet d'icônes,
+  aucun CDN. Toutes décoratives (`aria-hidden`), le sens restant porté par le
+  texte.
+
+### Ajouté — interaction
+
+- **Contrôle d'apparence à trois options** (système / clair / sombre) en
+  commande segmentée de boutons radio natifs, à la place du `<select>` qui
+  tronquait ses propres libellés en en-tête mobile.
+- **Menu de scénarios de démonstration** replié derrière un bouton, à la place
+  du menu déroulant qui occupait la moitié de la barre du composer. Replier le
+  réglage ne replie pas l'avertissement : « Réponses simulées · aucune requête
+  réseau » et « Démonstration · aucun moteur connecté » restent affichés.
+- **Composer compact** : une ligne au repos, agrandissement automatique jusqu'à
+  180 px puis défilement, bouton d'envoi **flèche** de 44 × 44 px nommé
+  « Envoyer la question », Entrée envoie / Maj+Entrée insère une ligne.
+- **Conversation à plusieurs tours**, simulée en mémoire : les tours s'empilent
+  au lieu de se remplacer, chacun étant un `article` numéroté pour les lecteurs
+  d'écran.
+- **Présentation éditoriale des réponses** : plus de carte autour du texte. Les
+  citations `[n]` deviennent des boutons **dans la phrase**, qui ouvrent le
+  panneau de sources sur la source visée et lui rendent le focus.
+- **États de récupération réellement fonctionnels** : « Réessayer » relance la
+  question sur le même tour, « Reformuler » la remet dans le champ et lui rend
+  le focus. Aucune action décorative.
+- **« Nouvelle discussion » en tête** de la navigation, avec son icône.
+- **Fixtures** longue (3 paragraphes, 3 sources, citations multiples),
+  multilingue (français, anglais, allemand, japonais, arabe) et à source unique,
+  choisies de façon déterministe selon le rang du tour.
+
+### Changé — règle assumée
+
+Un seul tour est en vol à la fois. Avant, une nouvelle question **annulait**
+silencieusement la précédente ; avec un fil visible, cela ferait disparaître une
+question sous les yeux de l'utilisateur. L'envoi est désormais **refusé avec un
+message** (« une réponse simulée est en cours : patientez »), jamais en silence.
+
+### Corrigé après revue visuelle des captures
+
+Trois défauts qu'aucun des 30 tests navigateur ne voyait, trouvés en regardant :
+
+- **Ponctuation détachée des citations** : « …passage précis  1  . » au lieu de
+  « …passage précis 1. ». La marge droite du bouton de citation est supprimée.
+  Verrouillé par un test qui **mesure** l'écart entre la citation et le nœud de
+  texte suivant.
+- **« Confidentialité » tronqué en « Confidential… »** dans la navigation :
+  110 px de libellé pour 106 px disponibles à côté du badge « démo ». Marge
+  horizontale de l'entrée ramenée à 8 px ; test qui compare `scrollWidth` et
+  `clientWidth` de chaque libellé.
+- **Trois glyphes radiaux presque identiques** dans la même fenêtre (Modèles,
+  Paramètres, thème clair). « Modèles » devient une puce, « Paramètres » une
+  roue dentée fermée.
+
+### Vérifications de cette révision
+
+`npm run verify` (jetons, `tsc --noEmit`, Vitest, build) : succès.
+Vitest : **70 tests** (contre 37). Playwright : **32 tests** (contre 21), dont
+axe sur les deux thèmes. Captures régénérées hors dépôt en 7 largeurs × 2 thèmes
+× 5 états (accueil, réponse, abstention, panne, fil long), avec revue visuelle
+du fil mobile/desktop et des états abstention/erreur. La capture du fil attend
+la réponse du tour courant et cadre la troisième réponse : le test de
+régression a d'abord observé 2 réponses pour 3 tours, puis 3 après correction.
+
+### Différé — intégration continue
+
+Le workflow frontend envisagé n'est **pas livré** dans cette tranche :
+`.github/` est hors périmètre UI. Le fichier local non suivi
+`.github/workflows/frontend-ui.yml` reste non suivi, sans staging ni suppression.
+Une décision distincte sera nécessaire avant toute modification de CI.
+
+### Risque visuel restant
+
+Sur le Chromium local utilisé pour les captures, les glyphes japonais de la
+fixture multilingue s'affichent en carrés à 320 et 1280 px. La fourniture de
+polices locales et la validation de leurs licences sont différées ; aucune
+police ou décision graphique n'a été ajoutée pour masquer ce constat.
+
+### Périmètre inchangé
+
+Toujours aucun appel réseau externe, aucun adaptateur HTTP, aucune persistance,
+aucune police embarquée, aucune télémétrie, et aucune modification du moteur RAG,
+des ACL, de Qdrant, des tests RAG ou des workflows existants.
+

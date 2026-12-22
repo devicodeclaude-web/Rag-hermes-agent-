@@ -1,4 +1,15 @@
+import { useLayoutEffect, useRef } from 'react';
+import { IconSend } from './icons';
+import { ScenarioMenu } from './ScenarioMenu';
+import { tokens } from '../design-system/tokens';
 import type { DemoScenario } from '../services/mockConversation';
+
+/**
+ * Plafond d'agrandissement : au-delà, la zone de saisie défilerait au lieu de
+ * repousser la conversation hors de l'écran. Valeur prise dans les jetons, pas
+ * réécrite ici.
+ */
+const MAX_HEIGHT = tokens.size.composerInputMaxHeight;
 
 type Props = {
   question: string;
@@ -7,9 +18,36 @@ type Props = {
   onScenarioChange: (value: DemoScenario) => void;
   onSubmit: () => void;
   busy: boolean;
+  /** Permet à l'écran de rendre le focus au champ (action « Reformuler »). */
+  inputRef?: React.RefObject<HTMLTextAreaElement | null>;
 };
 
-export function Composer({ question, onQuestionChange, scenario, onScenarioChange, onSubmit, busy }: Props) {
+export function Composer({
+  question,
+  onQuestionChange,
+  scenario,
+  onScenarioChange,
+  onSubmit,
+  busy,
+  inputRef,
+}: Props) {
+  const local = useRef<HTMLTextAreaElement | null>(null);
+
+  /**
+   * Agrandissement piloté en JavaScript plutôt que par `field-sizing: content`,
+   * encore absent de plusieurs navigateurs : une ligne au repos, puis la
+   * hauteur du contenu, plafonnée. `useLayoutEffect` évite le saut visible
+   * d'une frame entre l'ancienne et la nouvelle hauteur.
+   */
+  useLayoutEffect(() => {
+    const element = local.current;
+    if (!element) return;
+    element.style.height = 'auto';
+    const needed = element.scrollHeight;
+    element.style.height = `${Math.min(needed, MAX_HEIGHT)}px`;
+    element.style.overflowY = needed > MAX_HEIGHT ? 'auto' : 'hidden';
+  }, [question]);
+
   return (
     <form
       className="composer"
@@ -22,41 +60,42 @@ export function Composer({ question, onQuestionChange, scenario, onScenarioChang
         <label className="visually-hidden" htmlFor="question">Votre question</label>
         <textarea
           id="question"
+          ref={(node) => {
+            local.current = node;
+            if (inputRef) inputRef.current = node;
+          }}
           className="composer__input"
-          rows={2}
+          rows={1}
           maxLength={4000}
           placeholder="Demandez-moi ce que vous voulez…"
           value={question}
           onChange={(event) => onQuestionChange(event.target.value)}
+          onKeyDown={(event) => {
+            // Entrée envoie, Maj+Entrée insère une ligne : convention attendue
+            // d'un composer de conversation. La composition IME est respectée.
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              onSubmit();
+            }
+          }}
         />
         <div className="composer__controls">
-          <span className="field field--inline">
-            <label htmlFor="scenario">Scénario de démonstration</label>
-            <select
-              id="scenario"
-              value={scenario}
-              onChange={(event) => onScenarioChange(event.target.value as DemoScenario)}
-            >
-              <option value="answer">Réponse fictive</option>
-              <option value="abstention">Abstention fictive</option>
-              <option value="error">Erreur fictive</option>
-            </select>
-          </span>
+          <ScenarioMenu value={scenario} onChange={onScenarioChange} />
           {/*
             aria-disabled plutôt que disabled : un bouton désactivé alors qu'il
             porte le focus le renverrait sur <body>, et l'utilisateur clavier
             perdrait sa place. Le clic reste donc actif mais sans effet.
           */}
-          <button type="submit" className="button button--primary" aria-disabled={busy}>
-            Envoyer
+          <button
+            type="submit"
+            className="button button--primary composer__send"
+            aria-label="Envoyer la question"
+            aria-disabled={busy}
+          >
+            <IconSend />
           </button>
         </div>
       </div>
-      {/*
-        Le slogan appartient à l'écran d'accueil : sous le composer, il ne doit
-        rester que l'avertissement, pour qu'un message de statut ne soit jamais
-        dilué dans une phrase de marque.
-      */}
       <p className="composer__legend">Réponses simulées · aucune requête réseau</p>
     </form>
   );

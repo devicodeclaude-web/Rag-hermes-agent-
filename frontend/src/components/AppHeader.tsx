@@ -1,4 +1,7 @@
 import type { RefObject } from 'react';
+import { AppearanceControl } from './AppearanceControl';
+import { HermesMark } from './HermesMark';
+import { IconClose, IconMenu } from './icons';
 import type { ThemePreference } from '../hooks/useTheme';
 
 type Props = {
@@ -9,6 +12,14 @@ type Props = {
   onThemeChange: (value: ThemePreference) => void;
 };
 
+/**
+ * En-tête compact.
+ *
+ * Trois informations seulement, dans cet ordre de priorité : la marque, l'état
+ * de démonstration, l'apparence. L'état de démonstration n'est jamais masqué —
+ * il passe sur sa propre ligne sous le point de bascule mobile — parce qu'il
+ * dit à l'utilisateur que rien de ce qu'il voit n'est réel.
+ */
 export function AppHeader({ navOpen, navToggleRef, onToggleNav, theme, onThemeChange }: Props) {
   return (
     <header className="header">
@@ -21,31 +32,15 @@ export function AppHeader({ navOpen, navToggleRef, onToggleNav, theme, onThemeCh
         aria-controls="hermes-nav-drawer"
         onClick={onToggleNav}
       >
-        <span aria-hidden="true">{navOpen ? '✕' : '☰'}</span>
+        {navOpen ? <IconClose /> : <IconMenu />}
       </button>
       <span className="header__brand">
-        <span className="header__mark" aria-hidden="true">✳</span>
+        <HermesMark className="header__mark" />
         <span className="header__wordmark">HERMES</span>
       </span>
       <span className="header__spacer" />
-      {/*
-        L'état et le sélecteur d'apparence sont deux informations distinctes :
-        un séparateur les détache visuellement au lieu de les laisser se toucher.
-      */}
       <p className="header__state">Démonstration · aucun moteur connecté</p>
-      <span className="header__divider" aria-hidden="true" />
-      <span className="field field--inline header__appearance">
-        <label htmlFor="appearance" className="header__appearance-label">Apparence</label>
-        <select
-          id="appearance"
-          value={theme}
-          onChange={(event) => onThemeChange(event.target.value as ThemePreference)}
-        >
-          <option value="system">Système</option>
-          <option value="obsidian">Obsidian · sombre</option>
-          <option value="porcelain">Porcelain · clair</option>
-        </select>
-      </span>
+      <AppearanceControl value={theme} onChange={onThemeChange} />
     </header>
   );
 }
