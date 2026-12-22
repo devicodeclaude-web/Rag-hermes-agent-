@@ -144,6 +144,11 @@ class RagService:
         *,
         context: AuthorizationContext,
     ) -> ImportResult:
+        # A tombstone is never ingestible, even with an injected chunker or
+        # repository that does not enforce canonical document state itself.
+        # Reject before any callback, owner mutation or index publication.
+        if type(document.state) is not str or document.state != "active":
+            raise ValueError("only an active document can be imported")
         if document.tenant_id != context.tenant_id:
             raise PermissionError("document tenant must match authorization context")
         if document.owner_id != context.user_id:

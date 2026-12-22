@@ -1,5 +1,7 @@
 # Course de propriétaire à l'import mémoire — preuve CPU
 
+> Historique du correctif isolé `703a178`, avant intégration de #158. Pour l'état intégré et les limites confirmées, voir `memory-security-b.md`.
+
 Base isolée : `origin/main=a85f639df681259344bb9a8e1a8289663ec26af7` ; branche `fix/memory-owner-atomicity`. Aucune reprise de la PR brouillon #158, aucun changement de registre canonique ni de Qdrant.
 
 ## Frontières et invariants
