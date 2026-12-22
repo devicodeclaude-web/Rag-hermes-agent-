@@ -265,6 +265,44 @@ class PrivateJournal:
             os.close(self._fd)
 
 
+# Stages every finished case must have witnessed: the generator call itself and
+# the citation verdict. A completion marker alone proves nothing — see
+# `_journal_is_complete`.
+_REQUIRED_CASE_STAGES = ("generation", "citations")
+
+
+def _journal_is_complete(records: Sequence[Mapping[str, object]],
+                         truncated_tail: bool) -> bool:
+    """A run is complete only if the EIGHT expected cases are each accounted for.
+
+    The trailing `run_complete` marker is a claim, not evidence: a journal with
+    no call at all, with duplicated or reordered case IDs, with non-sequential
+    call indices, or missing a per-case stage verdict would otherwise read as a
+    finished eight-case run. Everything here is checked against the frozen `IDS`
+    order; a journal that fails any check is reported INCOMPLETE rather than
+    repaired or reinterpreted.
+    """
+    if truncated_tail or not records:
+        return False
+    marker = records[-1]
+    if (marker.get("kind") != "run_complete"
+            or type(marker.get("generator_call_count")) is not int):
+        return False
+    calls = [record for record in records if record.get("kind") == "call"]
+    if marker["generator_call_count"] != len(calls):
+        return False
+    if [record.get("case_id") for record in calls] != list(IDS):
+        return False
+    if [record.get("call") for record in calls] != list(range(1, len(IDS) + 1)):
+        return False
+    witnessed: dict[str, set[object]] = {}
+    for record in records:
+        if record.get("kind") == "stage":
+            witnessed.setdefault(str(record.get("stage")), set()).add(record.get("case_id"))
+    return all(witnessed.get(stage, set()).issuperset(IDS)
+               for stage in _REQUIRED_CASE_STAGES)
+
+
 def read_private_journal(path: Path) -> dict[str, object]:
     """Replay an interrupted journal: keep acknowledged records, flag the rest.
 
@@ -301,11 +339,7 @@ def read_private_journal(path: Path) -> dict[str, object]:
     return {
         "records": records,
         "truncated_tail": truncated_tail,
-        "complete": (not truncated_tail and bool(records)
-                     and records[-1].get("kind") == "run_complete"
-                     and type(records[-1].get("generator_call_count")) is int
-                     and records[-1]["generator_call_count"] == sum(
-                         record.get("kind") == "call" for record in records)),
+        "complete": _journal_is_complete(records, truncated_tail),
         "call_case_ids": [record.get("case_id") for record in records
                           if record.get("kind") == "call"],
     }
@@ -516,6 +550,9 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     question_ids = {case["question"]: case["case_id"] for case in selected}
     consumed: set[str] = set()
     stage_events: list[dict[str, object]] = []
+    # Cases whose citation verdict was already witnessed AND fsynced at the
+    # generator seam; the post-campaign pass must not record a second event.
+    citation_witnessed: dict[str, str] = {}
 
     def record_stage(question: str, stage: str, status: str, seconds: float | None) -> None:
         if (question not in question_ids or stage not in _STAGES
@@ -551,11 +588,20 @@ def run_micro(cases: Sequence[Mapping[str, object]],
             seconds = time.monotonic() - began
             record_stage(question, "generation", "error" if failed else "ok", seconds)
             case_id = question_ids[question]
+            observation = _observation(generator)
+            # A citation rejection raised by the generator ITSELF is a direct
+            # local observation: journal it before the next case can start (or
+            # the run be killed), instead of waiting for the campaign to end.
+            # A successful call proves nothing yet about the downstream strict
+            # barrier, so no citation verdict is invented here.
+            if failed and observation.get("failure_code") == "CITATIONS":
+                record_stage(question, "citations", "error", None)
+                citation_witnessed[case_id] = "error"
             elapsed.append({"case_id": case_id, "call": calls, "seconds": seconds})
             if journal is not None:
                 journal.append({"kind": "call", "case_id": case_id, "call": calls,
                                 "seconds": seconds, "failed": failed,
-                                **_observation(generator)})
+                                **observation})
 
     prior = signal.signal(signal.SIGALRM, _deadline_handler)
     signal.setitimer(signal.ITIMER_REAL, max_seconds)
@@ -586,6 +632,16 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         for case, row, record in zip(selected, terminal, records):
             if type(record) is not dict or record.get("case_id") != case["case_id"]:
                 raise ValueError("micro diagnostic answer records are not aligned")
+            witnessed = citation_witnessed.get(case["case_id"])
+            if witnessed is not None:
+                # Fail closed on a contradiction: the seam saw the generator
+                # refuse its own citations, so a published answer for that case
+                # would mean a forged or drifted terminal status.
+                if witnessed == "error" and row["status"] != "backend_error":
+                    raise ValueError(
+                        "micro diagnostic citation verdict contradicts the terminal status"
+                    )
+                continue
             status = ("ok" if row["status"] == "answered" else
                       "error" if row["status"] == "backend_error"
                       and type(record.get("failure_code")) is str

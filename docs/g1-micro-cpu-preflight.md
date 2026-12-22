@@ -1,6 +1,11 @@
-# Prévol CPU du micro-diagnostic G1 — 21 décembre 2026
+# Prévol CPU du micro-diagnostic G1 — 22 décembre 2026
 
 **Verdict : GO uniquement pour la vérification CPU et le transport factice ; NO-GO pour appeler un modèle, louer un GPU, ou conclure sur la qualité.** Le programme `scripts/run_g1_micro_diagnostic.py` est un noyau de test et un prévol local sans lanceur réseau. `python scripts/run_g1_micro_diagnostic.py` n'appelle aucun endpoint ; il imprime un prévol JSON avec `go_live=false` et `model_calls=0`.
+
+Correctifs du 22 décembre 2026, après contre-revue indépendante du SHA
+`9b7eaf551b73e22abf6e557c2bdb0eba1ad501c9` : la complétude du journal ne se
+déduit plus du seul marqueur, et le verdict `citations` observé au seam est
+rendu durable avant le cas suivant (détails en section « Journal privé »).
 
 ## Reproduction
 
@@ -59,6 +64,24 @@ cause inférée. Les durées par événement (sauf citations après le rapport) 
 **privées** ; seuls les comptes d'étages vont au résumé. Un écart de provenance
 hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est
 écrit qu'après validation des huit statuts.
+
+Un rejet de citation levé par le générateur **lui-même** est journalisé dans le
+`finally` de son appel, donc avant que le cas suivant démarre ou qu'un `SIGKILL`
+survienne : un run interrompu conserve le verdict `citations` réellement observé.
+Un appel réussi n'en produit aucun à ce stade, car la barrière stricte en aval
+n'a pas encore tranché ; son verdict est consigné après le rapport, et jamais une
+seconde fois pour un cas déjà témoigné. Si le rapport publiait malgré tout une
+réponse pour un cas dont le générateur avait refusé ses propres citations, le run
+**échoue fermé** au lieu de produire un résumé contradictoire.
+
+**Le marqueur `run_complete` est une déclaration, pas une preuve.**
+`_journal_is_complete` n'annonce `complete=true` que si les huit `case_id`
+attendus apparaissent **dans l'ordre figé de `IDS`**, avec des indices d'appel
+`1..8`, un compteur cohérent, et un événement `generation` **et** `citations`
+pour chacun. Un journal sans aucun appel, aux identifiants dupliqués ou
+réordonnés, ou privé d'un verdict d'étage, est donc rapporté **incomplet** —
+notamment celui d'un exécuteur qui rendrait huit statuts `answered` sans jamais
+appeler le générateur. Un journal incomplet n'est pas réparé ni réinterprété.
 `read_private_journal` rejoue un journal interrompu : la dernière ligne
 partiellement écrite est signalée (`truncated_tail`) et jamais analysée, un
 enregistrement dupliqué échoue fermé. Le résumé d'un run interrompu compte

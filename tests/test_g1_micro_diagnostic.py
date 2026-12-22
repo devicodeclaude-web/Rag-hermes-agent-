@@ -197,6 +197,23 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.executor(**forbidden)
 
+    def test_an_executor_that_never_calls_the_generator_leaves_an_incomplete_journal(self):
+        """Eight fabricated `answered` statuses are not eight observed cases."""
+        journal, path = self.private_journal()
+        cases = _micro_cases()
+
+        def execute(selected, _generator):
+            return {"terminal_statuses": [{"case_id": case["case_id"],
+                                           "status": "answered"} for case in selected]}
+
+        result = run_micro(cases, execute, lambda question, evidence: "ok [S1]", 1200,
+                           journal=journal)
+        self.assertEqual(result["public"]["generator_call_count"], 0)
+        state = read_private_journal(path)
+        self.assertEqual(state["call_case_ids"], [])
+        self.assertFalse(state["complete"])
+        self.assertFalse(summarize_private_journal(path)["complete"])
+
     def private_journal(self):
         temp = TemporaryDirectory(dir=Path.home())
         self.addCleanup(temp.cleanup)
@@ -357,6 +374,48 @@ class DurableJournalRunTests(unittest.TestCase):
         # An interrupted run publishes no report and no public summary at all.
         self.assertFalse(report.exists())
         self.assertNotIn(b"installer Hermes", completed.stdout + completed.stderr)
+
+    def test_citation_failure_is_durable_before_the_next_case_aborts(self):
+        report = self.private / "citation-abort-report.json"
+        journal = self.private / "citation-abort-journal.jsonl"
+        child_work = self.work / "citation-child"
+        child_work.mkdir()
+        script = '''
+import json, os, signal, sys
+from pathlib import Path
+from tests.test_g1_micro_diagnostic import _BoundFixture, _micro_cases
+from scripts.run_g1_micro_diagnostic import InstrumentedGenerator, run_micro_to_private
+fixture = _BoundFixture(Path(sys.argv[1]))
+seen = []
+def transport(request, *, timeout):
+    seen.append(1)
+    if len(seen) == 2:
+        os.kill(os.getpid(), signal.SIGKILL)
+    return json.dumps({"choices": [{"message": {"content": "SECRET sans citation"},
+                                    "finish_reason": "stop"}]}).encode()
+generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture", transport)
+run_micro_to_private(_micro_cases(), fixture.executor(), generator,
+                     Path(sys.argv[2]), 1200, journal_path=Path(sys.argv[3]))
+'''
+        import subprocess
+        import sys
+        root = Path(__file__).resolve().parents[1]
+        completed = subprocess.run(
+            [sys.executable, "-c", script, str(child_work), str(report), str(journal)],
+            cwd=str(root), capture_output=True,
+            env={**os.environ, "PYTHONPATH": str(root), "PYTHONDONTWRITEBYTECODE": "1"},
+        )
+        self.assertEqual(completed.returncode, -9, completed.stderr.decode())
+        state = read_private_journal(journal)
+        self.assertFalse(state["complete"])
+        self.assertFalse(report.exists())
+        self.assertEqual([r["case_id"] for r in state["records"]
+                          if r["kind"] == "call"], [IDS[0]])
+        self.assertEqual([(r["case_id"], r["status"]) for r in state["records"]
+                          if r["kind"] == "stage" and r["stage"] == "citations"],
+                         [(IDS[0], "error")])
+        self.assertNotIn(b"SECRET", completed.stdout + completed.stderr)
+        self.assertNotIn("SECRET", json.dumps(summarize_private_journal(journal)))
 
     def test_failed_calls_consume_the_eight_call_cap_and_are_journaled(self):
         journal = PrivateJournal(self.private / "capped.jsonl")
@@ -593,6 +652,36 @@ class PrivateJournalTests(unittest.TestCase):
         with self.path.open("ab") as handle:
             handle.write(b'{"kind":')
         self.assertFalse(summarize_private_journal(self.path)["complete"])
+
+    def test_completion_requires_ordered_unique_calls_and_consistent_counts(self):
+        for case_ids, numbers, marker in (
+            ([], [], 0),
+            ([IDS[0]] * 8, list(range(1, 9)), 8),
+            (list(reversed(IDS)), list(range(1, 9)), 8),
+            (list(IDS[:7]), list(range(1, 8)), 7),
+            (list(IDS), [1] * 8, 8),
+            (list(IDS), list(range(1, 9)), 7),
+        ):
+            with self.subTest(case_ids=case_ids, numbers=numbers, marker=marker):
+                path = self.directory / f"invalid-{len(list(self.directory.iterdir()))}.jsonl"
+                with path.open("wb") as handle:
+                    for case_id, number in zip(case_ids, numbers):
+                        handle.write((json.dumps({"kind": "call", "case_id": case_id,
+                                                  "call": number}) + "\n").encode())
+                    handle.write((json.dumps({"kind": "run_complete",
+                                              "generator_call_count": marker,
+                                              "counts": {"answered": 8}}) + "\n").encode())
+                self.assertFalse(read_private_journal(path)["complete"])
+                self.assertFalse(summarize_private_journal(path)["complete"])
+
+    def test_completion_rejects_missing_or_inconsistent_stage_events(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        for index, case_id in enumerate(IDS, 1):
+            journal.append({"kind": "call", "case_id": case_id, "call": index})
+        journal.append({"kind": "run_complete", "generator_call_count": 8,
+                        "counts": {"answered": 8}})
+        self.assertFalse(read_private_journal(self.path)["complete"])
 
 
 class MicroDiagnosticTests(unittest.TestCase):
