@@ -291,6 +291,10 @@ _REQUIRED_CASE_STAGES = ("generation", "citations")
 # executor-side observer measures retrieval/budget/rerank and nothing else.
 _SEAM_STAGES = frozenset(_REQUIRED_CASE_STAGES)
 _OBSERVABLE_STAGES = _STAGES - _SEAM_STAGES
+# The single pipeline order a G1 case can traverse. It is the ONLY place the
+# downstream/upstream relation is defined, so the writer, the in-memory check
+# and the journal replay cannot drift apart again.
+_STAGE_ORDER = ("retrieval", "rerank", "budget", "generation", "citations")
 
 
 def _run_is_complete(call_records: Sequence[Mapping[str, object]],
@@ -337,6 +341,22 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
     if not all(all(stage in by_case[case_id] for stage in _REQUIRED_CASE_STAGES)
                for case_id in IDS):
         return False
+    # Single transition contract: a case walks `_STAGE_ORDER` downwards, so an
+    # upstream failure can never be followed by a successful downstream stage.
+    # Without this, `retrieval:error -> generation:ok -> citations:ok` read as a
+    # finished case and a whole run could be declared complete on a journal that
+    # contradicts itself. A downstream `error` or `not_applicable` stays legal:
+    # a strict citation rejection is journaled as generation+citations error.
+    for verdicts in by_case.values():
+        failed_upstream = False
+        for stage in _STAGE_ORDER:
+            status = verdicts.get(stage)
+            if status is None:
+                continue
+            if failed_upstream and status == "ok":
+                return False
+            if status == "error":
+                failed_upstream = True
     # A failed generator or a locally witnessed citation failure can never be
     # republished as an answer or abstention. Conversely a citation success
     # cannot be claimed after a generator failure.
@@ -814,6 +834,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
               "stage_counts": stage_counts,
               "quality_gate_passed": False,
               "served_checkpoint_verified": False,
+              # The public recap must never be silent about completeness: a
+              # reader with no access to the private report would otherwise
+              # read counts from an incomplete run as a finished campaign.
+              "complete": private["complete"],
               "limitations": "CPU/fake transport is not model or index evidence; no quality verdict"}
     if journal is not None and private["complete"]:
         # Only a record written here proves the campaign reached its end.
@@ -853,7 +877,30 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
             journal.close()
     private_write(private_path, (json.dumps(result["private"], ensure_ascii=False,
                                     sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))
+    _reconcile_completeness(result["public"], private_path, journal_path)
     return result["public"]
+
+
+def _reconcile_completeness(public: object, private_path: Path,
+                            journal_path: Path | None) -> None:
+    """Fail closed when the three published surfaces disagree on completeness.
+
+    The journal, the private report and the public recap are read back FROM DISK
+    after the write, so a divergence is raised instead of being published. The
+    public recap carries counts an operator may quote; it must not survive a
+    contradiction with the evidence it summarises.
+    """
+    claimed = public["complete"] if (type(public) is dict
+                                     and "complete" in public) else None
+    if type(claimed) is not bool:
+        raise ValueError("micro diagnostic public summary lacks a completeness verdict")
+    report = json.loads(private_path.read_text(encoding="utf-8"))
+    if report.get("complete") is not claimed:
+        raise ValueError("micro diagnostic private report contradicts the public summary")
+    if journal_path is None:
+        return
+    if read_private_journal(journal_path)["complete"] is not claimed:
+        raise ValueError("micro diagnostic journal contradicts the public summary")
 
 
 def main() -> int:

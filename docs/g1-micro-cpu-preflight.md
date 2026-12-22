@@ -29,6 +29,26 @@ après `run_complete`. La couture réelle a été vérifiée uniquement sur clie
 Qdrant et transport HTTP factices : ses événements de phase et d'appel ont des
 indices indépendants. Aucun réseau ni GPU n'est activé.
 
+Cinquième contre-revue (PR #161) : les rustines successives sont arrêtées au
+profit d'un **contrat de transition unique**. `_STAGE_ORDER` déclare l'ordre du
+pipeline d'un cas — `retrieval, rerank, budget, generation, citations` — à un
+seul endroit, partagé par l'écrivain, le contrôle en mémoire et la relecture du
+journal. Règle : **une phase amont en échec interdit toute phase aval `ok`** ;
+une phase aval `error` ou `not_applicable` reste légale, car un rejet strict de
+citation se journalise en `generation:error` puis `citations:error`. Sans cette
+règle, la transition `retrieval:error → generation:ok → citations:ok` était
+acceptée et un run contradictoire pouvait être déclaré complet.
+
+Deuxième défaut corrigé : le **résumé public** ne portait aucun champ
+`complete`. Un opérateur lisant ce seul résumé ne pouvait pas distinguer une
+campagne terminée d'un run où l'exécuteur audité n'a produit aucune invocation
+générateur (fenêtre de candidats vide). Le résumé public porte désormais le
+verdict dérivé, et `run_micro_to_private` **relit depuis le disque** le journal
+et le rapport privé après écriture : toute divergence entre les trois surfaces
+lève une erreur au lieu d'être publiée (`_reconcile_completeness`, échec fermé).
+Ces contrôles sont vérifiés sur clients Qdrant et transport factices ; ils ne
+démontrent ni appel modèle réel, ni index réel, ni plafond de retries transport.
+
 ## Reproduction
 
 Depuis ce worktree (aucun appel réseau/GPU) :
