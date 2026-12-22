@@ -1,10 +1,11 @@
 """Falsification CPU du journal de la PR #161 au SHA a5cb414 (sans réseau)."""
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
 from scripts.run_g1_micro_diagnostic import (
-    IDS, PrivateJournal, read_private_journal, summarize_private_journal,
+    IDS, PrivateJournal, _run_is_complete, read_private_journal, summarize_private_journal,
 )
 
 
@@ -25,24 +26,33 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
                 # Une ligne distincte (index différent) porte un verdict contraire
                 # pour le même étage du même cas. Le lecteur ne doit pas valider
                 # le marqueur de fin, ni publier deux verdicts de citation.
-                journal.append({"kind": "stage", "case_id": IDS[0],
-                                "call": 17, "stage": "citations", "status": "error"})
+                duplicate = {"kind": "stage", "case_id": IDS[0],
+                             "call": 17, "stage": "citations", "status": "error"}
+                with self.assertRaisesRegex(ValueError, "duplicate"):
+                    journal.append(duplicate)
                 journal.append({"kind": "run_complete", "generator_call_count": 8,
                                 "counts": {"answered": 8}})
             finally:
                 journal.close()
-            try:
-                state = read_private_journal(path)
-                summary = summarize_private_journal(path)
-            except ValueError as exc:
-                self.assertRegex(str(exc), "duplicate")
-            else:
-                self.assertFalse(
-                    state["complete"],
-                    f"forged journal complete={state['complete']}; "
-                    f"citations={summary['stage_counts'].get('citations')}",
-                )
-                self.assertFalse(summary["complete"])
+            state = read_private_journal(path)
+            summary = summarize_private_journal(path)
+            self.assertTrue(state["complete"])
+            self.assertEqual(summary["stage_counts"]["citations"], {"ok": 8})
+            # A tampered file bypasses the writer; the reader must still reject it.
+            with path.open("ab") as handle:
+                handle.write((json.dumps(duplicate) + "\n").encode("utf-8"))
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                read_private_journal(path)
+            with self.assertRaisesRegex(ValueError, "duplicate"):
+                summarize_private_journal(path)
+
+    def test_in_memory_completion_rejects_duplicate_stage(self):
+        calls = [{"case_id": case_id, "call": i} for i, case_id in enumerate(IDS, 1)]
+        stages = [{"case_id": case_id, "stage": stage}
+                  for case_id in IDS for stage in ("generation", "citations")]
+        self.assertTrue(_run_is_complete(calls, stages))
+        stages.append({"case_id": IDS[0], "stage": "citations"})
+        self.assertFalse(_run_is_complete(calls, stages))
 
 
 if __name__ == "__main__":

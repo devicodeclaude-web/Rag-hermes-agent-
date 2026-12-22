@@ -204,6 +204,20 @@ _JOURNAL_KINDS = frozenset({"call", "stage", "run_complete"})
 _STAGES = frozenset({"retrieval", "rerank", "budget", "generation", "citations"})
 
 
+def _journal_key(record: Mapping[str, object]) -> tuple[str, str, object]:
+    """One call per case/index, but only one verdict per case/stage.
+
+    A stage's `call` is an event sequence number, NOT its identity. Including
+    it in the key would allow contradictory citation verdicts to coexist.
+    """
+    kind = str(record.get("kind"))
+    case_id = str(record.get("case_id", ""))
+    if kind == "stage":
+        return (kind, case_id, record.get("stage"))
+    call = record.get("call")
+    return (kind, case_id, call if type(call) is int else 0)
+
+
 class PrivateJournal:
     """Append-only, fsynced, mode-0600 private JSONL journal outside every repo.
 
@@ -227,7 +241,7 @@ class PrivateJournal:
         finally:
             os.close(parent_fd)
         self.path = path
-        self._keys: set[tuple[str, str, int]] = set()
+        self._keys: set[tuple[str, str, object]] = set()
         self._closed = False
 
     def append(self, record: Mapping[str, object]) -> None:
@@ -247,8 +261,7 @@ class PrivateJournal:
         if kind == "stage" and (record.get("stage") not in _STAGES
                                 or record.get("status") not in {"ok", "error", "not_applicable"}):
             raise ValueError("invalid journal stage event")
-        key = (str(kind), case_id if type(case_id) is str else "",
-               call if type(call) is int else 0)
+        key = _journal_key(record)
         if key in self._keys:
             raise ValueError("micro diagnostic journal refuses a duplicate record")
         payload = (json.dumps(dict(record), ensure_ascii=False, sort_keys=True,
@@ -289,10 +302,13 @@ def _run_is_complete(call_records: Sequence[Mapping[str, object]],
         return False
     if [record.get("call") for record in call_records] != list(range(1, len(IDS) + 1)):
         return False
-    witnessed: dict[str, set[object]] = {}
+    witnessed: set[tuple[object, object]] = set()
     for event in stage_events:
-        witnessed.setdefault(str(event.get("stage")), set()).add(event.get("case_id"))
-    return all(witnessed.get(stage, set()).issuperset(IDS)
+        pair = (event.get("case_id"), event.get("stage"))
+        if pair in witnessed or pair[0] not in IDS or pair[1] not in _STAGES:
+            return False
+        witnessed.add(pair)
+    return all((case_id, stage) in witnessed for case_id in IDS
                for stage in _REQUIRED_CASE_STAGES)
 
 
@@ -320,11 +336,14 @@ def _journal_is_complete(records: Sequence[Mapping[str, object]],
         return False
     if [record.get("call") for record in calls] != list(range(1, len(IDS) + 1)):
         return False
-    witnessed: dict[str, set[object]] = {}
+    witnessed: set[tuple[object, object]] = set()
     for record in records:
         if record.get("kind") == "stage":
-            witnessed.setdefault(str(record.get("stage")), set()).add(record.get("case_id"))
-    return all(witnessed.get(stage, set()).issuperset(IDS)
+            pair = (record.get("case_id"), record.get("stage"))
+            if pair in witnessed or pair[0] not in IDS or pair[1] not in _STAGES:
+                return False
+            witnessed.add(pair)
+    return all((case_id, stage) in witnessed for case_id in IDS
                for stage in _REQUIRED_CASE_STAGES)
 
 
@@ -338,7 +357,7 @@ def read_private_journal(path: Path) -> dict[str, object]:
     lines = path.read_bytes().split(b"\n")
     truncated_tail = lines[-1] != b""
     records: list[dict[str, object]] = []
-    keys: set[tuple[str, str, int]] = set()
+    keys: set[tuple[str, str, object]] = set()
     for line in lines[:-1]:
         if not line.strip():
             continue
@@ -354,9 +373,7 @@ def read_private_journal(path: Path) -> dict[str, object]:
             or record["status"] not in {"ok", "error", "not_applicable"}
         ):
             raise ValueError("micro diagnostic journal has an invalid stage")
-        call = record.get("call")
-        key = (str(record.get("kind")), str(record.get("case_id", "")),
-               call if type(call) is int else 0)
+        key = _journal_key(record)
         if key in keys:
             raise ValueError("micro diagnostic journal has duplicate records")
         keys.add(key)
@@ -575,6 +592,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     question_ids = {case["question"]: case["case_id"] for case in selected}
     consumed: set[str] = set()
     stage_events: list[dict[str, object]] = []
+    seen_stages: set[tuple[object, str]] = set()
     # Cases whose citation verdict was already witnessed AND fsynced at the
     # generator seam; the post-campaign pass must not record a second event.
     citation_witnessed: dict[str, str] = {}
@@ -583,11 +601,15 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         if (question not in question_ids or stage not in _STAGES
                 or status not in {"ok", "error", "not_applicable"}):
             raise ValueError("unexpected micro stage observation")
+        pair = (question_ids[question], stage)
+        if pair in seen_stages:
+            raise ValueError("micro diagnostic refuses a duplicate stage verdict")
         event = {"kind": "stage", "case_id": question_ids[question],
                  "call": len(stage_events) + 1, "stage": stage,
                  "status": status, "seconds": seconds}
         if journal is not None:
             journal.append(event)
+        seen_stages.add(pair)
         stage_events.append(event)
 
     if hasattr(execute, "stage_observer"):
