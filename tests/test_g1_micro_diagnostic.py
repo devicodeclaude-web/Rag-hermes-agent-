@@ -844,10 +844,17 @@ class MicroDiagnosticTests(unittest.TestCase):
 
     def test_completed_private_report_and_public_stdout_are_separate(self):
         def execute(cases, generator):
-            generator(cases[0]["question"], ())
+            # A COMPLETE run: the eight cases each reach the generator, so the
+            # report's derived `complete` is earned rather than asserted. The
+            # records stay aligned on the frozen case order — a short or
+            # misaligned `answer_records` must fail the run, not disarm a check.
+            for case in cases:
+                generator(case["question"], ())
             return {"terminal_statuses": [
                 {"case_id": case["case_id"], "status": "backend_error"} for case in cases],
-                "answer_records": [{"question": "SECRET QUESTION", "answer": "SECRET ANSWER"}]}
+                "answer_records": [{"case_id": case["case_id"],
+                                    "question": "SECRET QUESTION",
+                                    "answer": "SECRET ANSWER"} for case in cases]}
         with TemporaryDirectory(dir=Path.home()) as private:
             path = Path(private) / "diagnostic.json"
             public = run_micro_to_private(self.cases, execute, lambda q, e: "SECRET ANSWER",
@@ -856,9 +863,27 @@ class MicroDiagnosticTests(unittest.TestCase):
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             saved = json.loads(path.read_text())
             self.assertTrue(saved["complete"])
+            self.assertEqual(saved["generator_call_count"], len(IDS))
             self.assertIn("SECRET ANSWER", json.dumps(saved))
             with self.assertRaises(FileExistsError):
                 run_micro_to_private(self.cases, execute, lambda q, e: "x", path, 1200)
+
+    def test_a_run_without_citation_evidence_is_reported_incomplete(self):
+        """Absent `answer_records` leaves the citation stage unwitnessed.
+
+        The report then has no right to call itself complete: completeness is
+        DERIVED from the observed per-case stages, never asserted, so an
+        executor that publishes eight answers without any citation evidence
+        yields `complete=False` instead of a silently trusted summary.
+        """
+        def execute(cases, generator):
+            for case in cases:
+                generator(case["question"], ())
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "answered"} for case in cases]}
+        result = run_micro(self.cases, execute, lambda q, e: "ok [S1]", 1200)
+        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
+        self.assertFalse(result["private"]["complete"])
 
     def test_private_write_refuses_a_different_git_worktree(self):
         with TemporaryDirectory(dir=Path.home()) as private:

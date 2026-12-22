@@ -269,6 +269,31 @@ class PrivateJournal:
 # the citation verdict. A completion marker alone proves nothing — see
 # `_journal_is_complete`.
 _REQUIRED_CASE_STAGES = ("generation", "citations")
+# Only the micro core's own generator seam may witness these two stages; the
+# executor-side observer measures retrieval/budget/rerank and nothing else.
+_SEAM_STAGES = frozenset(_REQUIRED_CASE_STAGES)
+_OBSERVABLE_STAGES = _STAGES - _SEAM_STAGES
+
+
+def _run_is_complete(call_records: Sequence[Mapping[str, object]],
+                     stage_events: Sequence[Mapping[str, object]]) -> bool:
+    """Derive completeness from what was OBSERVED, never from a constant.
+
+    Mirrors `_journal_is_complete` for the in-process evidence: the eight
+    frozen cases must each own a generator call, the call indices must run
+    1..8 in the frozen `IDS` order, and every case must carry each required
+    per-case stage verdict. A run that fails any check is reported INCOMPLETE;
+    a report is never allowed to claim more than its own journal.
+    """
+    if [record.get("case_id") for record in call_records] != list(IDS):
+        return False
+    if [record.get("call") for record in call_records] != list(range(1, len(IDS) + 1)):
+        return False
+    witnessed: dict[str, set[object]] = {}
+    for event in stage_events:
+        witnessed.setdefault(str(event.get("stage")), set()).add(event.get("case_id"))
+    return all(witnessed.get(stage, set()).issuperset(IDS)
+               for stage in _REQUIRED_CASE_STAGES)
 
 
 def _journal_is_complete(records: Sequence[Mapping[str, object]],
@@ -566,7 +591,19 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         stage_events.append(event)
 
     if hasattr(execute, "stage_observer"):
-        execute.stage_observer = record_stage
+        def observe_stage(question: str, stage: str, status: str,
+                          seconds: float | None) -> None:
+            """Executor-side observer: retrieval/budget/rerank ONLY.
+
+            `generation` and `citations` are witnessed by this module's own
+            seam. Accepting them from the executor would let an executor that
+            never calls the generator publish eight green seam stages.
+            """
+            if stage not in _OBSERVABLE_STAGES:
+                raise ValueError("executor may not witness a generator seam stage")
+            record_stage(question, stage, status, seconds)
+
+        execute.stage_observer = observe_stage
 
     def bounded_generator(question, evidence):
         nonlocal calls
@@ -626,22 +663,30 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     # The citation stage is observed from the bound report's exact local code;
     # UNKNOWN backend errors are not speculatively assigned to citations.
     records = body.get("answer_records")
-    if type(records) is list and len(records) == len(IDS):
+    # An optional field supplied by the executor must never be able to DISARM a
+    # fail-closed check: a malformed `answer_records` fails the run instead of
+    # silently skipping the contradiction guard below.
+    if records is not None and (type(records) is not list or len(records) != len(IDS)):
+        raise ValueError("micro diagnostic answer records are not aligned")
+    # The seam verdict is authoritative and INDEPENDENT of `answer_records`:
+    # the seam saw the generator refuse its own citations, so any non-error
+    # terminal status for that case is a forged or drifted status. A failure
+    # observed here stays a failure: it is never republished as an answer, and
+    # never recoded as an abstention.
+    for case, row in zip(selected, terminal):
+        if (citation_witnessed.get(case["case_id"]) == "error"
+                and row["status"] != "backend_error"):
+            raise ValueError(
+                "micro diagnostic citation verdict contradicts the terminal status"
+            )
+    if records is not None:
         citation_codes = {"generator_missing_citations", "generator_out_of_window_citations",
                           "zero_valid_citations", "invalid_citation", "invalid_or_missing_citations"}
         for case, row, record in zip(selected, terminal, records):
             if type(record) is not dict or record.get("case_id") != case["case_id"]:
                 raise ValueError("micro diagnostic answer records are not aligned")
-            witnessed = citation_witnessed.get(case["case_id"])
-            if witnessed is not None:
-                # Fail closed on a contradiction: the seam saw the generator
-                # refuse its own citations, so a published answer for that case
-                # would mean a forged or drifted terminal status.
-                if witnessed == "error" and row["status"] != "backend_error":
-                    raise ValueError(
-                        "micro diagnostic citation verdict contradicts the terminal status"
-                    )
-                continue
+            if case["case_id"] in citation_witnessed:
+                continue  # already witnessed AND fsynced at the seam
             status = ("ok" if row["status"] == "answered" else
                       "error" if row["status"] == "backend_error"
                       and type(record.get("failure_code")) is str
@@ -663,7 +708,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
                "call_timings": elapsed, "stage_events": stage_events,
                "transport_observations": list(getattr(generator, "observations", [])),
                "journal_path": str(journal.path) if journal is not None else None,
-               "complete": True}
+               "complete": _run_is_complete(elapsed, stage_events)}
     public = {"classification": private["classification"],
               "case_count": len(terminal), "generator_call_count": calls,
               "model_request_count": private["model_request_count"],
