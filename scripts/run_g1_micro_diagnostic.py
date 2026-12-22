@@ -7,6 +7,7 @@ index and cost preflight remain NO-GO until separately implemented and reviewed.
 from __future__ import annotations
 
 from collections import Counter
+from decimal import Decimal, InvalidOperation
 import json
 import os
 import re
@@ -31,6 +32,44 @@ _BASELINE_PINS = {
     "dataset_sha256": "4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4",
     "source_sha256": "af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866",
 }
+
+
+def validate_spending_contract(contract: Mapping[str, object]) -> dict[str, object]:
+    """CPU-only operator contract; never authorizes or guarantees live spending."""
+    if type(contract) is not dict or set(contract) != {
+        "max_usd", "gpu_usd_per_hour", "max_gpu_seconds", "startup_seconds",
+        "storage_max_usd", "model_max_usd", "other_max_usd",
+        "shutdown_enforced", "storage_cleanup_enforced",
+    }:
+        raise ValueError("incomplete spending contract")
+    if (contract["shutdown_enforced"] is not True
+            or contract["storage_cleanup_enforced"] is not True):
+        raise ValueError("spending contract has no enforced shutdown and cleanup")
+    prices = {}
+    for field in ("max_usd", "gpu_usd_per_hour", "storage_max_usd",
+                  "model_max_usd", "other_max_usd"):
+        raw = contract[field]
+        if type(raw) is not str:
+            raise ValueError("spending contract needs decimal price strings")
+        try:
+            amount = Decimal(raw)
+        except InvalidOperation:
+            raise ValueError("invalid spending contract price") from None
+        if not amount.is_finite() or amount < 0 or (field in {"max_usd", "gpu_usd_per_hour"} and amount == 0):
+            raise ValueError("invalid spending contract price")
+        prices[field] = amount
+    for field in ("max_gpu_seconds", "startup_seconds"):
+        value = contract[field]
+        if type(value) is not int or value < (1 if field == "max_gpu_seconds" else 0):
+            raise ValueError("invalid spending contract duration")
+    ceiling = (prices["gpu_usd_per_hour"]
+               * Decimal(contract["max_gpu_seconds"] + contract["startup_seconds"])
+               / Decimal(3600) + prices["storage_max_usd"]
+               + prices["model_max_usd"] + prices["other_max_usd"])
+    if ceiling > prices["max_usd"]:
+        raise ValueError("estimated ceiling exceeds spending contract")
+    return {"max_usd": contract["max_usd"], "estimated_upper_usd": str(ceiling),
+            "live_authorized": False}
 
 
 def preflight_inputs(root: Path) -> dict[str, object]:
@@ -126,7 +165,7 @@ def bind_audited_executor(**runtime: Any) -> Callable[
     seam adds none and relaxes none. Binding does NOT attest a live index or a
     served checkpoint: with fake clients this proves wiring only.
     """
-    if {"cases", "generator"} & set(runtime):
+    if {"cases", "generator", "stage_observer"} & set(runtime):
         raise ValueError("bound executor owns the micro cases and the generator")
     if "answer_fn" in runtime:
         raise ValueError("the audited G1 path takes no arbitrary answer callback")
@@ -138,9 +177,11 @@ def bind_audited_executor(**runtime: Any) -> Callable[
         # Re-check the whitelist at the seam: the executor must not be reusable
         # with any other case set, even if the core is called incorrectly.
         return execute_g1_campaign(
-            cases=select_cases(cases), generator=generator, **runtime,
+            cases=select_cases(cases), generator=generator,
+            stage_observer=getattr(execute, "stage_observer", None), **runtime,
         )
 
+    execute.stage_observer = None  # installed only by run_micro; never from runtime
     return execute
 
 
@@ -159,7 +200,8 @@ def private_write(path: Path, payload: bytes) -> None:
     write_private_result(path, payload)
 
 
-_JOURNAL_KINDS = frozenset({"call", "run_complete"})
+_JOURNAL_KINDS = frozenset({"call", "stage", "run_complete"})
+_STAGES = frozenset({"retrieval", "rerank", "budget", "generation", "citations"})
 
 
 class PrivateJournal:
@@ -195,14 +237,18 @@ class PrivateJournal:
         if type(record) is not dict:
             raise ValueError("micro diagnostic journal takes a plain dict record")
         kind = record.get("kind")
-        if kind not in _JOURNAL_KINDS:
+        if type(kind) is not str or kind not in _JOURNAL_KINDS:
             raise ValueError("micro diagnostic journal record has an unknown kind")
         case_id = record.get("case_id", "")
         call = record.get("call", 0)
-        if kind == "call" and (type(case_id) is not str or not case_id
-                               or type(call) is not int or call < 1):
-            raise ValueError("journal call record needs a case_id and a call index")
-        key = (str(kind), case_id if type(case_id) is str else "", call if type(call) is int else 0)
+        if kind in ("call", "stage") and (type(case_id) is not str or not case_id
+                                        or type(call) is not int or call < 1):
+            raise ValueError("journal record needs a case_id and an index")
+        if kind == "stage" and (record.get("stage") not in _STAGES
+                                or record.get("status") not in {"ok", "error", "not_applicable"}):
+            raise ValueError("invalid journal stage event")
+        key = (str(kind), case_id if type(case_id) is str else "",
+               call if type(call) is int else 0)
         if key in self._keys:
             raise ValueError("micro diagnostic journal refuses a duplicate record")
         payload = (json.dumps(dict(record), ensure_ascii=False, sort_keys=True,
@@ -237,8 +283,14 @@ def read_private_journal(path: Path) -> dict[str, object]:
             record = json.loads(line.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             raise ValueError("micro diagnostic journal has a corrupt record") from None
-        if type(record) is not dict or record.get("kind") not in _JOURNAL_KINDS:
+        if type(record) is not dict or type(record.get("kind")) is not str or record["kind"] not in _JOURNAL_KINDS:
             raise ValueError("micro diagnostic journal has an unknown record")
+        if record["kind"] == "stage" and (
+            type(record.get("stage")) is not str or record["stage"] not in _STAGES
+            or type(record.get("status")) is not str
+            or record["status"] not in {"ok", "error", "not_applicable"}
+        ):
+            raise ValueError("micro diagnostic journal has an invalid stage")
         call = record.get("call")
         key = (str(record.get("kind")), str(record.get("case_id", "")),
                call if type(call) is int else 0)
@@ -249,7 +301,11 @@ def read_private_journal(path: Path) -> dict[str, object]:
     return {
         "records": records,
         "truncated_tail": truncated_tail,
-        "complete": any(record.get("kind") == "run_complete" for record in records),
+        "complete": (not truncated_tail and bool(records)
+                     and records[-1].get("kind") == "run_complete"
+                     and type(records[-1].get("generator_call_count")) is int
+                     and records[-1]["generator_call_count"] == sum(
+                         record.get("kind") == "call" for record in records)),
         "call_case_ids": [record.get("case_id") for record in records
                           if record.get("kind") == "call"],
     }
@@ -265,14 +321,29 @@ def summarize_private_journal(path: Path) -> dict[str, object]:
     """
     state = read_private_journal(path)
     records = [record for record in state["records"] if record.get("kind") == "call"]
-    codes = Counter(str(record.get("failure_code")) for record in records
-                    if type(record.get("failure_code")) is str)
-    statuses = Counter(str(record.get("http_status")) for record in records
-                       if type(record.get("http_status")) is int)
+    codes = Counter(record["failure_code"] if record.get("failure_code") in
+                    {"HTTP", "TIMEOUT", "DECODE", "CITATIONS", "UNKNOWN"} else "UNKNOWN"
+                    for record in records if type(record.get("failure_code")) is str)
+    statuses = Counter(str(record["http_status"]) for record in records
+                       if type(record.get("http_status")) is int
+                       and 100 <= record["http_status"] <= 599)
+    stage_counts: dict[str, dict[str, int]] = {}
+    for record in state["records"]:
+        if record.get("kind") == "stage":
+            bucket = stage_counts.setdefault(record["stage"], {})
+            bucket[record["status"]] = bucket.get(record["status"], 0) + 1
+    measured = (bool(records) and all(type(record.get("transport_attempts")) is int
+                                      and record["transport_attempts"] >= 0
+                                      for record in records))
     return {
         "call_count": len(records),
+        "model_request_count": (sum(record["transport_attempts"] for record in records)
+                                if measured else None),
+        "retry_request_count": (sum(max(0, record["transport_attempts"] - 1)
+                                    for record in records) if measured else None),
         "failed_count": sum(1 for record in records if record.get("failed") is True),
         "failure_codes": dict(codes),
+        "stage_counts": stage_counts,
         "http_statuses": dict(statuses),
         "complete": state["complete"],
         "truncated_tail": state["truncated_tail"],
@@ -293,8 +364,17 @@ class InstrumentedGenerator:
                  *, api_key: str = "", timeout: float = 60.0) -> None:
         self.observations: list[dict[str, object]] = []
         self._event: dict[str, object] = {}
+        self.transport_attempts = 0
+        self.transport_responses = 0
+        self._request_cap: int | None = None
 
         def observe(request, *, timeout):
+            # Count BEFORE dispatch; failed requests and internal retries count.
+            # The cap raises outside the transport, with no ninth model request.
+            if self._request_cap is not None and self.transport_attempts >= self._request_cap:
+                raise RuntimeError("micro diagnostic model request cap reached")
+            self.transport_attempts += 1
+            self._event["transport_attempts"] = self._event.get("transport_attempts", 0) + 1
             try:
                 raw = transport(request, timeout=timeout)
             except HTTPError as exc:
@@ -303,6 +383,8 @@ class InstrumentedGenerator:
             except TimeoutError:
                 self._event["timed_out"] = True
                 raise
+            self.transport_responses += 1
+            self._event["transport_responses"] = self._event.get("transport_responses", 0) + 1
             if type(raw) is bytes and len(raw) <= 1_000_000:
                 self._event["raw"] = raw
             return raw
@@ -355,6 +437,8 @@ class InstrumentedGenerator:
             )
             self.observations.append({
                 "failure_code": code if failed else None,
+                "transport_attempts": event.get("transport_attempts", 0),
+                "transport_responses": event.get("transport_responses", 0),
                 "http_status": event.get("http_status"),
                 "seconds": time.monotonic() - started,
                 "usage": usage,
@@ -375,7 +459,7 @@ def _observation(generator: object) -> dict[str, object]:
     rather than inventing one: absence of evidence is never a cause.
     """
     fields = ("failure_code", "http_status", "usage", "finish_reason",
-              "raw_model_output", "raw_http")
+              "raw_model_output", "raw_http", "transport_attempts", "transport_responses")
     observations = getattr(generator, "observations", None)
     last = observations[-1] if type(observations) is list and observations else None
     if type(last) is not dict:
@@ -422,8 +506,30 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     expected_questions = [case.get("question") for case in selected]
     if any(type(q) is not str or not q for q in expected_questions) or len(set(expected_questions)) != len(IDS):
         raise ValueError("micro diagnostic questions must be nonempty and unique")
+    instrumented = type(generator) is InstrumentedGenerator
+    if instrumented:
+        if generator._request_cap is not None or generator.observations:
+            raise ValueError("instrumented generator already belongs to a run")
+        generator.transport_attempts = 0
+        generator.transport_responses = 0
+        generator._request_cap = len(IDS)
     question_ids = {case["question"]: case["case_id"] for case in selected}
     consumed: set[str] = set()
+    stage_events: list[dict[str, object]] = []
+
+    def record_stage(question: str, stage: str, status: str, seconds: float | None) -> None:
+        if (question not in question_ids or stage not in _STAGES
+                or status not in {"ok", "error", "not_applicable"}):
+            raise ValueError("unexpected micro stage observation")
+        event = {"kind": "stage", "case_id": question_ids[question],
+                 "call": len(stage_events) + 1, "stage": stage,
+                 "status": status, "seconds": seconds}
+        if journal is not None:
+            journal.append(event)
+        stage_events.append(event)
+
+    if hasattr(execute, "stage_observer"):
+        execute.stage_observer = record_stage
 
     def bounded_generator(question, evidence):
         nonlocal calls
@@ -443,6 +549,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
             return answer
         finally:
             seconds = time.monotonic() - began
+            record_stage(question, "generation", "error" if failed else "ok", seconds)
             case_id = question_ids[question]
             elapsed.append({"case_id": case_id, "call": calls, "seconds": seconds})
             if journal is not None:
@@ -459,6 +566,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, prior)
+        if instrumented:
+            generator._request_cap = None
     if type(body) is not dict:
         raise ValueError("bound executor returned no valid body")
     terminal = body.get("terminal_statuses")
@@ -468,16 +577,46 @@ def run_micro(cases: Sequence[Mapping[str, object]],
            or type(row.get("status")) is not str or row["status"] not in STATUSES
            for case_id, row in zip(IDS, terminal)):
         raise ValueError("micro diagnostic terminal statuses are not unique and ordered")
+    # The citation stage is observed from the bound report's exact local code;
+    # UNKNOWN backend errors are not speculatively assigned to citations.
+    records = body.get("answer_records")
+    if type(records) is list and len(records) == len(IDS):
+        citation_codes = {"generator_missing_citations", "generator_out_of_window_citations",
+                          "zero_valid_citations", "invalid_citation", "invalid_or_missing_citations"}
+        for case, row, record in zip(selected, terminal, records):
+            if type(record) is not dict or record.get("case_id") != case["case_id"]:
+                raise ValueError("micro diagnostic answer records are not aligned")
+            status = ("ok" if row["status"] == "answered" else
+                      "error" if row["status"] == "backend_error"
+                      and type(record.get("failure_code")) is str
+                      and record["failure_code"] in citation_codes else "not_applicable")
+            record_stage(case["question"], "citations", status, None)
+    stage_counts: dict[str, dict[str, int]] = {}
+    for event in stage_events:
+        bucket = stage_counts.setdefault(event["stage"], {})
+        bucket[event["status"]] = bucket.get(event["status"], 0) + 1
     # Never publish the bound report: it contains questions, answers and quotes.
     private = {"classification": "exploratory_G1_micro_not_quality_eligible",
                "metadata": dict(metadata or {}), "body": body,
-               "generator_call_count": calls, "call_timings": elapsed,
+               "generator_call_count": calls,
+               "model_request_count": generator.transport_attempts if instrumented else None,
+               "model_response_count": generator.transport_responses if instrumented else None,
+               "retry_request_count": (sum(max(0, observation.get("transport_attempts", 0) - 1)
+                                           for observation in generator.observations)
+                                       if instrumented else None),
+               "call_timings": elapsed, "stage_events": stage_events,
                "transport_observations": list(getattr(generator, "observations", [])),
                "journal_path": str(journal.path) if journal is not None else None,
                "complete": True}
     public = {"classification": private["classification"],
               "case_count": len(terminal), "generator_call_count": calls,
+              "model_request_count": private["model_request_count"],
+              "model_response_count": private["model_response_count"],
+              "model_calls_real_verified": False,
+              "retry_request_count": private["retry_request_count"],
+              "model_request_count_basis": "transport_attempts" if instrumented else "not_instrumented",
               "counts": dict(Counter(row["status"] for row in terminal)),
+              "stage_counts": stage_counts,
               "quality_gate_passed": False,
               "served_checkpoint_verified": False,
               "limitations": "CPU/fake transport is not model or index evidence; no quality verdict"}

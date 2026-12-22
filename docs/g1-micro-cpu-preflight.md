@@ -15,7 +15,7 @@ PYTHONDONTWRITEBYTECODE=1 TMPDIR=/root/.hermes/cache/scratch PYTHONPATH=. /root/
 
 Le prévol constaté : huit IDs dans l'ordre `m-004-en`, `m-004-fr`, `m-007-en`, `m-007-fr`, `m-028-fr`, `m-064-en`, `m-077-en`, `m-130-fr` ; SHA-256 manifeste `68df1a8b766134182d6901d4ce949ebc8d4990829533ba2c59fb8f7cedc07f29`, dataset `4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4`, corpus `af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866`. Ces trois empreintes concordent avec le reçu historique du 13 décembre, mais ce reçu n'atteste pas l'index **actuellement** servi. Son digest d'index historique `1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849` et la révision de modèle **demandée** `a09a35458c702b33eeacc393d103063234e8bc28` sont affichés comme références, jamais comme attestations du serveur courant. Protocole local `51671e82c9055c657b684404eb64551ed4db21d4af110f2e50cb21cca8ebd8c3`, différent du protocole du reçu historique `02d363367f28af388a5327c9dc59ec6aa573580b38f289a83ad48af25f8aa781` : **pas de comparabilité présumée**. Aucune disponibilité d'index ou de checkpoint servi vérifiée.
 
-Le noyau `run_micro` prend uniquement les huit cas, borne les appels à huit (sans retry, une question unique par appel), pose un délai réel process de 1 à 1 200 s et refuse les statuts terminaux incomplets, dupliqués ou hors vocabulaire. `InstrumentedGenerator` conserve en mémoire privée la réponse HTTP brute (jusqu'au plafond du générateur), le contenu pré-rejet, la durée de l'appel, `usage`/`finish_reason` si fournis, et les codes `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` ou `UNKNOWN`. Il n'infère jamais `CONTEXT`, `OOM`, `ACL` d'un message d'erreur libre. `run_micro_to_private` refuse un chemin relatif/dans n'importe quel worktree Git, un parent non privé ou une cible déjà présente et crée le résultat complet en mode 0600 ; le retour public contient seulement comptes de statuts et nombre d'appels, sans question, sortie, citation ni message d'erreur. **Ces tests simulent le transport ; ils ne prouvent aucun comportement du modèle.**
+Le noyau `run_micro` prend uniquement les huit cas, borne les **invocations générateur** à huit (une question unique par invocation), pose un délai réel process de 1 à 1 200 s et refuse les statuts terminaux incomplets, dupliqués ou hors vocabulaire. Lorsque le générateur est exactement `InstrumentedGenerator`, un second plafond de huit **tentatives au seam de transport HTTP** s'applique AVANT l'envoi : les requêtes échouées et retries internes consomment ce plafond. `generator_call_count` désigne les invocations, `model_request_count` les tentatives au seam (ou `null` si non instrumenté), `model_response_count` les retours du transport et `retry_request_count` les tentatives supplémentaires dans une invocation. Ces comptes ne prouvent **pas** huit appels réellement reçus par un modèle : un transport arbitraire pourrait lui-même réessayer en cachette ; `model_calls_real_verified=false`. Aucun retry n'est ajouté par le noyau ou le générateur standard. `InstrumentedGenerator` conserve en mémoire privée la réponse HTTP brute (jusqu'au plafond du générateur), le contenu pré-rejet, la durée de l'appel, `usage`/`finish_reason` si fournis, et les codes `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` ou `UNKNOWN`. Il n'infère jamais `CONTEXT`, `OOM`, `ACL` d'un message d'erreur libre. `run_micro_to_private` refuse un chemin relatif/dans n'importe quel worktree Git, un parent non privé ou une cible déjà présente et crée le résultat complet en mode 0600 ; le retour public contient seulement comptes de statuts, d'étages et d'appels, sans question, sortie, citation ni message d'erreur. **Ces tests simulent le transport ; ils ne prouvent aucun comportement du modèle.**
 
 ## Raccordement au VRAI chemin audité (CPU, doubles uniquement)
 
@@ -44,19 +44,45 @@ la couture est prouvée sur doubles, pas sur un index réel.
 `PrivateJournal(path)` crée le journal en `O_CREAT|O_EXCL|O_NOFOLLOW` mode 0600
 sous un parent privé vérifié par descripteur, hors de **tout** worktree Git,
 puis `fsync` l'entrée de répertoire. Chaque enregistrement est écrit en
-`O_APPEND` par un seul `os.write` puis `fsync` **avant** que l'appelant
+`O_APPEND` et synchronisé par `fsync` **avant** que l'appelant
 continue : une interruption conserve tous les enregistrements déjà acquittés.
-`run_micro(..., journal=...)` écrit un enregistrement par appel générateur
-(case_id, index d'appel, durée, `failed`, code de transport, `http_status`,
-`usage`, `finish_reason`, sortie brute) **dans le `finally` de l'appel**, donc
-avant que le rejet strict des citations n'atteigne l'adaptateur audité ; le
-marqueur `run_complete` n'est écrit qu'après validation des huit statuts.
+`run_micro(..., journal=...)` écrit un enregistrement par invocation générateur
+(case_id, index d'invocation, durée, `failed`, code de transport, `http_status`,
+`usage`, `finish_reason`, sortie brute, tentatives/retours de transport) **dans le
+`finally` de l'appel**, donc avant que le rejet strict des citations n'atteigne
+l'adaptateur audité ; les événements `stage` sont également fsync au fur et à
+mesure. `retrieval` couvre la récupération canonique, `budget` le contrôle des
+paires après garde de provenance, `rerank` le score et sa validation,
+`generation` l'invocation du générateur, `citations` la sortie validée ou un
+code local exact ; un statut non attribuable reste `not_applicable`, jamais une
+cause inférée. Les durées par événement (sauf citations après le rapport) restent
+**privées** ; seuls les comptes d'étages vont au résumé. Un écart de provenance
+hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est
+écrit qu'après validation des huit statuts.
 `read_private_journal` rejoue un journal interrompu : la dernière ligne
 partiellement écrite est signalée (`truncated_tail`) et jamais analysée, un
-enregistrement dupliqué échoue fermé. `summarize_private_journal` ne rend que
+enregistrement dupliqué échoue fermé. Le résumé d'un run interrompu compte
+uniquement les tentatives déjà consignées ; une tentative en cours au moment
+d'un `SIGKILL` n'est pas attestée et **aucune reprise automatique** n'est sûre.
+`summarize_private_journal` ne rend que
 des **comptes** (appels, échecs, codes, statuts HTTP) — jamais un ID de cas, une
 question, une réponse, une citation ni un corps brut. Un journal qui ne peut pas
 persister avorte le run plutôt que de produire un résultat non diagnosticable.
+
+## Contrat de dépenses CPU, non autorisant
+
+`validate_spending_contract` exige un plafond USD explicite (chaînes décimales
+finies), prix horaire GPU, durée GPU maximale, temps de démarrage, plafond de
+stockage, un plafond de coût API modèle, une réserve autres frais/taxes et deux
+engagements explicites `shutdown_enforced=true` et
+`storage_cleanup_enforced=true`. Il rejette un plafond inférieur au coût
+théorique `(durée GPU + démarrage) × prix/h + stockage + API modèle + autres`. **C'est une validation
+de forme et d'arithmétique, non une preuve d'arrêt effectif ni un devis** :
+aucun ordonnanceur d'arrêt, accès console, facture ou cap opérant n'est branché.
+`live_authorized=false` même quand la forme passe ; le CLI reste un prévol à zéro
+appel et zéro coût engagé. Avant GO, il faudrait contrôler l'arrêt effectif,
+le devis total réel incluant frais et volumes, l'identité de l'index et du modèle,
+la politique de retries du transport et obtenir un accord humain explicite.
 
 ## Verrous non implémentés — NO-GO live
 

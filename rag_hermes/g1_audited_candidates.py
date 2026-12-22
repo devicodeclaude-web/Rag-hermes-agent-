@@ -214,6 +214,7 @@ def _build_audited_g1_runtime(
     max_length: int,
     batch_size: int,
     scoring_documents: Mapping[str, Mapping[str, object]] | None = None,
+    stage_observer: Callable[[str, str, str, float], None] | None = None,
 ) -> _AuditedG1Runtime:
     """Build the query stage and its audit session from one owned configuration."""
     if type(base_url) is not str or not base_url.startswith(("http://", "https://")):
@@ -292,6 +293,7 @@ def _build_audited_g1_runtime(
         source, reranker, tokenizer, candidate_limit=candidate_limit,
         top_k=top_k, max_length=max_length, batch_size=batch_size,
         candidate_guard=require_manifest_member,
+        stage_observer=stage_observer,
     )
     return _AuditedG1Runtime(
         session, stage, snapshot.authority(), frozen_scoring_documents,
@@ -613,6 +615,7 @@ def run_bound_audited_g1_campaign_with_records(
     top_k: int = 8,
     max_length: int = 512,
     batch_size: int = 1,
+    stage_observer: Callable[[str, str, str, float], None] | None = None,
 ) -> tuple[EvaluationReport, tuple[G1AnswerRecord, ...]]:
     """Same bound campaign as `run_bound_audited_g1_campaign`, plus per-case records.
 
@@ -634,6 +637,7 @@ def run_bound_audited_g1_campaign_with_records(
         candidate_limit=candidate_limit, top_k=top_k,
         max_length=max_length, batch_size=batch_size,
         scoring_documents=documents,
+        stage_observer=stage_observer,
     )
     answered_records: dict[str, G1AnswerRecord] = {}
     failure_codes: dict[str, str] = {}

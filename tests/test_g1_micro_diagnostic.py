@@ -12,6 +12,7 @@ from scripts.run_g1_micro_diagnostic import (
     InstrumentedGenerator, preflight_inputs, run_micro_to_private,
     bind_audited_executor, PrivateJournal, read_private_journal,
     summarize_private_journal,
+    validate_spending_contract,
 )
 from urllib.error import HTTPError
 import io
@@ -128,8 +129,9 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         return self.fixture.executor(**overrides)
 
     def test_bound_executor_runs_the_real_audited_campaign_for_eight_cases(self):
+        execute = self.executor()
         result = run_micro(
-            _micro_cases(), self.executor(),
+            _micro_cases(), execute,
             lambda question, evidence: "Installez avec pipx [S1].", 1200,
         )
         body = result["private"]["body"]
@@ -144,6 +146,49 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         self.assertEqual([event[0] for event in self.events][:2], ["schema", "audit"])
         self.assertEqual([event[0] for event in self.events][-1], "audit")
         self.assertEqual([event[0] for event in self.events].count("rerank"), 8)
+        self.assertEqual(result["public"]["stage_counts"], {
+            "retrieval": {"ok": 8}, "budget": {"ok": 8},
+            "rerank": {"ok": 8}, "generation": {"ok": 8},
+            "citations": {"ok": 8},
+        })
+        self.assertEqual(len(result["private"]["stage_events"]), 40)
+
+    def test_budget_failure_is_not_inferred_as_reranker_or_generator_failure(self):
+        class BadTokenizer:
+            def __call__(self, *args, **kwargs):
+                raise ValueError("SECRET budget problem")
+        execute = self.executor(tokenizer=BadTokenizer())
+        journal, path = self.private_journal()
+        with self.assertRaises(ValueError):
+            run_micro(_micro_cases(), execute, lambda q, e: "ok [S1]", 1200,
+                      journal=journal)
+        state = read_private_journal(path)
+        stage = [row for row in state["records"] if row["kind"] == "stage"]
+        self.assertEqual([(row["stage"], row["status"]) for row in stage],
+                         [("retrieval", "ok"), ("budget", "error")])
+        self.assertNotIn("SECRET", json.dumps(summarize_private_journal(path)))
+
+    def test_retrieval_failure_is_recorded_before_abort_without_guessing_a_cause(self):
+        self.query.fail = True
+        journal, path = self.private_journal()
+        with self.assertRaises(RuntimeError):
+            run_micro(_micro_cases(), self.executor(), lambda q, e: "ok [S1]", 1200,
+                      journal=journal)
+        summary = summarize_private_journal(path)
+        self.assertEqual(summary["stage_counts"], {"retrieval": {"error": 1}})
+        self.assertEqual(summary["call_count"], 0)
+        self.assertFalse(summary["complete"])
+
+    def test_rerank_failure_is_recorded_without_blame_on_budget(self):
+        def fail():
+            raise RuntimeError("SECRET reranker")
+        journal, path = self.private_journal()
+        with self.assertRaises(RuntimeError):
+            run_micro(_micro_cases(), self.executor(reranker=FakeReranker(self.events, fail)),
+                      lambda q, e: "ok [S1]", 1200, journal=journal)
+        self.assertEqual(summarize_private_journal(path)["stage_counts"], {
+            "retrieval": {"ok": 1}, "budget": {"ok": 1}, "rerank": {"error": 1}})
+        self.assertNotIn("SECRET", json.dumps(summarize_private_journal(path)))
 
     def test_bound_executor_refuses_to_let_a_caller_own_cases_or_generator(self):
         for forbidden in ({"cases": _micro_cases()},
@@ -182,6 +227,8 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         self.assertTrue(state["complete"])
         calls = [record for record in state["records"] if record["kind"] == "call"]
         self.assertEqual({record["failure_code"] for record in calls}, {"CITATIONS"})
+        self.assertEqual(summarize_private_journal(path)["stage_counts"]["citations"],
+                         {"error": 8})
         # The raw body is retained privately, correlated with its case.
         self.assertIn("SECRET", calls[0]["raw_http"])
 
@@ -339,6 +386,76 @@ class DurableJournalRunTests(unittest.TestCase):
                       lambda question, evidence: "x", 1200, journal=rogue)
         self.assertEqual(len(read_private_journal(rogue.path)["call_case_ids"]), 8)
 
+    def test_transport_retries_are_counted_separately_and_ninth_request_is_blocked(self):
+        attempts = []
+        raw = json.dumps({"choices": [{"message": {"content": "ok [S1]"}}]}).encode()
+        def transport(request, *, timeout):
+            attempts.append(1)
+            return raw
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture", transport)
+        original = generator._generator
+        def retrying(question, evidence):
+            original(question, evidence)
+            return original(question, evidence)
+        generator._generator = retrying
+        journal = self.private / "retries.jsonl"
+        with self.assertRaises(RuntimeError):
+            run_micro_to_private(_micro_cases(), self.fixture.executor(), generator,
+                                 self.private / "retries-report.json", 1200,
+                                 journal_path=journal)
+        self.assertEqual(len(attempts), 8)
+        self.assertFalse((self.private / "retries-report.json").exists())
+        state = read_private_journal(journal)
+        self.assertFalse(state["complete"])
+        self.assertEqual(len(state["call_case_ids"]), 5)
+        self.assertEqual(summarize_private_journal(journal)["retry_request_count"], 4)
+        self.assertEqual([r["transport_attempts"] for r in state["records"]
+                          if r["kind"] == "call"], [2] * 4 + [0])
+
+    def test_zero_transport_attempts_are_not_reported_as_model_calls(self):
+        journal = PrivateJournal(self.private / "no-http.jsonl")
+        self.addCleanup(journal.close)
+        result = run_micro(_micro_cases(), self.fixture.executor(),
+                           lambda q, e: "ok [S1]", 1200, journal=journal)
+        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertIsNone(result["public"]["model_request_count"])
+        self.assertEqual(result["public"]["model_request_count_basis"], "not_instrumented")
+
+    def test_instrumented_generator_with_prior_observations_is_not_reused(self):
+        raw = json.dumps({"choices": [{"message": {"content": "ok [S1]"}}]}).encode()
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
+                                          lambda request, *, timeout: raw)
+        with self.assertRaises(Exception):
+            generator("prior", ())
+        with self.assertRaises(ValueError):
+            run_micro(_micro_cases(), self.fixture.executor(), generator, 1200)
+
+    def test_direct_transport_attempts_and_generator_invocations_are_distinct(self):
+        raw = json.dumps({"choices": [{"message": {"content": "ok [S1]"}}]}).encode()
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
+                                          lambda request, *, timeout: raw)
+        result = run_micro(_micro_cases(), self.fixture.executor(), generator, 1200)
+        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertEqual(result["public"]["model_request_count"], 8)
+        self.assertEqual(result["public"]["model_response_count"], 8)
+        self.assertFalse(result["public"]["model_calls_real_verified"])
+        self.assertEqual(result["public"]["retry_request_count"], 0)
+        self.assertEqual(result["public"]["model_request_count_basis"], "transport_attempts")
+
+    def test_spending_contract_requires_a_real_enforced_total_cap(self):
+        contract = dict(max_usd="2.00", gpu_usd_per_hour="0.59",
+                        max_gpu_seconds=1200, startup_seconds=120,
+                        storage_max_usd="0.20", model_max_usd="0.30",
+                        other_max_usd="0.10", shutdown_enforced=True,
+                        storage_cleanup_enforced=True)
+        validated = validate_spending_contract(contract)
+        self.assertEqual(validated["max_usd"], "2.00")
+        for mutation in ({"shutdown_enforced": False}, {"storage_cleanup_enforced": False},
+                         {"max_usd": "0.01"}, {"gpu_usd_per_hour": "NaN"},
+                         {"storage_max_usd": "Infinity"}, {"startup_seconds": -1}):
+            with self.subTest(mutation=mutation), self.assertRaises(ValueError):
+                validate_spending_contract({**contract, **mutation})
+
     def test_wall_deadline_abort_keeps_the_journal_and_publishes_nothing(self):
         import time
 
@@ -459,6 +576,23 @@ class PrivateJournalTests(unittest.TestCase):
             handle.write(self.path.read_bytes())
         with self.assertRaises(ValueError):
             read_private_journal(self.path)
+
+    def test_public_summary_never_echoes_a_forged_private_failure_code(self):
+        journal = PrivateJournal(self.path)
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                        "failure_code": "SECRET RESPONSE", "raw_http": "SECRET BODY"})
+        journal.close()
+        summary = summarize_private_journal(self.path)
+        self.assertNotIn("SECRET", json.dumps(summary))
+        self.assertEqual(summary["failure_codes"], {"UNKNOWN": 1})
+
+    def test_completion_marker_with_a_partial_tail_is_not_complete(self):
+        journal = PrivateJournal(self.path)
+        journal.append({"kind": "run_complete", "generator_call_count": 8})
+        journal.close()
+        with self.path.open("ab") as handle:
+            handle.write(b'{"kind":')
+        self.assertFalse(summarize_private_journal(self.path)["complete"])
 
 
 class MicroDiagnosticTests(unittest.TestCase):
