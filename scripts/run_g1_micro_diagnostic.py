@@ -243,11 +243,14 @@ class PrivateJournal:
         self.path = path
         self._keys: set[tuple[str, str, object]] = set()
         self._closed = False
+        self._complete = False
 
     def append(self, record: Mapping[str, object]) -> None:
         """Write one canonical JSON record and fsync it before returning."""
         if self._closed:
             raise ValueError("micro diagnostic journal is closed")
+        if self._complete:
+            raise ValueError("micro diagnostic journal is already complete")
         if type(record) is not dict:
             raise ValueError("micro diagnostic journal takes a plain dict record")
         kind = record.get("kind")
@@ -271,6 +274,8 @@ class PrivateJournal:
             written += os.write(self._fd, payload[written:])
         os.fsync(self._fd)
         self._keys.add(key)
+        if kind == "run_complete":
+            self._complete = True
 
     def close(self) -> None:
         if not self._closed:
@@ -302,14 +307,65 @@ def _run_is_complete(call_records: Sequence[Mapping[str, object]],
         return False
     if [record.get("call") for record in call_records] != list(range(1, len(IDS) + 1)):
         return False
-    witnessed: set[tuple[object, object]] = set()
-    for event in stage_events:
-        pair = (event.get("case_id"), event.get("stage"))
-        if pair in witnessed or pair[0] not in IDS or pair[1] not in _STAGES:
+    return _consistent_stages(call_records, stage_events, None)
+
+
+def _consistent_stages(calls: Sequence[Mapping[str, object]],
+                       stages: Sequence[Mapping[str, object]],
+                       counts: object) -> bool:
+    """Check event indices and observed failures, not generator call numbers.
+
+    Stage `call` is an independent, contiguous event index. Successful citation
+    stages can be recorded after all generator calls (the audited report arrives
+    only after closing the campaign), so do not equate the two indices.
+    """
+    if [event.get("call") for event in stages] != list(range(1, len(stages) + 1)):
+        return False
+    by_case: dict[str, dict[str, str]] = {case_id: {} for case_id in IDS}
+    for event in stages:
+        case_id, stage, status = (event.get("case_id"), event.get("stage"),
+                                  event.get("status"))
+        if (type(case_id) is not str or case_id not in by_case
+                or type(stage) is not str or stage not in _STAGES
+                or type(status) is not str
+                or status not in {"ok", "error", "not_applicable"}
+                or stage in by_case[case_id]
+                or (stage == "citations" and "generation" not in by_case[case_id])
+                or (stage in _OBSERVABLE_STAGES and "generation" in by_case[case_id])):
             return False
-        witnessed.add(pair)
-    return all((case_id, stage) in witnessed for case_id in IDS
-               for stage in _REQUIRED_CASE_STAGES)
+        by_case[case_id][stage] = status
+    if not all(all(stage in by_case[case_id] for stage in _REQUIRED_CASE_STAGES)
+               for case_id in IDS):
+        return False
+    # A failed generator or a locally witnessed citation failure can never be
+    # republished as an answer or abstention. Conversely a citation success
+    # cannot be claimed after a generator failure.
+    answered = 0
+    failures = 0
+    for call in calls:
+        case_id = call["case_id"]
+        generation = by_case[case_id]["generation"]
+        citations = by_case[case_id]["citations"]
+        failed = call.get("failed")
+        code = call.get("failure_code")
+        if ((failed is True and generation != "error")
+                or (failed is False and generation != "ok")
+                or (failed is True and citations == "ok")
+                or (code == "CITATIONS" and citations != "error")):
+            return False
+        if generation == "error" or citations == "error" or failed is True:
+            failures += 1
+        if citations == "ok":
+            answered += 1
+    if counts is None:
+        return True
+    if (type(counts) is not dict or any(type(k) is not str or k not in STATUSES
+                                     or type(v) is not int or v < 0
+                                     for k, v in counts.items())):
+        return False
+    return (sum(counts.values()) == len(IDS)
+            and counts.get("answered", 0) == answered
+            and counts.get("backend_error", 0) >= failures)
 
 
 def _journal_is_complete(records: Sequence[Mapping[str, object]],
@@ -336,15 +392,19 @@ def _journal_is_complete(records: Sequence[Mapping[str, object]],
         return False
     if [record.get("call") for record in calls] != list(range(1, len(IDS) + 1)):
         return False
-    witnessed: set[tuple[object, object]] = set()
-    for record in records:
-        if record.get("kind") == "stage":
-            pair = (record.get("case_id"), record.get("stage"))
-            if pair in witnessed or pair[0] not in IDS or pair[1] not in _STAGES:
-                return False
-            witnessed.add(pair)
-    return all((case_id, stage) in witnessed for case_id in IDS
-               for stage in _REQUIRED_CASE_STAGES)
+    if any(record.get("kind") == "run_complete" for record in records[:-1]):
+        return False
+    generated: set[str] = set()
+    for record in records[:-1]:
+        if record.get("kind") == "stage" and record.get("stage") == "generation":
+            if type(record.get("case_id")) is str:
+                generated.add(record["case_id"])
+        elif record.get("kind") == "call" and record.get("case_id") not in generated:
+            return False
+    return _consistent_stages(
+        calls, [record for record in records if record.get("kind") == "stage"],
+        marker.get("counts"),
+    )
 
 
 def read_private_journal(path: Path) -> dict[str, object]:
@@ -656,7 +716,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
             if failed and observation.get("failure_code") == "CITATIONS":
                 record_stage(question, "citations", "error", None)
                 citation_witnessed[case_id] = "error"
-            elapsed.append({"case_id": case_id, "call": calls, "seconds": seconds})
+            elapsed.append({"case_id": case_id, "call": calls, "seconds": seconds,
+                            "failed": failed, "failure_code": observation.get("failure_code")})
             if journal is not None:
                 journal.append({"kind": "call", "case_id": case_id, "call": calls,
                                 "seconds": seconds, "failed": failed,
@@ -682,6 +743,13 @@ def run_micro(cases: Sequence[Mapping[str, object]],
            or type(row.get("status")) is not str or row["status"] not in STATUSES
            for case_id, row in zip(IDS, terminal)):
         raise ValueError("micro diagnostic terminal statuses are not unique and ordered")
+    # A status returned by an injected executor cannot erase an observed failed
+    # invocation, including HTTP/timeout failures (not only citation failures).
+    if len(elapsed) == len(IDS) and [call["case_id"] for call in elapsed] != list(IDS):
+        raise ValueError("micro diagnostic generator calls contradict frozen case order")
+    for call in elapsed:
+        if call["failed"] and terminal[IDS.index(call["case_id"])]["status"] != "backend_error":
+            raise ValueError("micro diagnostic generator failure contradicts the terminal status")
     # The citation stage is observed from the bound report's exact local code;
     # UNKNOWN backend errors are not speculatively assigned to citations.
     records = body.get("answer_records")
@@ -707,6 +775,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         for case, row, record in zip(selected, terminal, records):
             if type(record) is not dict or record.get("case_id") != case["case_id"]:
                 raise ValueError("micro diagnostic answer records are not aligned")
+            if (type(record.get("failure_code")) is str
+                    and record["failure_code"] in citation_codes
+                    and row["status"] != "backend_error"):
+                raise ValueError("micro diagnostic citation failure contradicts terminal status")
             if case["case_id"] in citation_witnessed:
                 continue  # already witnessed AND fsynced at the seam
             status = ("ok" if row["status"] == "answered" else
@@ -743,7 +815,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
               "quality_gate_passed": False,
               "served_checkpoint_verified": False,
               "limitations": "CPU/fake transport is not model or index evidence; no quality verdict"}
-    if journal is not None:
+    if journal is not None and private["complete"]:
         # Only a record written here proves the campaign reached its end.
         journal.append({"kind": "run_complete", "generator_call_count": calls,
                         "counts": public["counts"]})

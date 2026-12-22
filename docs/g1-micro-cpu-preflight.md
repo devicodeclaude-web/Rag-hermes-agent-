@@ -17,9 +17,21 @@ désormais **indépendant de ce champ**, et un `answer_records` malformé fait
 des mêmes observations que le journal. Corrigé au passage : l'observateur
 d'étages installé sur l'exécuteur ne peut plus témoigner des étages du seam.
 
+Quatrième contre-revue (PR #161) : le lecteur recoupe maintenant l'index de chaque
+événement de phase (`stage.call`, distinct de l'indice d'invocation générateur),
+les échecs des appels et les verdicts de citations avec les comptes du marqueur.
+Un marqueur ne prouve toujours ni les sorties du modèle ni la provenance d'un
+journal forgé. Le noyau refuse un rapport qui transforme une panne générateur
+(HTTP inclus) ou un code de citation en réponse/abstention, et un ordre d'appels
+incompatible avec les huit cas figés ; un run sans témoignage suffisant reste
+incomplet et ne reçoit plus de marqueur final. Le journal refuse toute écriture
+après `run_complete`. La couture réelle a été vérifiée uniquement sur clients
+Qdrant et transport HTTP factices : ses événements de phase et d'appel ont des
+indices indépendants. Aucun réseau ni GPU n'est activé.
+
 ## Reproduction
 
-Depuis un worktree de `origin/main` à `a85f639df681259344bb9a8e1a8289663ec26af7` (plus ce changement) :
+Depuis ce worktree (aucun appel réseau/GPU) :
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. /root/work/venv/bin/python scripts/run_g1_micro_diagnostic.py
@@ -73,7 +85,8 @@ code local exact ; un statut non attribuable reste `not_applicable`, jamais une
 cause inférée. Les durées par événement (sauf citations après le rapport) restent
 **privées** ; seuls les comptes d'étages vont au résumé. Un écart de provenance
 hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est
-écrit qu'après validation des huit statuts.
+écrit qu'après validation des huit statuts **et** vérification des huit appels et
+des phases obligatoires sans contradiction attestée.
 
 Un rejet de citation levé par le générateur **lui-même** est journalisé dans le
 `finally` de son appel, donc avant que le cas suivant démarre ou qu'un `SIGKILL`

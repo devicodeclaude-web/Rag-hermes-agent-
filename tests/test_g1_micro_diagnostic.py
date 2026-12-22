@@ -242,6 +242,12 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         state = read_private_journal(path)
         self.assertEqual(state["call_case_ids"], list(IDS))
         self.assertTrue(state["complete"])
+        # A real audited traversal has retrieval/budget/rerank events as well:
+        # `stage.call` is its own event sequence, never the generator call ID.
+        stages = [row for row in state["records"] if row["kind"] == "stage"]
+        self.assertEqual([row["call"] for row in stages], list(range(1, 41)))
+        self.assertEqual(len([row for row in stages if row["stage"] == "retrieval"]), 8)
+        self.assertEqual(state["records"][-1]["kind"], "run_complete")
         calls = [record for record in state["records"] if record["kind"] == "call"]
         self.assertEqual({record["failure_code"] for record in calls}, {"CITATIONS"})
         self.assertEqual(summarize_private_journal(path)["stage_counts"]["citations"],

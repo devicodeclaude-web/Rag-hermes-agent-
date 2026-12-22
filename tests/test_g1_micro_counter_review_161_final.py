@@ -17,12 +17,12 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
             journal = PrivateJournal(path)
             try:
                 for index, case_id in enumerate(IDS, 1):
-                    journal.append({"kind": "call", "case_id": case_id, "call": index,
-                                    "failed": False, "transport_attempts": 1})
                     journal.append({"kind": "stage", "case_id": case_id,
                                     "call": 2 * index - 1, "stage": "generation", "status": "ok"})
                     journal.append({"kind": "stage", "case_id": case_id,
                                     "call": 2 * index, "stage": "citations", "status": "ok"})
+                    journal.append({"kind": "call", "case_id": case_id, "call": index,
+                                    "failed": False, "transport_attempts": 1})
                 # Une ligne distincte (index différent) porte un verdict contraire
                 # pour le même étage du même cas. Le lecteur ne doit pas valider
                 # le marqueur de fin, ni publier deux verdicts de citation.
@@ -48,8 +48,11 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
 
     def test_in_memory_completion_rejects_duplicate_stage(self):
         calls = [{"case_id": case_id, "call": i} for i, case_id in enumerate(IDS, 1)]
-        stages = [{"case_id": case_id, "stage": stage}
-                  for case_id in IDS for stage in ("generation", "citations")]
+        stages = [{"case_id": case_id, "stage": stage, "call": index,
+                   "status": "ok"}
+                  for index, (case_id, stage) in enumerate(
+                      ((case_id, stage) for case_id in IDS
+                       for stage in ("generation", "citations")), 1)]
         self.assertTrue(_run_is_complete(calls, stages))
         stages.append({"case_id": IDS[0], "stage": "citations"})
         self.assertFalse(_run_is_complete(calls, stages))

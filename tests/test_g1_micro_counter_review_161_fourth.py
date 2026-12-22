@@ -50,6 +50,30 @@ class FourthJournalCounterReview(unittest.TestCase):
         self.assertFalse(state["complete"], "étage forgé sans appel correspondant")
         self.assertFalse(summary["complete"])
 
+    def test_completion_rejects_citation_before_generation(self):
+        """Deux événements contigus mais inversés ne prouvent pas la barrière."""
+        records = self._records()
+        records[0]["stage"], records[1]["stage"] = "citations", "generation"
+        state, summary = self._replay(records)
+        self.assertFalse(state["complete"])
+        self.assertFalse(summary["complete"])
+
+    def test_completion_rejects_call_before_its_generation_stage(self):
+        """L'appel ne peut précéder son propre verdict de génération."""
+        records = self._records()
+        records[0], records[1], records[2] = records[2], records[0], records[1]
+        state, summary = self._replay(records)
+        self.assertFalse(state["complete"])
+        self.assertFalse(summary["complete"])
+
+    def test_completion_rejects_unhashable_stage_case_without_traceback(self):
+        """Un ID de phase forgé ne doit pas faire crasher le lecteur de comptes."""
+        records = self._records()
+        records[0]["case_id"] = [IDS[0]]
+        state, summary = self._replay(records)
+        self.assertFalse(state["complete"])
+        self.assertFalse(summary["complete"])
+
     def test_completion_rejects_failed_generation_reported_as_successful_citations(self):
         """Un échec générateur ne peut donner huit citations ok et answered:8."""
         records = self._records()
