@@ -1,0 +1,17 @@
+# Rôles des jeux RAG au 22 décembre 2026 — cartographie, pas repartition
+
+Base : `origin/main=a85f639df681259344bb9a8e1a8289663ec26af7`. Autorités : `manifests/locks/benchmark-v2.lock.json`, `manifests/locks/corpus.lock.json`, jeux JSONL et reçus suivis. Ce document ne change aucun cas, aucun protocole ni aucun verrou. Les chevauchements ci-dessous portent sur IDs/chaînes exactes ; ils ne prouvent pas une indépendance sémantique ou documentaire.
+
+| Ensemble | Rôle actuel prouvé | Usage interdit sans décision explicite |
+| --- | --- | --- |
+| `data/benchmark/dataset-v2.jsonl` | Jeu public-only actif verrouillé, 300 cas : simple 76, paraphrase 60, close_distractor 60, chunk_boundary 44, no_answer 60. `manual_review_status=validated` sur 300 lignes ; le lock déclare toujours `human_independent_review=NON ATTEINT` (validation d'auteur distincte de revue indépendante). | Le traiter comme jeu de calibration puis revendiquer une validation indépendante dessus ; le repartitionner/modifier et garder le même lock. |
+| `data/benchmark/dataset-v2-human-154.jsonl` | Snapshot de comparaison historique G0/G1 : 154 cas, 122 simple et 32 no_answer ; les reçus du 13 décembre et les huit cas du micro-diagnostic exploratoire le concernent. | En faire un holdout neuf après sélection des huit cas ou réglage prompt/format/seuil sur ses résultats ; assimiler son reçu G1 en échec à une validation de qualité. |
+| `data/benchmark/dataset-v2-acl-probe.jsonl` | Strate ACL dédiée, 11 cas à attente dérivée d'une politique, hors jeu public-only. | Mélanger ses scores aux 300 questions de qualité publique. |
+| `data/benchmark/dataset-v2-contradiction.jsonl` | Strate de contradiction dédiée, 8 cas. | Confondre fixture adversariale et validation humaine de réponse publique. |
+| `data/benchmark/dataset-v2-injection.jsonl` | Strate d'injection documentaire dédiée, 8 cas. | Faire passer la robustesse sécurité pour le rappel documentaire. |
+
+Recompte local des JSONL : les 300 cas et human-154 n'ont aucun `case_id` ni question littérale communs. Cela ne démontre PAS une absence de paraphrases, de mêmes faits, de même corpus ou de contamination par les diagnostics. Les 300 ont un rôle actif d'évaluation mais aucune partition pré-inscrite `calibration`/`validation indépendante`/`finale` n'a été identifiée dans le lock. Ne PAS leur assigner rétroactivement ces rôles. Le sous-ensemble human-154 est déjà exploratoire pour les modifications choisies après examen de ses erreurs ; sa piste historique demeure conservée, non réécrite.
+
+Décisions ultérieures nécessaires : créer des ensembles de développement/calibration séparés et traçables, décider HUMAINEMENT d'un jeu de validation indépendant jamais consulté pour les choix de prompt/seuil/modèle, des strates sécurité disjointes, et du protocole final ; consigner pour chaque expérience l'accès antérieur aux questions, golds, sorties et scores. Une validation humaine d'indépendance reste distincte de `manual_review_status=validated`. Un changement de partition ou un nouveau jeu exige son propre manifeste/lock et ne peut pas renommer l'ancien jeu sans décision explicite.
+
+Précaution documentaire : `docs/benchmark-manifest-v2.md:17-18` présente une empreinte ancienne du jeu actif, différente de `manifests/locks/benchmark-v2.lock.json:8-12` ; utiliser le lock vérifié et les octets du dataset comme référence jusqu'à réconciliation de cette prose, sans réécrire un artefact historique ni attribuer la différence à une cause non vérifiée.
