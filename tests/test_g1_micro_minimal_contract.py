@@ -1,0 +1,191 @@
+"""Contrat minimal : chemin G1 audité réel, uniquement doubles CPU."""
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from scripts.run_g1_micro_diagnostic import (
+    IDS, PrivateJournal, read_private_journal, run_micro_to_private,
+    summarize_private_journal,
+)
+from tests.test_g1_micro_diagnostic import _BoundFixture, _micro_cases
+
+
+class MinimalBoundPath(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(temp.cleanup)
+        self.base = Path(temp.name)
+        self.fixture = _BoundFixture(self.base)
+        self.addCleanup(self.fixture.stop)
+        self.report = self.base / "report.json"
+        self.journal = self.base / "journal.jsonl"
+
+    def run_bound(self, generator=None):
+        return run_micro_to_private(
+            _micro_cases(), self.fixture.executor(),
+            generator or (lambda q, e: "réponse [S1]"),
+            self.report, 1200, journal_path=self.journal,
+        )
+
+    def test_nominal_observe_l_ordre_reel_et_publie_apres_verification(self):
+        public = self.run_bound()
+        records = read_private_journal(self.journal)["records"]
+        observed = [r["stage"] for r in records
+                    if r["kind"] == "stage" and r["case_id"] == IDS[0]]
+        self.assertEqual(observed, ["retrieval", "budget", "rerank", "generation", "citations"])
+        self.assertEqual(public["execution_state"], "finished")
+        self.assertFalse(public["observations_partial"])
+        self.assertEqual(public["integrity_state"], "verified")
+        self.assertTrue(public["complete"])
+        self.assertEqual(json.loads(self.report.read_text())["integrity_state"], "verified")
+        # Un lecteur sans le descripteur original ne certifie pas l'origine du journal.
+        self.assertEqual(summarize_private_journal(self.journal)["integrity_state"], "unverified")
+
+    def test_fenetre_vide_finit_sans_inventer_huit_appels(self):
+        self.fixture.query.points = []
+        public = self.run_bound()
+        self.assertEqual(public["counts"], {"backend_error": len(IDS)})
+        self.assertEqual(public["execution_state"], "finished")
+        self.assertTrue(public["observations_partial"])
+        self.assertEqual(public["generator_call_count"], 0)
+        self.assertFalse(public["complete"])
+        self.assertEqual(json.loads(self.report.read_text())["execution_state"], "finished")
+
+    def test_erreur_instrumentation_interrompt_sans_rapport(self):
+        original = PrivateJournal.append
+        def fail_on_stage(journal, record):
+            if record["kind"] == "stage":
+                raise OSError("instrumentation SECRET")
+            return original(journal, record)
+        with patch.object(PrivateJournal, "append", fail_on_stage):
+            with self.assertRaisesRegex(OSError, "instrumentation SECRET"):
+                self.run_bound()
+        self.assertFalse(self.report.exists())
+        self.assertTrue(self.journal.exists())
+        summary = summarize_private_journal(self.journal)
+        self.assertEqual(summary["execution_state"], "interrupted")
+        self.assertTrue(summary["observations_partial"])
+        self.assertEqual(summary["integrity_state"], "unverified")
+        self.assertNotIn("SECRET", json.dumps(summary))
+
+    def test_substitution_par_lien_symbolique_ne_publie_pas_de_rapport(self):
+        calls = []
+        def generator(q, e):
+            calls.append(q)
+            if len(calls) == len(IDS):
+                os.unlink(self.journal)
+                self.journal.symlink_to(self.base / "decoy.jsonl")
+            return "réponse [S1]"
+        with self.assertRaises(OSError):
+            self.run_bound(generator)
+        self.assertFalse(self.report.exists())
+        self.assertTrue(self.journal.is_symlink())
+
+    def test_substitution_par_fichier_regulier_est_refusee_malgre_meme_contenu(self):
+        calls = []
+        def generator(q, e):
+            calls.append(q)
+            if len(calls) == len(IDS):
+                os.rename(self.journal, self.base / "original.jsonl")
+                (self.base / "journal.jsonl").write_bytes((self.base / "original.jsonl").read_bytes())
+            return "réponse [S1]"
+        with self.assertRaises(ValueError):
+            self.run_bound(generator)
+        self.assertFalse(self.report.exists())
+        self.assertTrue((self.base / "original.jsonl").exists())
+
+    def test_echec_amont_conserve_le_journal_partiel(self):
+        self.fixture.query.fail = True
+        with self.assertRaises(RuntimeError):
+            self.run_bound()
+        self.assertFalse(self.report.exists())
+        self.assertEqual(summarize_private_journal(self.journal)["stage_counts"],
+                         {"retrieval": {"error": 1}})
+
+    def test_rejet_strict_de_citation_reste_un_echec_et_non_une_abstention(self):
+        from scripts.run_g1_micro_diagnostic import InstrumentedGenerator
+        raw = json.dumps({"choices": [{"message": {"content": "SECRET sans citation"}}]}).encode()
+        generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
+                                          lambda request, *, timeout: raw)
+        public = self.run_bound(generator)
+        self.assertEqual(public["counts"], {"backend_error": len(IDS)})
+        self.assertEqual(public["integrity_state"], "verified")
+        self.assertEqual(summarize_private_journal(self.journal)["failure_codes"],
+                         {"CITATIONS": len(IDS)})
+        self.assertNotIn("SECRET", json.dumps(public))
+
+    def test_echec_de_publication_apres_ecriture_ne_laisse_pas_complete_true(self):
+        from scripts.run_g1_micro_diagnostic import private_write
+        def fail_after_write(path, payload):
+            private_write(path, payload)
+            raise OSError("publication interrompue")
+        with patch("scripts.run_g1_micro_diagnostic.private_write", fail_after_write):
+            with self.assertRaisesRegex(OSError, "publication interrompue"):
+                self.run_bound()
+        self.assertFalse(self.report.exists())
+        self.assertTrue(self.journal.exists())
+
+
+class ElementaryJournalForm(unittest.TestCase):
+    def test_le_module_ne_conserve_pas_d_ordre_theorique_mort(self):
+        """Le périmètre réduit ne publie pas une seconde vérité sur le pipeline."""
+        from scripts import run_g1_micro_diagnostic as core
+        self.assertFalse(hasattr(core, "_STAGE_ORDER"), "ordre théorique encore présent")
+
+    def setUp(self):
+        temp = TemporaryDirectory(dir=Path.home())
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "journal.jsonl"
+
+    def test_writer_refuse_un_appel_sans_failed_booleen_et_code_coherent(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        for invalid in ({}, {"failed": 1}, {"failed": False, "failure_code": "HTTP"},
+                        {"failed": True, "failure_code": None}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                                **invalid})
+        self.assertEqual(self.path.read_bytes(), b"")
+
+    def test_reader_ne_valide_pas_champs_manquants_ou_marqueur_sans_comptes(self):
+        for call in ({"failed": 1, "failure_code": "HTTP"},
+                     {"failed": False, "failure_code": "HTTP"},
+                     {"failure_code": "HTTP"}):
+            with self.subTest(call=call):
+                self.path.write_text(json.dumps({"kind": "call", "case_id": IDS[0],
+                                                 "call": 1, **call}) + "\n")
+                self.path.chmod(0o600)
+                self.assertFalse(read_private_journal(self.path)["complete"])
+                self.assertEqual(summarize_private_journal(self.path)["integrity_state"],
+                                 "unverified")
+        for counts in (None, "missing"):
+            with self.subTest(counts=counts):
+                marker = {"kind": "run_complete", "generator_call_count": 0}
+                if counts is None:
+                    marker["counts"] = None
+                self.path.write_text(json.dumps(marker) + "\n")
+                self.assertFalse(read_private_journal(self.path)["complete"])
+                self.assertEqual(summarize_private_journal(self.path)["integrity_state"],
+                                 "unverified")
+
+    def test_reader_refuse_le_lien_symbolique(self):
+        other = self.path.with_name("other.jsonl")
+        other.write_bytes(b"")
+        self.path.symlink_to(other)
+        with self.assertRaises(OSError):
+            read_private_journal(self.path)
+
+    def test_marqueur_ne_valide_pas_des_indices_de_phase_discontinus(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 99,
+                        "stage": "retrieval", "status": "ok"})
+        journal.append({"kind": "run_complete", "generator_call_count": 0,
+                        "terminal_status_count": len(IDS),
+                        "counts": {"backend_error": len(IDS)}})
+        state = journal.read_written()
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
