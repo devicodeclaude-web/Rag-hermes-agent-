@@ -465,7 +465,7 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
 
 def _journal_is_complete(records: Sequence[Mapping[str, object]],
                          truncated_tail: bool) -> bool:
-    """A run is complete only if the EIGHT expected cases are each accounted for.
+    """A run is complete only if EVERY frozen case of `IDS` is accounted for.
 
     The trailing `run_complete` marker is a claim, not evidence: a journal with
     no call at all, with duplicated or reordered case IDs, with non-sequential
