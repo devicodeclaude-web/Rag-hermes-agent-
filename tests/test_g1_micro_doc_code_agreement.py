@@ -18,11 +18,26 @@ simultanément trop strict (il dénonçait un énoncé exact portant « three »
 Décider mécaniquement si un numéral dans de la prose libre est vrai suppose de
 savoir quelle grandeur il décrit : seul un énoncé nommé et ciblé est testable.
 Les commentaires `#` du noyau ne sont donc PAS couverts.
+
+TÉMOINS CAPTURÉS, NON IMITÉS. Les journaux témoins des gardes de cardinalité
+sont écrits par `run_micro_to_private` lui-même, puis mutés d'un seul défaut.
+Quatre contre-revues ont falsifié des témoins écrits à la main : chacun
+imitait le producteur et dérivait de lui, laissant passer un relâchement
+taillé sur la forme réellement émise. Un témoin construit à la main est à
+proscrire ici.
+
+PORTÉE DES DOCSTRINGS DE CE FICHIER : elles décrivent l'ORIGINE d'un défaut
+au passé et le site d'émission gardé ; elles n'affirment jamais l'état présent
+d'un document, qui est lu à l'exécution. Aucune garde ne relit ces docstrings :
+les y faire mentir n'est détecté par rien.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 import re
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 
 from scripts.run_g1_micro_diagnostic import (
@@ -32,9 +47,20 @@ from scripts.run_g1_micro_diagnostic import (
     POSITIVE_CONTROL_IDS,
     _journal_is_complete,
     run_micro,
+    run_micro_to_private,
     select_cases,
 )
 from tests.test_g1_micro_diagnostic import _micro_cases
+
+# Cas atteignant le générateur dans le témoin « incomplet ». Ce sont les
+# PREMIERS du lot figé, et non `DIAGNOSTIC_IDS` : `_finished_shape` n'accepte
+# d'écrire un journal « terminé » que si les case_id d'appel forment un PRÉFIXE
+# de `IDS` (scripts/run_g1_micro_diagnostic.py:521). `IDS` entrelaçant les deux
+# témoins positifs, `DIAGNOSTIC_IDS` n'est pas un préfixe : le producteur
+# refuserait d'écrire ce journal, et le témoin serait de nouveau une forme
+# impossible. C'est exactement ce préfixe que la contre-revue a utilisé pour
+# publier un run partiel en campagne terminée.
+_SHORT_LOT = IDS[:-2]
 
 _ROOT = Path(__file__).resolve().parents[1]
 _PREFLIGHT_DOC = _ROOT / "docs/g1-micro-cpu-preflight.md"
@@ -78,13 +104,16 @@ def _named_cardinalities(text: str) -> set[int]:
 
 
 class DocumentedSeamCapMatchesTheEnforcedCap(unittest.TestCase):
-    """La doc annonce un plafond de transport PLUS SERRÉ que celui appliqué.
+    """Le plafond de transport ANNONCÉ doit être celui que le code applique.
 
-    `docs/g1-micro-cpu-preflight.md` décrit encore « un second plafond de huit
-    tentatives au seam de transport HTTP ». Le code pose
-    `generator._request_cap = len(IDS)`, soit dix depuis d2c4ef8. Un lecteur de
-    la doc croit donc à une borne de huit requêtes HTTP là où le code en
-    autorise dix.
+    Origine du défaut, au PASSÉ : `docs/g1-micro-cpu-preflight.md` a décrit un
+    second plafond de huit tentatives au seam de transport HTTP alors que le
+    code posait déjà `generator._request_cap = len(IDS)`, soit dix depuis
+    `d2c4ef8` — une borne de sûreté annoncée plus serrée que celle appliquée.
+    La phrase a été corrigée ; cette garde interdit qu'elle redérive, en
+    comparant le numéral du document au plafond observé pendant un vrai
+    `run_micro`. Elle ne décrit PAS l'état actuel du document : celui-ci est
+    lu à l'exécution.
     """
 
     def test_the_documented_transport_cap_is_the_one_the_code_enforces(self):
@@ -167,6 +196,36 @@ class EveryLotAnnouncementOfTheDocsIsGuarded(unittest.TestCase):
         self.assertEqual(
             _FRENCH_NUMERALS[word], len(IDS),
             f"le prévol annonce {word!r} cas alors que le code en gèle {len(IDS)}",
+        )
+
+    def test_the_section_title_announcing_the_lot_change_is_guarded(self):
+        """« le lot passe de huit à dix cas » : les DEUX numéraux sont liés au code."""
+        text = _PREFLIGHT_DOC.read_text(encoding="utf-8")
+        match = re.search(r"le lot passe de (\w+) à (\w+) cas", text)
+        self.assertIsNotNone(
+            match, "titre d'annonce du changement de lot introuvable")
+        before, after = match.group(1), match.group(2)
+        for word in (before, after):
+            self.assertIn(word, _FRENCH_NUMERALS, f"numéral inconnu : {word!r}")
+        self.assertEqual(
+            (_FRENCH_NUMERALS[before], _FRENCH_NUMERALS[after]),
+            (len(DIAGNOSTIC_IDS), len(IDS)),
+            f"le titre annonce un passage de {before!r} à {after!r} cas alors "
+            f"que le code passe de {len(DIAGNOSTIC_IDS)} à {len(IDS)}",
+        )
+
+    def test_the_historical_subset_size_sentence_is_guarded(self):
+        """« les huit cas historiques, inchangés » doit suivre DIAGNOSTIC_IDS."""
+        text = _PREFLIGHT_DOC.read_text(encoding="utf-8")
+        match = re.search(r"\(les (\w+) cas historiques", text)
+        self.assertIsNotNone(
+            match, "phrase du sous-ensemble historique introuvable")
+        word = match.group(1)
+        self.assertIn(word, _FRENCH_NUMERALS, f"numéral inconnu : {word!r}")
+        self.assertEqual(
+            _FRENCH_NUMERALS[word], len(DIAGNOSTIC_IDS),
+            f"le prévol annonce {word!r} cas historiques alors que "
+            f"DIAGNOSTIC_IDS en compte {len(DIAGNOSTIC_IDS)}",
         )
 
     def test_the_positive_control_ids_named_by_both_docs_match_the_code(self):
@@ -258,113 +317,215 @@ class ContractDocNumeralsMatchTheFrozenLot(unittest.TestCase):
 
 
 class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
-    """Cardinalité du journal : témoin PRODUCTIBLE, et chaque site pincé à part.
+    """Cardinalité du journal, éprouvée sur un journal CAPTURÉ du producteur.
 
-    Deux versions précédentes de ce contrôle ont été falsifiées par contre-revue.
-    La première construisait un journal rejeté pour un vice de forme. La seconde
-    le rejetait pour l'arithmétique de ses `counts` : son marqueur portait
-    `terminal_status_count=8`, une forme que `run_micro` n'écrit JAMAIS — il pose
-    toujours `terminal_status_count=len(terminal)=len(IDS)` et des `counts`
-    dérivés des statuts terminaux (scripts/run_g1_micro_diagnostic.py:998). Le
-    journal réaliste d'un run où seuls huit cas atteignent le générateur porte
-    donc dix statuts déclarés et des `counts` sommant à dix, et c'était
-    précisément la forme jamais soumise à la garde.
+    Trois versions de ce contrôle ont été falsifiées par contre-revue, toujours
+    pour la même cause : le journal témoin était ÉCRIT À LA MAIN, donc il
+    imitait le producteur et dérivait de lui. La dernière version en date,
+    pourtant corrigée sur le marqueur, ne consignait toujours RIEN pour les cas
+    n'ayant pas atteint le générateur, alors que `run_micro` leur pose un étage
+    `retrieval` et un verdict `citations: not_applicable` — la boucle de
+    publication des citations (scripts/run_g1_micro_diagnostic.py:939-955) est
+    gardée par la seule présence d'`answer_records`, jamais par « ce cas a-t-il
+    été appelé ». Un relâchement de cardinalité conditionné à la présence d'un
+    verdict `citations` pour TOUT le lot — vrai du journal réel, faux du témoin
+    — passait donc sous la garde tout en laissant un run réel de huit cas sur
+    dix publier `complete: true`.
 
-    Ici le témoin est la forme PRODUCTIBLE, et les trois sites structurels de
-    cardinalité sont pincés séparément à partir d'un journal complet valide, de
-    sorte qu'une seule différence sépare chaque cas de test du cas nominal.
+    Remède structurel : on n'imite plus le producteur, on l'INTERROGE. Les
+    témoins sont des journaux réellement écrits par `run_micro_to_private`, et
+    les cas de falsification sont obtenus en MUTANT ce journal réel, de sorte
+    qu'une seule différence sépare chaque cas du cas nominal. Toute évolution
+    de la forme émise se répercute d'elle-même sur les témoins.
     """
 
     @staticmethod
-    def _journal(cases_with_calls, *, case_order=None, call_indices=None,
-                 staged=None):
-        """Journal à la forme du producteur : le marqueur déclare TOUT le lot.
+    def _captured_journal(answered_ids):
+        """Journal RÉELLEMENT écrit par `run_micro_to_private`.
 
-        `cases_with_calls` = cas ayant atteint le générateur. `case_order`,
-        `call_indices` et `staged` permettent de falsifier UN site à la fois.
+        `answered_ids` = cas qui atteignent le générateur ; les autres
+        terminent en `backend_error` sans invocation, comme une fenêtre de
+        candidats vide. Retourne les enregistrements tels que le producteur les
+        a écrits sur disque.
         """
-        cases_with_calls = list(cases_with_calls)
-        order = list(case_order if case_order is not None else cases_with_calls)
-        indices = list(call_indices if call_indices is not None
-                       else range(1, len(order) + 1))
-        staged = list(staged if staged is not None else cases_with_calls)
-        records = []
-        stage_index = 0
-        for case_id in staged:
-            for stage in ("generation", "citations"):
-                stage_index += 1
-                records.append({"kind": "stage", "case_id": case_id,
-                                "call": stage_index, "stage": stage,
-                                "status": "ok"})
-        calls = []
-        for case_id, index in zip(order, indices):
-            calls.append({"kind": "call", "case_id": case_id, "call": index,
-                          "failed": False, "transport_attempts": 1})
-        # Les phases d'un cas doivent précéder son enregistrement d'appel.
-        records = records + calls
-        answered = len(staged)
-        records.append({"kind": "run_complete",
-                        "generator_call_count": len(calls),
-                        "terminal_status_count": len(IDS),
-                        "counts": {"answered": answered,
-                                   "backend_error": len(IDS) - answered}})
-        return records
+        answered = list(answered_ids)
+        with TemporaryDirectory(dir=Path.home()) as temp:
+            report = Path(temp) / "report.json"
+            journal_path = Path(temp) / "journal.jsonl"
 
-    def test_the_witness_marker_is_the_one_the_producer_actually_writes(self):
-        """Sans cette fidélité, le refus testé plus bas viserait un journal impossible."""
-        marker = self._journal(DIAGNOSTIC_IDS)[-1]
+            def execute(selected, bounded):
+                records = []
+                statuses = []
+                for case in selected:
+                    case_id = case["case_id"]
+                    if case_id in answered:
+                        # Fenêtre d'une preuve : `[S1]` est alors dans le périmètre
+                        # autorisé par la validation de citations du générateur.
+                        bounded(case["question"], (SimpleNamespace(text="preuve"),))
+                        statuses.append({"case_id": case_id, "status": "answered"})
+                        records.append({"case_id": case_id,
+                                        "answer": "x [S1]", "citations": ["S1"]})
+                    else:
+                        statuses.append({"case_id": case_id,
+                                         "status": "backend_error"})
+                        records.append({"case_id": case_id, "answer": None,
+                                        "citations": []})
+                return {"terminal_statuses": statuses, "answer_records": records}
+
+            generator = InstrumentedGenerator(
+                "http://127.0.0.1:8000/v1", "fixture",
+                lambda request, *, timeout:
+                    b'{"choices":[{"message":{"content":"x [S1]"}}],'
+                    b'"usage":{"prompt_tokens":1,"completion_tokens":1}}')
+            run_micro_to_private(_micro_cases(), execute, generator, report,
+                                 1200, journal_path=journal_path)
+            return [json.loads(line)
+                    for line in journal_path.read_text(encoding="utf-8").splitlines()
+                    if line.strip()]
+
+    def test_the_captured_journal_is_the_producers_own_output(self):
+        """Fidélité par construction : le témoin SORT du producteur.
+
+        Assertion non tautologique — elle porte sur ce que `run_micro` a
+        réellement écrit, pas sur une fixture de test.
+        """
+        records = self._captured_journal(_SHORT_LOT)
+        marker = [r for r in records if r.get("kind") == "run_complete"]
+        self.assertEqual(len(marker), 1, "marqueur run_complete absent ou dupliqué")
         self.assertEqual(
-            marker["terminal_status_count"], len(IDS),
-            "run_micro pose terminal_status_count = len(terminal) = len(IDS) "
-            "même quand moins de cas atteignent le générateur",
+            marker[0]["terminal_status_count"], len(IDS),
+            "le producteur déclare un statut terminal par cas du lot figé",
         )
         self.assertEqual(
-            sum(marker["counts"].values()), len(IDS),
-            "les counts du producteur somment toujours au lot complet",
+            sum(marker[0]["counts"].values()), len(IDS),
+            "les counts du producteur somment au lot complet",
+        )
+        staged = {r["case_id"] for r in records if r.get("kind") == "stage"}
+        self.assertEqual(
+            staged, set(IDS),
+            "le producteur met en scène TOUS les cas du lot, y compris ceux "
+            "qui n'atteignent pas le générateur : un témoin qui les ignore "
+            "laisse passer un relâchement taillé sur le journal réel",
         )
 
-    def test_a_complete_full_lot_journal_is_accepted(self):
+    def test_a_captured_full_lot_journal_is_accepted(self):
         # Référence : sans ce succès, les refus ci-dessous ne prouveraient rien.
         self.assertTrue(
-            _journal_is_complete(self._journal(IDS), False),
-            "le journal témoin du lot complet est refusé : les tests de "
+            _journal_is_complete(self._captured_journal(IDS), False),
+            "le journal réel d'un run complet est refusé : les tests de "
             "cardinalité qui suivent seraient vides",
         )
 
-    def test_a_producible_journal_covering_only_the_diagnostic_subset_is_incomplete(self):
-        """Le cas réaliste : dix statuts déclarés, huit cas seulement au générateur."""
+    def test_a_captured_eight_of_ten_journal_is_incomplete(self):
+        """Le cas réaliste, et le vecteur du contournement de la version précédente."""
         self.assertFalse(
-            _journal_is_complete(self._journal(DIAGNOSTIC_IDS), False),
-            f"un journal à la forme du producteur ne couvrant que "
-            f"{len(DIAGNOSTIC_IDS)} cas est déclaré complet alors que le lot "
-            f"en compte {len(IDS)}",
+            _journal_is_complete(self._captured_journal(_SHORT_LOT), False),
+            f"un journal RÉEL où seuls {len(_SHORT_LOT)} des {len(IDS)} cas "
+            f"figés atteignent le générateur est déclaré complet",
         )
 
     def test_call_case_ids_out_of_the_frozen_order_are_incomplete(self):
-        """Pince la comparaison `[case_id] != list(IDS)`."""
-        swapped = list(IDS)
-        swapped[0], swapped[1] = swapped[1], swapped[0]
+        """Pince l'égalité `[case_id] != list(IDS)` : ordre ET cardinalité."""
+        records = self._captured_journal(IDS)
+        calls = [r for r in records if r.get("kind") == "call"]
+        calls[0]["case_id"], calls[1]["case_id"] = (
+            calls[1]["case_id"], calls[0]["case_id"])
         self.assertFalse(
-            _journal_is_complete(self._journal(IDS, case_order=swapped), False),
-            "deux case_id permutés sont acceptés : l'ordre figé n'est plus exigé",
+            _journal_is_complete(records, False),
+            "deux case_id d'appel permutés sont acceptés : l'ordre figé n'est "
+            "plus exigé",
+        )
+
+    def test_a_journal_missing_one_call_is_incomplete(self):
+        """Pince la CARDINALITÉ des appels, pas seulement leur ordre."""
+        records = self._captured_journal(IDS)
+        last_call = [r for r in records if r.get("kind") == "call"][-1]
+        records.remove(last_call)
+        self.assertFalse(
+            _journal_is_complete(records, False),
+            "un journal réel privé d'un enregistrement d'appel est accepté : "
+            "la cardinalité des appels n'est plus exigée",
         )
 
     def test_call_indices_not_covering_the_frozen_range_are_incomplete(self):
-        """Pince la comparaison des indices d'appel `1..len(IDS)`."""
-        shifted = [index + 1 for index in range(1, len(IDS) + 1)]
+        """Pince la séquence d'indices d'appel `1..len(IDS)`."""
+        records = self._captured_journal(IDS)
+        for record in records:
+            if record.get("kind") == "call":
+                record["call"] += 1
         self.assertFalse(
-            _journal_is_complete(self._journal(IDS, call_indices=shifted), False),
+            _journal_is_complete(records, False),
             "des indices d'appel décalés sont acceptés : la séquence complète "
             "n'est plus exigée",
         )
 
-    def test_a_case_without_its_stage_verdicts_is_incomplete(self):
-        """Pince la boucle de `_consistent_stages` qui exige chaque cas de `IDS`."""
+    def test_a_case_without_its_citation_verdict_is_incomplete(self):
+        """Pince la boucle de couverture de `_consistent_stages`, et elle seule.
+
+        Formulation corrigée après contre-revue : le témoin précédent privait
+        un cas de TOUS ses verdicts, si bien qu'il était refusé par le contrôle
+        « un appel exige une phase `generation` antérieure » et restait vert
+        quand la boucle de couverture disparaissait — un faux pinçage. Ici le
+        journal réel garde ses dix appels et ses dix `generation` ; seul un
+        verdict `citations` est retiré, ce que cette boucle seule peut refuser.
+        """
+        records = self._captured_journal(IDS)
+        citations = [r for r in records
+                     if r.get("kind") == "stage" and r.get("stage") == "citations"]
+        self.assertEqual(
+            len(citations), len(IDS),
+            "le producteur pose un verdict de citations par cas du lot",
+        )
+        records.remove(citations[-1])
         self.assertFalse(
-            _journal_is_complete(
-                self._journal(IDS, staged=list(IDS)[:-1]), False),
-            "un cas privé de ses verdicts de phase est accepté : la couverture "
-            "de tout le lot n'est plus exigée",
+            _journal_is_complete(records, False),
+            "un cas privé de son verdict de citations est accepté : la "
+            "couverture de tout le lot par phase n'est plus exigée",
+        )
+
+    def test_a_marker_declaring_fewer_terminal_statuses_is_incomplete(self):
+        """Pince `marker["terminal_status_count"] != len(IDS)`.
+
+        Contre-revue : les quatre sites imposant cette égalité pouvaient être
+        supprimés sans qu'aucun test G1 ne tombe, parce que le seul contrôle
+        les concernant n'assertait que sa propre fixture.
+        """
+        records = self._captured_journal(IDS)
+        marker = [r for r in records if r.get("kind") == "run_complete"][-1]
+        marker["terminal_status_count"] = len(IDS) - 1
+        self.assertFalse(
+            _journal_is_complete(records, False),
+            "un marqueur déclarant moins de statuts terminaux que le lot figé "
+            "est accepté",
+        )
+
+    def test_a_marker_whose_counts_do_not_cover_the_lot_is_incomplete(self):
+        """Un marqueur dont les `counts` ne somment pas au lot figé est refusé.
+
+        Portée EXACTE, vérifiée : ce test atteste le comportement, il ne pince
+        pas un site unique. Relâcher la seule somme de `_valid_counts` laisse
+        ce journal refusé par le recoupement par cas, qui est lui aussi un
+        contrôle de cardinalité. Ne pas lire ce test comme la garde du site
+        `sum(counts.values()) == len(IDS)`.
+        """
+        records = self._captured_journal(IDS)
+        marker = [r for r in records if r.get("kind") == "run_complete"][-1]
+        counts = dict(marker["counts"])
+        key = next(iter(counts))
+        counts[key] -= 1
+        marker["counts"] = counts
+        self.assertFalse(
+            _journal_is_complete(records, False),
+            "un marqueur dont les counts ne couvrent pas le lot figé est accepté",
+        )
+
+    def test_the_summary_line_does_not_promise_a_smaller_lot_than_it_enforces(self):
+        """Garde restaurée : son retrait avait fait régresser la couverture."""
+        summary = (_journal_is_complete.__doc__ or "").splitlines()[0]
+        self.assertEqual(
+            _named_cardinalities(summary) - {len(IDS)}, set(),
+            "la ligne de résumé de _journal_is_complete nomme une cardinalité "
+            f"que la fonction n'applique pas : {summary!r}",
         )
 
 
