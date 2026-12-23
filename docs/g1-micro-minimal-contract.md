@@ -125,3 +125,34 @@ revue `2fcfb55d068358464d302689f72b557699107c06`).
 Ce correctif traite les deux frontières observées et n'ajoute pas de nouvel
 automate du pipeline. La contre-revue du SHA corrigé reste nécessaire ; un
 NO-GO sur `a2e82f8` ne devient pas automatiquement un GO sur son successeur.
+
+## Deuxième contre-revue du contrat réduit
+
+Le SHA local `1725ef2e703b5b834f7e174a90cea254c70c908e` a reçu un nouveau
+verdict indépendant **NO-GO** : trois tests RED sur le vrai chemin G1 audité
+avec doubles CPU, conservés à l'identique dans
+`docs/g1-micro-second-minimal-review-historical-red.py` (origine : commit
+local `c156900ee06b32f054f1ba811730a8d848fe9dfb`).
+
+1. Une erreur de `fsync` du répertoire lors de la création du journal faisait
+   échouer son constructeur sans fermer le descripteur du fichier journal.
+   L'échec du constructeur ferme désormais le writer, sans jeter les éventuels
+   octets privés déjà écrits.
+2. `close` du répertoire après le hard-link et le `fsync` levait une exception
+   alors que le rapport final déclaré valide restait visible. La publication
+   considère le `fsync` du parent comme point de commit : une erreur de
+   fermeture **après** ce point n'annule pas la publication et ne se transforme
+   pas en fausse panne du run. Cela suppose la sémantique `close(2)` de Linux ;
+   ce n'est pas une garantie portable d'arrêt ou de durabilité distante.
+3. Le `finally` supprimait une seconde fois le temporaire déjà retiré ; une
+   nouvelle erreur transformait un succès commité en échec. La suppression
+   après commit a été éliminée. Le test original injectait une erreur dans
+   cette seconde tentative ; le test actif exige maintenant **zéro tentative
+   redondante**, tout en exigeant le rapport final valide.
+
+Les deux tests originaux qui imposaient soit une exception **et** l'absence du
+rapport, soit une tentative de suppression inutile ne peuvent passer sur la
+solution choisie : ils restent archivés, avec ces décisions explicites, et
+leurs équivalents actifs se trouvent dans
+`tests/test_g1_micro_minimal_second_review_red.py`. Aucune garantie de
+confidentialité, d'ACL, de provenance ni d'observation n'est réduite.

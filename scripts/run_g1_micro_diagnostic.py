@@ -206,6 +206,7 @@ def _publish_private_report(path: Path, payload: bytes) -> None:
     temporary = f".{path.name}.{os.getpid()}.{os.urandom(8).hex()}.partial"
     linked = False
     published = False
+    temporary_exists = True
     try:
         private_write(path.with_name(temporary), payload)
         fd = os.open(temporary, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
@@ -216,9 +217,9 @@ def _publish_private_report(path: Path, payload: bytes) -> None:
         os.link(temporary, path.name, src_dir_fd=parent_fd,
                 dst_dir_fd=parent_fd, follow_symlinks=False)
         linked = True
-        # Do not signal a successful publication while removing the staging
-        # name can still fail: otherwise a raised error leaves a final report.
+        # All fallible staging cleanup belongs BEFORE the commit point.
         os.unlink(temporary, dir_fd=parent_fd)
+        temporary_exists = False
         os.fsync(parent_fd)
         published = True
     finally:
@@ -227,12 +228,20 @@ def _publish_private_report(path: Path, payload: bytes) -> None:
                 os.unlink(path.name, dir_fd=parent_fd)
         finally:
             try:
-                try:
-                    os.unlink(temporary, dir_fd=parent_fd)
-                except FileNotFoundError:
-                    pass
+                if temporary_exists:
+                    try:
+                        os.unlink(temporary, dir_fd=parent_fd)
+                    except FileNotFoundError:
+                        pass
             finally:
-                os.close(parent_fd)
+                try:
+                    os.close(parent_fd)
+                except OSError:
+                    # The link and directory are already fsynced. On this
+                    # Linux host close errors cannot retract a published file;
+                    # a post-commit exception would falsely report failure.
+                    if not published:
+                        raise
 
 
 _JOURNAL_KINDS = frozenset({"call", "stage", "run_complete"})
@@ -278,15 +287,23 @@ class PrivateJournal:
     def __init__(self, path: Path) -> None:
         _reject_git_ancestry(path)
         parent_fd = _checked_parent_fd(path)
+        writer_fd = None
         try:
-            self._fd = os.open(
-                path.name,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_APPEND,
-                0o600, dir_fd=parent_fd,
-            )
-            os.fsync(parent_fd)  # the directory entry must survive a crash too
-        finally:
-            os.close(parent_fd)
+            try:
+                writer_fd = os.open(
+                    path.name,
+                    os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_APPEND,
+                    0o600, dir_fd=parent_fd,
+                )
+                os.fsync(parent_fd)  # the directory entry must survive a crash too
+            finally:
+                os.close(parent_fd)
+        except BaseException:
+            # __init__ never returned: no caller owns the writer descriptor.
+            if writer_fd is not None:
+                os.close(writer_fd)
+            raise
+        self._fd = writer_fd
         self.path = path
         self._keys: set[tuple[str, str, object]] = set()
         self._closed = False
