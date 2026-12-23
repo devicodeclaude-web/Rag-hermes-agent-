@@ -23,7 +23,7 @@ les échecs des appels et les verdicts de citations avec les comptes du marqueur
 Un marqueur ne prouve toujours ni les sorties du modèle ni la provenance d'un
 journal forgé. Le noyau refuse un rapport qui transforme une panne générateur
 (HTTP inclus) ou un code de citation en réponse/abstention, et un ordre d'appels
-incompatible avec les huit cas figés ; un run sans témoignage suffisant reste
+incompatible avec les cas du lot figé ; un run sans témoignage suffisant reste
 incomplet et ne reçoit plus de marqueur final. Le journal refuse toute écriture
 après `run_complete`. La couture réelle a été vérifiée uniquement sur clients
 Qdrant et transport HTTP factices : ses événements de phase et d'appel ont des
@@ -39,11 +39,11 @@ Les contradictions locales entre un échec au seam, son verdict de citation et
 le statut terminal restent refusées. Voir `g1-micro-minimal-contract.md` pour
 la matrice nominative des 14 falsifications historiques de la sixième revue.
 
-Le rapport public sépare `execution_state=finished` (huit statuts terminaux
-admissibles), `observations_partial` (les huit invocations/constats de citation
+Le rapport public sépare `execution_state=finished` (un statut terminal
+admissible par cas du lot), `observations_partial` (les invocations/constats de citation
 ne sont pas tous présents), et `integrity_state=verified` (forme structurelle
 et identité de l'inode écrit vérifiées avant publication). `complete` est un
-alias historique de couverture des huit appels/observations, **pas** de la fin
+alias historique de couverture des appels/observations du lot, **pas** de la fin
 de la campagne. Une fenêtre vide peut donc être `finished`, `complete=false`,
 `observations_partial=true`. Une panne instrumentale n'est ni abstention ni
 rapport final : journal partiel uniquement. Le rapport est préparé en fichier
@@ -67,7 +67,7 @@ PYTHONDONTWRITEBYTECODE=1 TMPDIR=/root/.hermes/cache/scratch PYTHONPATH=. /root/
 
 Le prévol constaté : dix IDs dans l'ordre `m-004-en`, `m-004-fr`, `m-007-en`, `m-007-fr`, `m-014-fr`, `m-016-en`, `m-028-fr`, `m-064-en`, `m-077-en`, `m-130-fr` ; SHA-256 manifeste `68df1a8b766134182d6901d4ce949ebc8d4990829533ba2c59fb8f7cedc07f29`, dataset `4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4`, corpus `af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866`. Ces trois empreintes concordent avec le reçu historique du 13 décembre, mais ce reçu n'atteste pas l'index **actuellement** servi. Son digest d'index historique `1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849` et la révision de modèle **demandée** `a09a35458c702b33eeacc393d103063234e8bc28` sont affichés comme références, jamais comme attestations du serveur courant. Protocole local `51671e82c9055c657b684404eb64551ed4db21d4af110f2e50cb21cca8ebd8c3`, différent du protocole du reçu historique `02d363367f28af388a5327c9dc59ec6aa573580b38f289a83ad48af25f8aa781` : **pas de comparabilité présumée**. Aucune disponibilité d'index ou de checkpoint servi vérifiée.
 
-Le noyau `run_micro` prend uniquement les cas du lot figé, borne les **invocations générateur** à une par cas (question unique par invocation), pose un délai réel process de 1 à 1 200 s et refuse les statuts terminaux incomplets, dupliqués ou hors vocabulaire. Lorsque le générateur est exactement `InstrumentedGenerator`, un second plafond de huit **tentatives au seam de transport HTTP** s'applique AVANT l'envoi : chaque tentative émise par le générateur, réussie ou non, consomme ce plafond. Il ne borne QUE le seam : un callable de transport qui réessaie en interne n'est ni compté ni plafonné (mesuré en contre-revue : 24 requêtes réelles pour `model_request_count=8`), d'où `model_request_count_basis="transport_attempts"` et `model_calls_real_verified=false`. `generator_call_count` désigne les invocations, `model_request_count` les tentatives au seam (ou `null` si non instrumenté), `model_response_count` les retours du transport et `retry_request_count` les tentatives supplémentaires dans une invocation. Ces comptes ne prouvent **pas** huit appels réellement reçus par un modèle. Aucun retry n'est ajouté par le noyau ou le générateur standard. `InstrumentedGenerator` conserve en mémoire privée la réponse HTTP brute (jusqu'au plafond du générateur), le contenu pré-rejet, la durée de l'appel, `usage`/`finish_reason` si fournis, et les codes `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` ou `UNKNOWN`. Il n'infère jamais `CONTEXT`, `OOM`, `ACL` d'un message d'erreur libre. `run_micro_to_private` refuse un chemin relatif/dans n'importe quel worktree Git, un parent non privé ou une cible déjà présente et crée le résultat complet en mode 0600 ; le retour public contient seulement comptes de statuts, d'étages et d'appels, sans question, sortie, citation ni message d'erreur. **Ces tests simulent le transport ; ils ne prouvent aucun comportement du modèle.**
+Le noyau `run_micro` prend uniquement les cas du lot figé, borne les **invocations générateur** à une par cas (question unique par invocation), pose un délai réel process de 1 à 1 200 s et refuse les statuts terminaux incomplets, dupliqués ou hors vocabulaire. Lorsque le générateur est exactement `InstrumentedGenerator`, un second plafond de dix **tentatives au seam de transport HTTP** s'applique AVANT l'envoi : chaque tentative émise par le générateur, réussie ou non, consomme ce plafond. Ce nombre est exactement `len(IDS)`, et `tests/test_g1_micro_doc_code_agreement.py` fait échouer la suite si cette phrase et le plafond réellement posé divergent. Il ne borne QUE le seam : un callable de transport qui réessaie en interne n'est ni compté ni plafonné (mesuré en contre-revue : trois requêtes réelles par cas pour une seule tentative comptée au seam, soit `model_request_count` égal au nombre de cas), d'où `model_request_count_basis="transport_attempts"` et `model_calls_real_verified=false`. `generator_call_count` désigne les invocations, `model_request_count` les tentatives au seam (ou `null` si non instrumenté), `model_response_count` les retours du transport et `retry_request_count` les tentatives supplémentaires dans une invocation. Ces comptes ne prouvent **pas** qu'un modèle a réellement reçu un appel par cas. Aucun retry n'est ajouté par le noyau ou le générateur standard. `InstrumentedGenerator` conserve en mémoire privée la réponse HTTP brute (jusqu'au plafond du générateur), le contenu pré-rejet, la durée de l'appel, `usage`/`finish_reason` si fournis, et les codes `HTTP`, `TIMEOUT`, `DECODE`, `CITATIONS` ou `UNKNOWN`. Il n'infère jamais `CONTEXT`, `OOM`, `ACL` d'un message d'erreur libre. `run_micro_to_private` refuse un chemin relatif/dans n'importe quel worktree Git, un parent non privé ou une cible déjà présente et crée le résultat complet en mode 0600 ; le retour public contient seulement comptes de statuts, d'étages et d'appels, sans question, sortie, citation ni message d'erreur. **Ces tests simulent le transport ; ils ne prouvent aucun comportement du modèle.**
 
 ## Témoins positifs : le lot passe de huit à dix cas (23 décembre 2026)
 
@@ -107,7 +107,7 @@ cardinalités littérales des tests sont désormais dérivées de `len(IDS)`.
 `bind_audited_executor(**runtime)` rend l'exécuteur du noyau : il appelle
 `scripts/run_g1_campaign.execute_g1_campaign` (donc
 `run_bound_audited_g1_campaign_with_records` + `build_g1_report`), jamais un
-`answer_fn` arbitraire. Le seam ne possède que deux choses — les huit cas
+`answer_fn` arbitraire. Le seam ne possède que deux choses — les cas du lot figé
 (re-filtrés par `select_cases` au moment de l'appel) et le générateur borné —
 et refuse qu'un appelant lui passe `cases`, `generator` ou `answer_fn` : tout le
 reste du runtime (client d'audit, client de requête, collection, source
@@ -118,9 +118,9 @@ barrière ACL canonique et `CaseExecutionError` réservé restent dans le chemin
 existant.
 
 Vérifié sur CPU avec clients Qdrant factices, reranker/tokenizer factices et
-transport HTTP factice : huit statuts terminaux uniques et ordonnés, rapport
+transport HTTP factice : un statut terminal unique et ordonné par cas, rapport
 réel (`configuration=G1`, `status=intermediate_g1_rag_campaign`,
-`quality_gate_passed=false`), huit rerank, un audit d'ouverture et un de
+`quality_gate_passed=false`), un rerank par cas, un audit d'ouverture et un de
 clôture. **Aucun Qdrant vivant, aucun GPU, aucun appel modèle sur cet hôte** :
 la couture est prouvée sur doubles, pas sur un index réel.
 
@@ -142,9 +142,9 @@ paires après garde de provenance, `rerank` le score et sa validation,
 code local exact ; un statut non attribuable reste `not_applicable`, jamais une
 cause inférée. Les durées par événement (sauf citations après le rapport) restent
 **privées** ; seuls les comptes d'étages vont au résumé. Un écart de provenance
-hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est écrit qu'après validation des huit statuts,
+hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est écrit qu'après validation des statuts de tout le lot,
 y compris quand aucune invocation n'a eu lieu. Il porte les comptes et le
-nombre d'appels observés ; il ne valide pas à lui seul huit appels.
+nombre d'appels observés ; il ne valide pas à lui seul un appel par cas.
 
 Un rejet de citation levé par le générateur **lui-même** est journalisé dans le
 `finally` de son appel, donc avant que le cas suivant démarre ou qu'un `SIGKILL`
@@ -156,21 +156,21 @@ réponse pour un cas dont le générateur avait refusé ses propres citations, l
 **échoue fermé** au lieu de produire un résumé contradictoire. Ce contrôle est
 **indépendant du champ optionnel `answer_records`** : il compare le verdict
 témoigné au seam au statut terminal de chaque cas, qu'un `answer_records` soit
-rendu ou non, et un `answer_records` absent de longueur huit ou désaligné fait
+rendu ou non, et un `answer_records` absent, de longueur autre que celle du lot ou désaligné fait
 échouer le run. Une panne observée au seam reste au dénominateur : elle n'est
 jamais republiée en réponse, ni recodée en abstention.
 
 **Le marqueur `run_complete` est une déclaration, pas une preuve.**
-`_journal_is_complete` n'annonce `complete=true` que si les huit `case_id`
+`_journal_is_complete` n'annonce `complete=true` que si tous les `case_id`
 attendus apparaissent **dans l'ordre figé de `IDS`**, avec des indices d'appel
-`1..8`, un compteur cohérent, et un événement `generation` **et** `citations`
+`1..len(IDS)`, un compteur cohérent, et un événement `generation` **et** `citations`
 pour chacun. Un journal sans aucun appel, aux identifiants dupliqués ou
 réordonnés, ou privé d'un verdict d'étage, est donc rapporté **incomplet** —
-notamment celui d'un exécuteur qui rendrait huit statuts `answered` sans jamais
+notamment celui d'un exécuteur qui rendrait tout le lot en `answered` sans jamais
 appeler le générateur. Un journal incomplet n'est pas réparé ni réinterprété.
 **Le rapport privé n'a pas le droit d'en dire plus que son journal.** Son champ
-`complete` est **dérivé** par `_run_is_complete` des observations du run — huit
-enregistrements d'appel dans l'ordre figé de `IDS`, indices `1..8`, et un
+`complete` est **dérivé** par `_run_is_complete` des observations du run — un
+enregistrement d'appel par cas dans l'ordre figé de `IDS`, indices `1..len(IDS)`, et un
 événement `generation` **et** `citations` par cas — et vaut donc `false` pour un
 exécuteur qui ne rend aucun appel, comme pour un run sans aucune preuve de
 citations. Aucun artefact ne déclare sa propre complétude par constante.
@@ -178,7 +178,7 @@ citations. Aucun artefact ne déclare sa propre complétude par constante.
 **L'observateur d'étages confié à l'exécuteur est restreint** à `retrieval`,
 `budget` et `rerank` : `generation` et `citations` ne sont témoignés que par le
 seam du noyau. Un exécuteur qui tente de publier lui-même un étage du seam fait
-échouer le run, au lieu d'afficher huit étages verts sans aucun appel.
+échouer le run, au lieu d'afficher un étage vert par cas sans aucun appel.
 
 `read_private_journal` ouvre un fichier régulier 0600 avec `O_NOFOLLOW` sous
 un parent vérifié par descripteur. Avant publication, la relecture compare

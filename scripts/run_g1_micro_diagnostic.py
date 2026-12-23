@@ -1,4 +1,4 @@
-"""CPU-only G1 eight-case diagnostic core; not a model launcher or quality receipt.
+"""CPU-only G1 frozen-lot diagnostic core; not a model launcher or quality receipt.
 
 The bound executor must be the existing audited G1 path, not an arbitrary answer
 callback in production. This module deliberately has no endpoint CLI: live model,
@@ -130,9 +130,11 @@ def preflight_inputs(root: Path) -> dict[str, object]:
 
 
 def select_cases(cases: Sequence[Mapping[str, object]]) -> tuple[Mapping[str, object], ...]:
-    """Accept ONLY the eight unique predeclared IDs, not an arbitrary subset."""
+    """Accept ONLY the unique predeclared `IDS`, not an arbitrary subset."""
     if len(cases) != len(IDS):
-        raise ValueError("micro diagnostic requires exactly eight cases")
+        raise ValueError(
+            f"micro diagnostic requires exactly {len(IDS)} cases, the frozen lot"
+        )
     by_id = {}
     for case in cases:
         case_id = case.get("case_id")
@@ -175,7 +177,7 @@ def bind_audited_executor(**runtime: Any) -> Callable[
     """Bind the REAL audited G1 path as the micro executor (no arbitrary callback).
 
     The returned closure owns nothing but the two things the micro core supplies:
-    the eight whitelisted cases and the call-bounded generator. Every security
+    the whitelisted cases of the frozen lot and the call-bounded generator. Every security
     guarantee (opening/closing Qdrant audit, provenance snapshot, ACL barrier,
     reserved CaseExecutionError, honest report body) stays inside
     `execute_g1_campaign` / `run_bound_audited_g1_campaign_with_records`; this
@@ -392,9 +394,9 @@ def _run_is_complete(call_records: Sequence[Mapping[str, object]],
                      stage_events: Sequence[Mapping[str, object]]) -> bool:
     """Derive completeness from what was OBSERVED, never from a constant.
 
-    Mirrors `_journal_is_complete` for the in-process evidence: the eight
+    Mirrors `_journal_is_complete` for the in-process evidence: the frozen-lot
     frozen cases must each own a generator call, the call indices must run
-    1..8 in the frozen `IDS` order, and every case must carry each required
+    1..len(IDS) in the frozen `IDS` order, and every case must carry each required
     per-case stage verdict. A run that fails any check is reported INCOMPLETE;
     a report is never allowed to claim more than its own journal.
     """
@@ -468,7 +470,7 @@ def _journal_is_complete(records: Sequence[Mapping[str, object]],
     The trailing `run_complete` marker is a claim, not evidence: a journal with
     no call at all, with duplicated or reordered case IDs, with non-sequential
     call indices, or missing a per-case stage verdict would otherwise read as a
-    finished eight-case run. Everything here is checked against the frozen `IDS`
+    finished frozen-lot run. Everything here is checked against the frozen `IDS`
     order; a journal that fails any check is reported INCOMPLETE rather than
     repaired or reinterpreted.
     """
@@ -667,7 +669,7 @@ class InstrumentedGenerator:
 
         def observe(request, *, timeout):
             # Count BEFORE dispatch; failed requests and internal retries count.
-            # The cap raises outside the transport, with no ninth model request.
+            # The cap raises outside the transport: no request beyond the frozen lot.
             if self._request_cap is not None and self.transport_attempts >= self._request_cap:
                 raise RuntimeError("micro diagnostic model request cap reached")
             self.transport_attempts += 1
@@ -840,7 +842,7 @@ def run_micro(cases: Sequence[Mapping[str, object]],
 
             `generation` and `citations` are witnessed by this module's own
             seam. Accepting them from the executor would let an executor that
-            never calls the generator publish eight green seam stages.
+            never calls the generator publish a green seam stage per case.
             """
             if stage not in _OBSERVABLE_STAGES:
                 raise ValueError("executor may not witness a generator seam stage")
@@ -901,7 +903,9 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         raise ValueError("bound executor returned no valid body")
     terminal = body.get("terminal_statuses")
     if type(terminal) is not list or len(terminal) != len(IDS):
-        raise ValueError("micro diagnostic requires eight terminal statuses")
+        raise ValueError(
+            f"micro diagnostic requires {len(IDS)} terminal statuses, one per frozen case"
+        )
     if any(type(row) is not dict or row.get("case_id") != case_id
            or type(row.get("status")) is not str or row["status"] not in STATUSES
            for case_id, row in zip(IDS, terminal)):
