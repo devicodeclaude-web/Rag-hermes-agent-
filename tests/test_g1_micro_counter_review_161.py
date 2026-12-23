@@ -130,8 +130,8 @@ class SeamFailureIsNeverRecodedTests(_PrivateDir):
             pass
         journal.close()
         summary = summarize_private_journal(journal.path)
-        self.assertEqual(summary["failed_count"], 8)
-        self.assertEqual(summary["failure_codes"], {"CITATIONS": 8})
+        self.assertEqual(summary["failed_count"], len(IDS))
+        self.assertEqual(summary["failure_codes"], {"CITATIONS": len(IDS)})
 
 
 class PrivateReportCompletenessTests(_PrivateDir):
@@ -228,7 +228,7 @@ class HiddenTransportRetryTests(_PrivateDir):
     """RÉSERVE confirmée — un retry INTERNE au transport reste invisible.
 
     Le compteur est posé au-dessus du transport : les réessais effectués DANS
-    le callable de transport ne consomment pas le plafond de huit et sont
+    le callable de transport ne consomment pas le plafond d'un appel par cas et sont
     rapportés `retry_request_count=0`. `docs/g1-micro-cpu-preflight.md:23` le
     reconnaît ; le corps de PR affirme l'inverse. Ce test épingle le fait
     MESURÉ, pas l'affirmation.
@@ -253,8 +253,8 @@ class HiddenTransportRetryTests(_PrivateDir):
                 for case in selected]}
 
         public = run_micro(_micro_cases(), execute, generator, 1200)["public"]
-        self.assertEqual(len(endpoint_hits), 24)       # requêtes réelles
-        self.assertEqual(public["model_request_count"], 8)   # tentatives au seam
+        self.assertEqual(len(endpoint_hits), 3 * len(IDS))   # requêtes réelles
+        self.assertEqual(public["model_request_count"], len(IDS))  # tentatives au seam
         self.assertEqual(public["retry_request_count"], 0)   # réessais « vus »
         self.assertFalse(public["model_calls_real_verified"])
 
@@ -281,7 +281,7 @@ class HiddenTransportRetryTests(_PrivateDir):
         self.assertIsNone(generator._request_cap)
         self.assertIsNone(public["model_request_count"])
         self.assertEqual(public["model_request_count_basis"], "not_instrumented")
-        self.assertEqual(len(hits), 8)  # seule la borne du seam subsiste
+        self.assertEqual(len(hits), len(IDS))  # seule la borne du seam subsiste
 
 
 class DirectEvidenceOnlyTests(unittest.TestCase):

@@ -47,7 +47,7 @@ class MinimalBoundPath(unittest.TestCase):
     def test_fenetre_vide_finit_sans_inventer_huit_appels(self):
         self.fixture.query.points = []
         public = self.run_bound()
-        self.assertEqual(public["counts"], {"backend_error": 8})
+        self.assertEqual(public["counts"], {"backend_error": len(IDS)})
         self.assertEqual(public["execution_state"], "finished")
         self.assertTrue(public["observations_partial"])
         self.assertEqual(public["generator_call_count"], 0)
@@ -111,10 +111,10 @@ class MinimalBoundPath(unittest.TestCase):
         generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
                                           lambda request, *, timeout: raw)
         public = self.run_bound(generator)
-        self.assertEqual(public["counts"], {"backend_error": 8})
+        self.assertEqual(public["counts"], {"backend_error": len(IDS)})
         self.assertEqual(public["integrity_state"], "verified")
         self.assertEqual(summarize_private_journal(self.journal)["failure_codes"],
-                         {"CITATIONS": 8})
+                         {"CITATIONS": len(IDS)})
         self.assertNotIn("SECRET", json.dumps(public))
 
     def test_echec_de_publication_apres_ecriture_ne_laisse_pas_complete_true(self):
@@ -184,7 +184,8 @@ class ElementaryJournalForm(unittest.TestCase):
         journal.append({"kind": "stage", "case_id": IDS[0], "call": 99,
                         "stage": "retrieval", "status": "ok"})
         journal.append({"kind": "run_complete", "generator_call_count": 0,
-                        "terminal_status_count": 8, "counts": {"backend_error": 8}})
+                        "terminal_status_count": len(IDS),
+                        "counts": {"backend_error": len(IDS)}})
         state = journal.read_written()
         self.assertEqual(state["execution_state"], "interrupted")
         self.assertEqual(state["integrity_state"], "unverified")

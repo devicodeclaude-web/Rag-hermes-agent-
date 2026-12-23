@@ -139,19 +139,19 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         self.assertEqual(body["status"], "intermediate_g1_rag_campaign")
         self.assertFalse(body["quality_gate_passed"])
         self.assertEqual([row["case_id"] for row in body["terminal_statuses"]], list(IDS))
-        self.assertEqual(result["public"]["counts"], {"answered": 8})
-        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertEqual(result["public"]["counts"], {"answered": len(IDS)})
+        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
         self.assertFalse(result["public"]["quality_gate_passed"])
         # One opening audit before every case, one closing audit at the end.
         self.assertEqual([event[0] for event in self.events][:2], ["schema", "audit"])
         self.assertEqual([event[0] for event in self.events][-1], "audit")
-        self.assertEqual([event[0] for event in self.events].count("rerank"), 8)
+        self.assertEqual([event[0] for event in self.events].count("rerank"), len(IDS))
         self.assertEqual(result["public"]["stage_counts"], {
-            "retrieval": {"ok": 8}, "budget": {"ok": 8},
-            "rerank": {"ok": 8}, "generation": {"ok": 8},
-            "citations": {"ok": 8},
+            "retrieval": {"ok": len(IDS)}, "budget": {"ok": len(IDS)},
+            "rerank": {"ok": len(IDS)}, "generation": {"ok": len(IDS)},
+            "citations": {"ok": len(IDS)},
         })
-        self.assertEqual(len(result["private"]["stage_events"]), 40)
+        self.assertEqual(len(result["private"]["stage_events"]), 5 * len(IDS))
 
     def test_budget_failure_is_not_inferred_as_reranker_or_generator_failure(self):
         class BadTokenizer:
@@ -245,13 +245,15 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         # A real audited traversal has retrieval/budget/rerank events as well:
         # `stage.call` is its own event sequence, never the generator call ID.
         stages = [row for row in state["records"] if row["kind"] == "stage"]
-        self.assertEqual([row["call"] for row in stages], list(range(1, 41)))
-        self.assertEqual(len([row for row in stages if row["stage"] == "retrieval"]), 8)
+        self.assertEqual([row["call"] for row in stages],
+                         list(range(1, 5 * len(IDS) + 1)))
+        self.assertEqual(len([row for row in stages if row["stage"] == "retrieval"]),
+                         len(IDS))
         self.assertEqual(state["records"][-1]["kind"], "run_complete")
         calls = [record for record in state["records"] if record["kind"] == "call"]
         self.assertEqual({record["failure_code"] for record in calls}, {"CITATIONS"})
         self.assertEqual(summarize_private_journal(path)["stage_counts"]["citations"],
-                         {"error": 8})
+                         {"error": len(IDS)})
         # The raw body is retained privately, correlated with its case.
         self.assertIn("SECRET", calls[0]["raw_http"])
 
@@ -276,7 +278,7 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
         state = read_private_journal(path)
         calls = [record for record in state["records"] if record["kind"] == "call"]
         self.assertEqual([record["failure_code"] for record in calls],
-                         ["HTTP"] * 3 + ["TIMEOUT"] * 3 + ["DECODE"] * 2)
+                         ["HTTP"] * 3 + ["TIMEOUT"] * 3 + ["DECODE"] * (len(IDS) - 6))
         self.assertEqual([record["case_id"] for record in calls], list(IDS))
         self.assertEqual(calls[0]["http_status"], 503)
         self.assertNotIn("OOM", json.dumps(result["public"]))
@@ -342,7 +344,7 @@ class DurableJournalRunTests(unittest.TestCase):
             journal_path=journal,
         )
         self.assertNotIn("installer Hermes", json.dumps(public))
-        self.assertEqual(public["counts"], {"answered": 8})
+        self.assertEqual(public["counts"], {"answered": len(IDS)})
         self.assertEqual(report.stat().st_mode & 0o777, 0o600)
         self.assertEqual(journal.stat().st_mode & 0o777, 0o600)
         state = read_private_journal(journal)
@@ -432,13 +434,13 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
                                           lambda request, *, timeout: raw)
         result = run_micro(_micro_cases(), self.fixture.executor(), generator, 1200,
                            journal=journal)
-        self.assertEqual(result["public"]["generator_call_count"], 8)
-        self.assertEqual(result["public"]["counts"], {"backend_error": 8})
+        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
+        self.assertEqual(result["public"]["counts"], {"backend_error": len(IDS)})
         state = read_private_journal(journal.path)
-        self.assertEqual(len(state["call_case_ids"]), 8)
+        self.assertEqual(len(state["call_case_ids"]), len(IDS))
         self.assertTrue(all(record["failed"] for record in state["records"]
                             if record["kind"] == "call"))
-        # A ninth call is refused even though all eight already failed.
+        # One call beyond the frozen lot is refused even though all already failed.
         rogue = PrivateJournal(self.private / "rogue.jsonl")
         self.addCleanup(rogue.close)
 
@@ -449,7 +451,7 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
         with self.assertRaises(RuntimeError):
             run_micro(_micro_cases(), ask_nine,
                       lambda question, evidence: "x", 1200, journal=rogue)
-        self.assertEqual(len(read_private_journal(rogue.path)["call_case_ids"]), 8)
+        self.assertEqual(len(read_private_journal(rogue.path)["call_case_ids"]), len(IDS))
 
     def test_transport_retries_are_counted_separately_and_ninth_request_is_blocked(self):
         attempts = []
@@ -468,21 +470,24 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
             run_micro_to_private(_micro_cases(), self.fixture.executor(), generator,
                                  self.private / "retries-report.json", 1200,
                                  journal_path=journal)
-        self.assertEqual(len(attempts), 8)
+        # Deux tentatives de transport par cas : le plafond, égal au lot figé,
+        # tombe au milieu d'un cas et bloque la requête suivante.
+        self.assertEqual(len(attempts), len(IDS))
         self.assertFalse((self.private / "retries-report.json").exists())
         state = read_private_journal(journal)
         self.assertFalse(state["complete"])
-        self.assertEqual(len(state["call_case_ids"]), 5)
-        self.assertEqual(summarize_private_journal(journal)["retry_request_count"], 4)
+        self.assertEqual(len(state["call_case_ids"]), len(IDS) // 2 + 1)
+        self.assertEqual(summarize_private_journal(journal)["retry_request_count"],
+                         len(IDS) // 2)
         self.assertEqual([r["transport_attempts"] for r in state["records"]
-                          if r["kind"] == "call"], [2] * 4 + [0])
+                          if r["kind"] == "call"], [2] * (len(IDS) // 2) + [0])
 
     def test_zero_transport_attempts_are_not_reported_as_model_calls(self):
         journal = PrivateJournal(self.private / "no-http.jsonl")
         self.addCleanup(journal.close)
         result = run_micro(_micro_cases(), self.fixture.executor(),
                            lambda q, e: "ok [S1]", 1200, journal=journal)
-        self.assertEqual(result["public"]["generator_call_count"], 8)
+        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
         self.assertIsNone(result["public"]["model_request_count"])
         self.assertEqual(result["public"]["model_request_count_basis"], "not_instrumented")
 
@@ -500,9 +505,9 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
         generator = InstrumentedGenerator("http://127.0.0.1:8000/v1", "fixture",
                                           lambda request, *, timeout: raw)
         result = run_micro(_micro_cases(), self.fixture.executor(), generator, 1200)
-        self.assertEqual(result["public"]["generator_call_count"], 8)
-        self.assertEqual(result["public"]["model_request_count"], 8)
-        self.assertEqual(result["public"]["model_response_count"], 8)
+        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
+        self.assertEqual(result["public"]["model_request_count"], len(IDS))
+        self.assertEqual(result["public"]["model_response_count"], len(IDS))
         self.assertFalse(result["public"]["model_calls_real_verified"])
         self.assertEqual(result["public"]["retry_request_count"], 0)
         self.assertEqual(result["public"]["model_request_count_basis"], "transport_attempts")
@@ -538,7 +543,7 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
         self.assertFalse(state["complete"])
         self.assertFalse(report.exists())
         calls = state["call_case_ids"]
-        self.assertTrue(1 <= len(calls) <= 8, calls)
+        self.assertTrue(1 <= len(calls) <= len(IDS), calls)
         # Whatever the machine's speed, the records stay ordered and unique.
         self.assertEqual(calls, list(IDS[:len(calls)]))
 
@@ -559,9 +564,10 @@ run_micro_to_private(_micro_cases(), fixture.executor(), generator,
         run_micro(_micro_cases(), self.fixture.executor(), generator, 1200,
                   journal=journal)
         summary = summarize_private_journal(journal.path)
-        self.assertEqual(summary["call_count"], 8)
-        self.assertEqual(summary["failed_count"], 8)
-        self.assertEqual(summary["failure_codes"], {"HTTP": 2, "CITATIONS": 6})
+        self.assertEqual(summary["call_count"], len(IDS))
+        self.assertEqual(summary["failed_count"], len(IDS))
+        self.assertEqual(summary["failure_codes"],
+                         {"HTTP": 2, "CITATIONS": len(IDS) - 2})
         self.assertEqual(summary["http_statuses"], {"503": 2})
         self.assertTrue(summary["complete"])
         self.assertFalse(summary["truncated_tail"])
@@ -658,7 +664,7 @@ class PrivateJournalTests(unittest.TestCase):
     def test_completion_marker_with_a_partial_tail_is_not_complete(self):
         journal = PrivateJournal(self.path)
         with self.assertRaises(ValueError):
-            journal.append({"kind": "run_complete", "generator_call_count": 8})
+            journal.append({"kind": "run_complete", "generator_call_count": len(IDS)})
         journal.close()
         with self.path.open("ab") as handle:
             handle.write(b'{"kind":')
@@ -667,11 +673,11 @@ class PrivateJournalTests(unittest.TestCase):
     def test_completion_requires_ordered_unique_calls_and_consistent_counts(self):
         for case_ids, numbers, marker in (
             ([], [], 0),
-            ([IDS[0]] * 8, list(range(1, 9)), 8),
-            (list(reversed(IDS)), list(range(1, 9)), 8),
-            (list(IDS[:7]), list(range(1, 8)), 7),
-            (list(IDS), [1] * 8, 8),
-            (list(IDS), list(range(1, 9)), 7),
+            ([IDS[0]] * len(IDS), list(range(1, len(IDS) + 1)), len(IDS)),
+            (list(reversed(IDS)), list(range(1, len(IDS) + 1)), len(IDS)),
+            (list(IDS[:-1]), list(range(1, len(IDS))), len(IDS) - 1),
+            (list(IDS), [1] * len(IDS), len(IDS)),
+            (list(IDS), list(range(1, len(IDS) + 1)), len(IDS) - 1),
         ):
             with self.subTest(case_ids=case_ids, numbers=numbers, marker=marker):
                 path = self.directory / f"invalid-{len(list(self.directory.iterdir()))}.jsonl"
@@ -681,7 +687,7 @@ class PrivateJournalTests(unittest.TestCase):
                                                   "call": number}) + "\n").encode())
                     handle.write((json.dumps({"kind": "run_complete",
                                               "generator_call_count": marker,
-                                              "counts": {"answered": 8}}) + "\n").encode())
+                                              "counts": {"answered": len(IDS)}}) + "\n").encode())
                 path.chmod(0o600)  # unknown journal still requires private permissions
                 self.assertFalse(read_private_journal(path)["complete"])
                 self.assertFalse(summarize_private_journal(path)["complete"])
@@ -692,9 +698,9 @@ class PrivateJournalTests(unittest.TestCase):
         for index, case_id in enumerate(IDS, 1):
             journal.append({"kind": "call", "case_id": case_id, "call": index,
                             "failed": False})
-        journal.append({"kind": "run_complete", "generator_call_count": 8,
-                        "terminal_status_count": 8,
-                        "counts": {"answered": 8}})
+        journal.append({"kind": "run_complete", "generator_call_count": len(IDS),
+                        "terminal_status_count": len(IDS),
+                        "counts": {"answered": len(IDS)}})
         self.assertFalse(read_private_journal(self.path)["complete"])
 
 
@@ -724,12 +730,12 @@ class MicroDiagnosticTests(unittest.TestCase):
                                         "answer": "SECRET ANSWER"} for c in cases]}
         result = run_micro(self.cases, execute, lambda q, e: "SECRET ANSWER", 1200)
         self.assertEqual(calls, list(IDS))
-        self.assertEqual(result["public"]["counts"], {"abstained": 8})
+        self.assertEqual(result["public"]["counts"], {"abstained": len(IDS)})
         self.assertNotIn("SECRET", json.dumps(result["public"]))
         self.assertIn("SECRET ANSWER", json.dumps(result["private"]))
         with self.assertRaises(ValueError):
             run_micro(self.cases, lambda c, g: {"terminal_statuses": [
-                {"case_id": IDS[0], "status": "answered"}] * 8},
+                {"case_id": IDS[0], "status": "answered"}] * len(IDS)},
                 lambda q, e: "ok", 1200)
         with self.assertRaises(ValueError):
             run_micro(self.cases, lambda c, g: {"terminal_statuses": [
@@ -764,7 +770,7 @@ class MicroDiagnosticTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             run_micro(self.cases, lambda c, g: {}, lambda q, e: "x", 0)
         def extra(cases, generator):
-            for _ in range(9):
+            for _ in range(len(IDS) + 1):
                 generator("SECRET QUESTION", ())
         with self.assertRaises(RuntimeError):
             run_micro(self.cases, extra, lambda q, e: "x", 1200)
@@ -837,7 +843,7 @@ class MicroDiagnosticTests(unittest.TestCase):
     def test_preflight_pins_real_inputs_without_contacting_endpoint(self):
         root = Path(__file__).resolve().parents[1]
         state = preflight_inputs(root)
-        self.assertEqual(len(state["cases"]), 8)
+        self.assertEqual(len(state["cases"]), len(IDS))
         self.assertEqual([x["case_id"] for x in state["cases"]], list(IDS))
         self.assertEqual(state["pins"]["dataset_sha256"],
                          "4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4")

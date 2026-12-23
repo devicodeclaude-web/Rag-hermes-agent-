@@ -32,8 +32,8 @@ class FourthJournalCounterReview(unittest.TestCase):
                 {"kind": "call", "case_id": case_id, "call": number,
                  "failed": status == "error", "transport_attempts": 1},
             ))
-        records.append({"kind": "run_complete", "generator_call_count": 8,
-                        "counts": {"answered": 8}})
+        records.append({"kind": "run_complete", "generator_call_count": len(IDS),
+                        "counts": {"answered": len(IDS)}})
         return records
 
     def _replay(self, records):
@@ -44,7 +44,7 @@ class FourthJournalCounterReview(unittest.TestCase):
         return read_private_journal(path), summarize_private_journal(path)
 
     def test_completion_rejects_stages_for_a_different_call_and_wrong_sequence(self):
-        """Un index d'événement absurde ne valide pas 8 phases observées."""
+        """Un index d'événement absurde ne valide pas les phases observées."""
         records = self._records()
         records[0]["call"] = 999  # cas 1, génération index 999 hors séquence
         state, summary = self._replay(records)
@@ -76,7 +76,7 @@ class FourthJournalCounterReview(unittest.TestCase):
         self.assertFalse(summary["complete"])
 
     def test_completion_rejects_failed_generation_reported_as_successful_citations(self):
-        """Un échec générateur ne peut donner huit citations ok et answered:8."""
+        """Un échec générateur ne peut donner citations ok et answered sur tout le lot."""
         records = self._records()
         first_call = next(row for row in records if row["kind"] == "call")
         first_call["failed"] = True
@@ -86,10 +86,10 @@ class FourthJournalCounterReview(unittest.TestCase):
         self.assertFalse(summary["complete"])
 
     def test_completion_rejects_marker_counts_contradicting_observed_stages(self):
-        """Un marqueur answered:8 ne valide pas huit citations=error."""
+        """Un marqueur tout-answered ne valide pas un lot entier en citations=error."""
         records = self._records(status="error")
         state, summary = self._replay(records)
-        self.assertFalse(state["complete"], "le marqueur contredit les huit échecs")
+        self.assertFalse(state["complete"], "le marqueur contredit les échecs observés")
         self.assertFalse(summary["complete"])
 
     def test_writer_refuses_stage_after_completion_marker(self):
@@ -98,8 +98,8 @@ class FourthJournalCounterReview(unittest.TestCase):
         journal = PrivateJournal(path)
         self.addCleanup(journal.close)
         journal.append({"kind": "run_complete", "generator_call_count": 0,
-                        "terminal_status_count": 8,
-                        "counts": {"backend_error": 8}})
+                        "terminal_status_count": len(IDS),
+                        "counts": {"backend_error": len(IDS)}})
         with self.assertRaises(ValueError):
             journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
                             "stage": "generation", "status": "ok"})

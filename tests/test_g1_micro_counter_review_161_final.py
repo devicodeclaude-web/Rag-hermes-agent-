@@ -30,15 +30,16 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
                              "call": 17, "stage": "citations", "status": "error"}
                 with self.assertRaisesRegex(ValueError, "duplicate"):
                     journal.append(duplicate)
-                journal.append({"kind": "run_complete", "generator_call_count": 8,
-                                "terminal_status_count": 8,
-                                "counts": {"answered": 8}})
+                journal.append({"kind": "run_complete",
+                                "generator_call_count": len(IDS),
+                                "terminal_status_count": len(IDS),
+                                "counts": {"answered": len(IDS)}})
             finally:
                 journal.close()
             state = read_private_journal(path)
             summary = summarize_private_journal(path)
             self.assertTrue(state["complete"])
-            self.assertEqual(summary["stage_counts"]["citations"], {"ok": 8})
+            self.assertEqual(summary["stage_counts"]["citations"], {"ok": len(IDS)})
             # A tampered file bypasses the writer; the reader must still reject it.
             with path.open("ab") as handle:
                 handle.write((json.dumps(duplicate) + "\n").encode("utf-8"))

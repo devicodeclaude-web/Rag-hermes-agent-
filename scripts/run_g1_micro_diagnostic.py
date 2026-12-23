@@ -21,10 +21,26 @@ from typing import Any, Callable, Mapping, Sequence
 from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator, _default_transport
 from scripts.run_g1_structured_window_pilot import write_private_result, _checked_parent_fd
 
-IDS = (
+DIAGNOSTIC_IDS = (
     "m-004-en", "m-004-fr", "m-007-en", "m-007-fr", "m-028-fr",
     "m-064-en", "m-077-en", "m-130-fr",
 )
+# Témoins positifs. Les deux « contrôles répondus » historiques du lot
+# (m-007-fr, m-077-en) ont répondu le 13/12 puis échoué le 14/12 : aucun des
+# huit cas diagnostiqués n'a répondu dans LES DEUX campagnes. Sans témoin, un
+# run tout-en-panne ne distingue pas une panne globale d'un échec propre à ces
+# cas. Choix déterministe : premier ID par ordre lexicographique de chaque
+# langue parmi les vingt cas `answered` dans les DEUX reçus (committé du 13/12
+# et privé du 14/12). Sélection sur résultats historiques ⇒ exploratoire, et un
+# témoin vert ne démontre aucune qualité.
+POSITIVE_CONTROL_IDS = ("m-016-en", "m-014-fr")
+# ORDRE D'ÉMISSION, pas un ordre choisi : le pipeline audité rend ses statuts
+# terminaux triés par `case_id` (vérifié par un run réel de `_BoundFixture`,
+# cf. tests/test_g1_micro_positive_control.py). Les huit IDs historiques
+# étaient déjà triés, ce qui masquait ce couplage ; le tri explicite et son
+# test de verrouillage évitent qu'un ID ajouté casse silencieusement les
+# contrôles d'ordre qui comparent les observations à `IDS`.
+IDS = tuple(sorted(DIAGNOSTIC_IDS + POSITIVE_CONTROL_IDS))
 MAX_SECONDS = 1200
 STATUSES = frozenset({"answered", "abstained", "backend_error"})
 # Historical receipt pins are alignment checks, not independent provenance proof.
