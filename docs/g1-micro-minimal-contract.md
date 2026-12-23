@@ -1,5 +1,27 @@
 # Contrat minimal du micro-diagnostic CPU G1 (arbitrage du 23 décembre 2026)
 
+## Historique des six contre-revues (conclusions conservées)
+
+Toutes ont conclu NO-GO pour leur SHA audité ; une CI verte et un correctif du
+dernier symptôme n'ont jamais autorisé une fusion. Les contre-exemples initiaux
+portaient sur le seul marqueur final et le verdict citations non durable, puis
+sur `answer_records` facultatif désarmant un contrôle et `complete=True` constant
+(SHA `ca8ba40`). Au SHA `a5cb414`, deux verdicts citations contradictoires pour
+un même cas passaient si leurs indices différaient. Au SHA `7a6d984`, huit
+assertions RED ont falsifié indices, comptes du marqueur, échecs et statuts,
+ordre d'appels et clôture. Au SHA `d6c7ac4`, trois tests RED ont trouvé une
+transition amont-échec / aval-succès acceptée sur journal forgé ou exécuteur
+injecté et l'absence de `complete` dans le résumé du vrai chemin à fenêtre
+vide. Au SHA `c7e88b4`, 14 RED ont mis en évidence l'inversion budget/rerank
+dans l'automate théorique, les formes manquantes acceptées, et la relecture
+suivant les liens symboliques après publication prématurée du rapport.
+
+Ces preuves ne sont pas effacées : les tests historiques de la cinquième et
+sixième revues figurent dans les archives ci-dessous ; les contre-revues
+antérieures demeurent dans les commits de tests et commentaires de la PR.
+Le présent contrat REMPLACE les prétentions théoriques, sans assouplir les
+contrôles sur ce que l'instrumentation voit effectivement.
+
 Ce document précède la simplification du code. Son autorité vient des sites d’émission existants, pas d’une seconde description du pipeline : `RerankedCandidateSource._measure` observe retrieval, budget, rerank lorsque ces opérations sont atteintes ; `run_micro.bounded_generator` mesure chaque invocation et son échec ; l’exécuteur audité fournit ses statuts terminaux et le verdict local sur les citations. Une opération non atteinte n’émet pas de phase inventée. L’ordre observé sur le chemin nominal avec doubles CPU est retrieval → budget → rerank → generation → citations ; ce n’est PAS une machine à états à recopier dans le lecteur.
 
 ## Frontières et sorties
@@ -13,7 +35,7 @@ Ce document précède la simplification du code. Son autorité vient des sites d
 
 ## Traçabilité des 14 tests RED de la sixième revue
 
-Les 14 tests et leur commit historique `2abc98b360730b1a32f8fc23a3bd0e5119ee1740` demeurent intacts dans le worktree isolé `/root/work/Rag-hermes-agent--cr161-sixth`. Ne pas les effacer pour obtenir GREEN. Le tableau de décision ci-dessous classe chaque test par garantie ; une caractérisation reportée ne doit pas être présentée comme une garantie actuelle.
+Les 14 tests et leur commit historique `2abc98b360730b1a32f8fc23a3bd0e5119ee1740` demeurent intacts dans le worktree isolé `/root/work/Rag-hermes-agent--cr161-sixth` ; une copie IDENTIQUE est suivie dans `docs/g1-micro-sixth-review-historical-red.py` (archive non découverte par `unittest`). Ne pas les effacer pour obtenir GREEN. Le tableau de décision ci-dessous classe chaque test par garantie ; une caractérisation reportée ne doit pas être présentée comme une garantie actuelle.
 
 | Test (préfixe `test_`) | Décision | Motif |
 |---|---|---|
