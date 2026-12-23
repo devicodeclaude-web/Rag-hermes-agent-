@@ -216,16 +216,23 @@ def _publish_private_report(path: Path, payload: bytes) -> None:
         os.link(temporary, path.name, src_dir_fd=parent_fd,
                 dst_dir_fd=parent_fd, follow_symlinks=False)
         linked = True
+        # Do not signal a successful publication while removing the staging
+        # name can still fail: otherwise a raised error leaves a final report.
+        os.unlink(temporary, dir_fd=parent_fd)
         os.fsync(parent_fd)
         published = True
     finally:
-        if linked and not published:
-            os.unlink(path.name, dir_fd=parent_fd)
         try:
-            os.unlink(temporary, dir_fd=parent_fd)
-        except FileNotFoundError:
-            pass
-        os.close(parent_fd)
+            if linked and not published:
+                os.unlink(path.name, dir_fd=parent_fd)
+        finally:
+            try:
+                try:
+                    os.unlink(temporary, dir_fd=parent_fd)
+                except FileNotFoundError:
+                    pass
+            finally:
+                os.close(parent_fd)
 
 
 _JOURNAL_KINDS = frozenset({"call", "stage", "run_complete"})
@@ -475,7 +482,9 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
     stages = [r for r in records if r.get("kind") == "stage"]
     if (marker.get("kind") != "run_complete"
             or any(r.get("kind") == "run_complete" for r in records[:-1])
-            or marker.get("terminal_status_count") != len(IDS)
+            or type(marker.get("terminal_status_count")) is not int
+            or marker["terminal_status_count"] != len(IDS)
+            or type(marker.get("generator_call_count")) is not int
             or not _valid_counts(marker.get("counts"))
             or marker.get("generator_call_count") != len(calls)
             or [r.get("case_id") for r in calls] != list(IDS[:len(calls)])

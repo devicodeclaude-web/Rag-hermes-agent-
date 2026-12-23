@@ -100,3 +100,28 @@ de `PrivateJournalTests`, `FourthJournalCounterReview` et
 obligatoires `failed`, `counts`, `terminal_status_count` et aux permissions
 0600 des journaux fabriqués ; duplications, confidentialité et contradictions
 restent testées, sans assouplissement.
+
+## Contre-revue du premier contrat réduit
+
+Le SHA local `a2e82f873ec4259d54e2d10819158514d1e0ac20` a reçu un verdict
+indépendant **NO-GO** pour deux défauts sur le chemin G1 audité avec doubles
+CPU ; les deux tests RED sont conservés dans
+`tests/test_g1_micro_minimal_adversarial_red.py` (origine : commit local de
+revue `2fcfb55d068358464d302689f72b557699107c06`).
+
+- Un `OSError` pendant la suppression du fichier temporaire, après son
+  hard-link sous le nom final, laissait un rapport `integrity_state=verified`
+  visible bien que la fonction signale un échec. La publication ne se déclare
+  réussie qu'après suppression du temporaire et fsync du parent ; sinon le
+  lien final est retiré. Le descripteur du parent est fermé même si la
+  suppression du temporaire échoue une seconde fois lors du nettoyage (test
+  RED supplémentaire sur fuite de descripteur).
+- Sur une vraie exécution à fenêtre vide (zéro appel), une altération
+  `generator_call_count: 0 → false` sur le **même inode** était acceptée par
+  égalité Python bool/int. La vérification de forme exige désormais un entier
+  strict avant d'affirmer l'intégrité structurelle. Elle ne prétend toujours
+  pas authentifier les octets contre un acteur capable d'écrire l'inode.
+
+Ce correctif traite les deux frontières observées et n'ajoute pas de nouvel
+automate du pipeline. La contre-revue du SHA corrigé reste nécessaire ; un
+NO-GO sur `a2e82f8` ne devient pas automatiquement un GO sur son successeur.
