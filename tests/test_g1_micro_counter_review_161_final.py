@@ -31,6 +31,7 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "duplicate"):
                     journal.append(duplicate)
                 journal.append({"kind": "run_complete", "generator_call_count": 8,
+                                "terminal_status_count": 8,
                                 "counts": {"answered": 8}})
             finally:
                 journal.close()
@@ -47,7 +48,8 @@ class JournalSemanticDuplicationTests(unittest.TestCase):
                 summarize_private_journal(path)
 
     def test_in_memory_completion_rejects_duplicate_stage(self):
-        calls = [{"case_id": case_id, "call": i} for i, case_id in enumerate(IDS, 1)]
+        calls = [{"case_id": case_id, "call": i, "failed": False}
+                 for i, case_id in enumerate(IDS, 1)]
         stages = [{"case_id": case_id, "stage": stage, "call": index,
                    "status": "ok"}
                   for index, (case_id, stage) in enumerate(

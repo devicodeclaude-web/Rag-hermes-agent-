@@ -33,3 +33,48 @@ Les 14 tests et leur commit historique `2abc98b360730b1a32f8fc23a3bd0e5119ee1740
 | `un_echec_de_reconciliation_ne_laisse_pas_de_rapport_prive` | Remplacée | Effectuer les contrôles promis AVANT la publication d’un rapport final. |
 
 Chaque changement de contrat dans les tests existants doit être accompagné d’une justification nominative ; les contrôles de sécurité et les assertions de confidentialité ne sont pas relaxés. Ce tableau n’est pas une autorisation de déclarer GREEN les tests historiques sur un objet supprimé : ils sont archivés comme falsifications, les garanties conservées étant re-testées à la nouvelle frontière.
+
+## Équivalents actifs et archives (décision nominative)
+
+Les 14 tests RED de la sixième revue restent **intacts** à leur SHA/worktree
+historique ci-dessus ; leur fichier n'est pas ajouté à la suite active puisqu'il
+importe les symboles retirés. Équivalents de chaque ligne, dans le même ordre :
+
+1. `l_ordre_declare_suit_l_ordre_reellement_emis` → `MinimalBoundPath.test_nominal_observe_l_ordre_reel_et_publie_apres_verification` (ordre émis réel, aucune constante d'ordre).
+2. `un_budget_en_echec_ne_peut_pas_preceder_un_rerank_reussi` → `BoundAuditedMicroPathTests.test_budget_failure_is_not_inferred_as_reranker_or_generator_failure` sur la couture réelle ; la validation d'un faux journal reste reportée.
+3. `le_verdict_n_est_pas_inverse_par_rapport_au_pipeline` → les deux tests précédents, respectivement chemin nominal et budget en échec ; aucun verdict d'automate théorique.
+4. `une_couverture_amont_partielle_est_incoherente` → pas d'équivalent sur journal forgé (reportée) ; `MinimalBoundPath.test_fenetre_vide_finit_sans_inventer_huit_appels` distingue seulement les observations réellement absentes.
+5. `un_budget_sans_retrieval_est_refuse` → `BoundAuditedMicroPathTests.test_budget_failure_is_not_inferred_as_reranker_or_generator_failure` établit le chemin réellement atteint ; le faux journal demeure hors périmètre.
+6. `un_code_d_echec_transport_contredit_une_generation_reussie` → `ElementaryJournalForm.test_writer_refuse_un_appel_sans_failed_booleen_et_code_coherent` et `.test_reader_ne_valide_pas_champs_manquants_ou_marqueur_sans_comptes`.
+7. `un_champ_failed_absent_ne_desarme_pas_le_croisement` → mêmes tests de forme du lecteur, plus `FourthJournalCounterReview.test_http_failure_cannot_be_recoded_as_abstention_or_answer` pour la contradiction au seam.
+8. `l_ecrivain_refuse_un_appel_sans_verdict_booleen` → `ElementaryJournalForm.test_writer_refuse_un_appel_sans_failed_booleen_et_code_coherent`.
+9. `un_failed_non_booleen_est_refuse` → tests de forme du lecteur et de l'écrivain ci-dessus.
+10. `un_marqueur_sans_comptes_ne_vaut_pas_run_complet` → `ElementaryJournalForm.test_reader_ne_valide_pas_champs_manquants_ou_marqueur_sans_comptes` et `PrivateJournalTests.test_completion_marker_with_a_partial_tail_is_not_complete`.
+11. `un_marqueur_a_comptes_nuls_ne_vaut_pas_run_complet` → même test de forme du lecteur.
+12. `un_rapport_prive_non_objet_leve_une_valueerror` → `MinimalBoundPath.test_erreur_instrumentation_interrompt_sans_rapport` ; la réconciliation tardive n'existe plus.
+13. `la_relecture_du_journal_ne_suit_pas_un_lien_symbolique` → `ElementaryJournalForm.test_reader_refuse_le_lien_symbolique` et `MinimalBoundPath.test_substitution_par_lien_symbolique_ne_publie_pas_de_rapport` ; le cas de remplacement régulier est testé par `.test_substitution_par_fichier_regulier_est_refusee_malgre_meme_contenu`.
+14. `un_echec_de_reconciliation_ne_laisse_pas_de_rapport_prive` → les tests de substitution et d'erreur d'instrumentation du chemin lié (rapport absent).
+
+Les trois tests de la cinquième revue sont conservés sans modification dans
+`docs/g1-micro-fifth-review-historical-red.py` (archive non découverte par
+`unittest`) : `test_replay_ne_valide_pas_generation_apres_retrieval_en_echec`
+et `test_executor_injecte_ne_peut_valider_une_phase_echouee` imposaient
+l'automate et sont reportés (injection/journal forgé). Leur garantie sur le
+chemin réel est couverte par `MinimalBoundPath.test_echec_amont_conserve_le_journal_partiel`.
+`test_chemin_audite_fenetre_vide_annonce_incomplet_au_public` devient
+`MinimalBoundPath.test_fenetre_vide_finit_sans_inventer_huit_appels` : terminé
+avec zéro appel et observations partielles, pas interrompu.
+
+La suite antérieure `test_g1_micro_state_contract.py` est conservée à l'identique
+dans `docs/g1-micro-state-contract-historical-red.py` : ses tests
+`test_un_resume_sans_verdict_est_refuse`, `test_un_rapport_prive_contradictoire_est_refuse`,
+`test_un_journal_contradictoire_est_refuse` ciblaient la réconciliation tardive,
+désormais remplacée par contrôle avant écriture ; `test_un_echec_amont_interdit_une_phase_aval_reussie`
+et `test_un_echec_amont_tolere_une_phase_aval_en_echec` ciblaient l'automate
+abandonné. `test_le_resume_public_porte_le_verdict_de_completude` est repris
+par le test nominal actif avec trois états explicites. Les tests existants
+de `PrivateJournalTests`, `FourthJournalCounterReview` et
+`JournalSemanticDuplicationTests` ont seulement été adaptés aux champs
+obligatoires `failed`, `counts`, `terminal_status_count` et aux permissions
+0600 des journaux fabriqués ; duplications, confidentialité et contradictions
+restent testées, sans assouplissement.

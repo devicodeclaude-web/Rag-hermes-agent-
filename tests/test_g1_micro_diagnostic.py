@@ -587,8 +587,8 @@ class PrivateJournalTests(unittest.TestCase):
         journal = PrivateJournal(self.path)
         try:
             journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
-                            "raw_http": "SECRET RESPONSE"})
-            journal.append({"kind": "call", "case_id": IDS[1], "call": 2})
+                            "failed": False, "raw_http": "SECRET RESPONSE"})
+            journal.append({"kind": "call", "case_id": IDS[1], "call": 2, "failed": False})
             self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
             # Already durable BEFORE the journal is closed.
             self.assertEqual(len(self.path.read_bytes().splitlines()), 2)
@@ -605,9 +605,9 @@ class PrivateJournalTests(unittest.TestCase):
     def test_journal_refuses_a_duplicate_case_and_call_record(self):
         journal = PrivateJournal(self.path)
         self.addCleanup(journal.close)
-        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1, "failed": False})
         with self.assertRaises(ValueError):
-            journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+            journal.append({"kind": "call", "case_id": IDS[0], "call": 1, "failed": False})
         for invalid in ({"kind": "call", "case_id": IDS[1]},
                         {"kind": "call", "call": 2},
                         {"kind": "forged", "case_id": IDS[1], "call": 2}):
@@ -624,7 +624,7 @@ class PrivateJournalTests(unittest.TestCase):
 
     def test_reader_keeps_written_records_and_flags_a_partial_tail(self):
         journal = PrivateJournal(self.path)
-        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1, "failed": False})
         journal.close()
         with self.path.open("ab") as handle:  # an interrupted partial write
             handle.write(b'{"kind": "call", "case_id": "m-004-fr", "ca')
@@ -635,7 +635,7 @@ class PrivateJournalTests(unittest.TestCase):
 
     def test_reader_fails_closed_on_duplicated_records(self):
         journal = PrivateJournal(self.path)
-        journal.append({"kind": "call", "case_id": IDS[0], "call": 1})
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1, "failed": False})
         journal.close()
         with self.path.open("ab") as handle:  # a replayed/concatenated journal
             handle.write(self.path.read_bytes())
@@ -644,16 +644,21 @@ class PrivateJournalTests(unittest.TestCase):
 
     def test_public_summary_never_echoes_a_forged_private_failure_code(self):
         journal = PrivateJournal(self.path)
+        # A forged failure code is rejected by the writer; private body stays private.
+        with self.assertRaises(ValueError):
+            journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                            "failed": False, "failure_code": "SECRET RESPONSE"})
         journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
-                        "failure_code": "SECRET RESPONSE", "raw_http": "SECRET BODY"})
+                        "failed": False, "raw_http": "SECRET BODY"})
         journal.close()
         summary = summarize_private_journal(self.path)
         self.assertNotIn("SECRET", json.dumps(summary))
-        self.assertEqual(summary["failure_codes"], {"UNKNOWN": 1})
+        self.assertEqual(summary["failure_codes"], {})
 
     def test_completion_marker_with_a_partial_tail_is_not_complete(self):
         journal = PrivateJournal(self.path)
-        journal.append({"kind": "run_complete", "generator_call_count": 8})
+        with self.assertRaises(ValueError):
+            journal.append({"kind": "run_complete", "generator_call_count": 8})
         journal.close()
         with self.path.open("ab") as handle:
             handle.write(b'{"kind":')
@@ -677,6 +682,7 @@ class PrivateJournalTests(unittest.TestCase):
                     handle.write((json.dumps({"kind": "run_complete",
                                               "generator_call_count": marker,
                                               "counts": {"answered": 8}}) + "\n").encode())
+                path.chmod(0o600)  # unknown journal still requires private permissions
                 self.assertFalse(read_private_journal(path)["complete"])
                 self.assertFalse(summarize_private_journal(path)["complete"])
 
@@ -684,8 +690,10 @@ class PrivateJournalTests(unittest.TestCase):
         journal = PrivateJournal(self.path)
         self.addCleanup(journal.close)
         for index, case_id in enumerate(IDS, 1):
-            journal.append({"kind": "call", "case_id": case_id, "call": index})
+            journal.append({"kind": "call", "case_id": case_id, "call": index,
+                            "failed": False})
         journal.append({"kind": "run_complete", "generator_call_count": 8,
+                        "terminal_status_count": 8,
                         "counts": {"answered": 8}})
         self.assertFalse(read_private_journal(self.path)["complete"])
 

@@ -12,6 +12,7 @@ import json
 import os
 import re
 import signal
+import stat
 import time
 from urllib.error import HTTPError
 from pathlib import Path
@@ -199,9 +200,48 @@ def private_write(path: Path, payload: bytes) -> None:
     _reject_git_ancestry(path)
     write_private_result(path, payload)
 
+def _publish_private_report(path: Path, payload: bytes) -> None:
+    """Stage privately; only link the finished report at its final name."""
+    parent_fd = _checked_parent_fd(path)
+    temporary = f".{path.name}.{os.getpid()}.{os.urandom(8).hex()}.partial"
+    linked = False
+    published = False
+    try:
+        private_write(path.with_name(temporary), payload)
+        fd = os.open(temporary, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.link(temporary, path.name, src_dir_fd=parent_fd,
+                dst_dir_fd=parent_fd, follow_symlinks=False)
+        linked = True
+        os.fsync(parent_fd)
+        published = True
+    finally:
+        if linked and not published:
+            os.unlink(path.name, dir_fd=parent_fd)
+        try:
+            os.unlink(temporary, dir_fd=parent_fd)
+        except FileNotFoundError:
+            pass
+        os.close(parent_fd)
+
 
 _JOURNAL_KINDS = frozenset({"call", "stage", "run_complete"})
 _STAGES = frozenset({"retrieval", "rerank", "budget", "generation", "citations"})
+
+def _valid_call(record: Mapping[str, object]) -> bool:
+    failed = record.get("failed")
+    code = record.get("failure_code")
+    return (type(failed) is bool and
+            (code is None if not failed else
+             type(code) is str and code in {"HTTP", "TIMEOUT", "DECODE", "CITATIONS", "UNKNOWN"}))
+
+def _valid_counts(counts: object) -> bool:
+    return (type(counts) is dict and
+            all(type(k) is str and k in STATUSES and type(v) is int and v >= 0
+                for k, v in counts.items()) and sum(counts.values()) == len(IDS))
 
 
 def _journal_key(record: Mapping[str, object]) -> tuple[str, str, object]:
@@ -264,6 +304,15 @@ class PrivateJournal:
         if kind == "stage" and (record.get("stage") not in _STAGES
                                 or record.get("status") not in {"ok", "error", "not_applicable"}):
             raise ValueError("invalid journal stage event")
+        if kind == "call" and not _valid_call(record):
+            raise ValueError("journal call requires a boolean verdict and coherent failure code")
+        if kind == "run_complete" and (
+            type(record.get("generator_call_count")) is not int
+            or type(record.get("terminal_status_count")) is not int
+            or record["terminal_status_count"] != len(IDS)
+            or not _valid_counts(record.get("counts"))
+        ):
+            raise ValueError("invalid journal completion marker")
         key = _journal_key(record)
         if key in self._keys:
             raise ValueError("micro diagnostic journal refuses a duplicate record")
@@ -281,6 +330,12 @@ class PrivateJournal:
         if not self._closed:
             self._closed = True
             os.close(self._fd)
+
+    def read_written(self) -> dict[str, object]:
+        """Reopen below the checked parent and compare with the live writer inode."""
+        if self._closed:
+            raise ValueError("journal writer must remain open until verification")
+        return read_private_journal(self.path, expected_fd=self._fd)
 
 
 # Stages every finished case must have witnessed: the generator call itself and
@@ -341,22 +396,6 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
     if not all(all(stage in by_case[case_id] for stage in _REQUIRED_CASE_STAGES)
                for case_id in IDS):
         return False
-    # Single transition contract: a case walks `_STAGE_ORDER` downwards, so an
-    # upstream failure can never be followed by a successful downstream stage.
-    # Without this, `retrieval:error -> generation:ok -> citations:ok` read as a
-    # finished case and a whole run could be declared complete on a journal that
-    # contradicts itself. A downstream `error` or `not_applicable` stays legal:
-    # a strict citation rejection is journaled as generation+citations error.
-    for verdicts in by_case.values():
-        failed_upstream = False
-        for stage in _STAGE_ORDER:
-            status = verdicts.get(stage)
-            if status is None:
-                continue
-            if failed_upstream and status == "ok":
-                return False
-            if status == "error":
-                failed_upstream = True
     # A failed generator or a locally witnessed citation failure can never be
     # republished as an answer or abstention. Conversely a citation success
     # cannot be claimed after a generator failure.
@@ -368,7 +407,8 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
         citations = by_case[case_id]["citations"]
         failed = call.get("failed")
         code = call.get("failure_code")
-        if ((failed is True and generation != "error")
+        if (not _valid_call(call)
+                or (failed is True and generation != "error")
                 or (failed is False and generation != "ok")
                 or (failed is True and citations == "ok")
                 or (code == "CITATIONS" and citations != "error")):
@@ -379,12 +419,9 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
             answered += 1
     if counts is None:
         return True
-    if (type(counts) is not dict or any(type(k) is not str or k not in STATUSES
-                                     or type(v) is not int or v < 0
-                                     for k, v in counts.items())):
+    if not _valid_counts(counts):
         return False
-    return (sum(counts.values()) == len(IDS)
-            and counts.get("answered", 0) == answered
+    return (counts.get("answered", 0) == answered
             and counts.get("backend_error", 0) >= failures)
 
 
@@ -403,7 +440,9 @@ def _journal_is_complete(records: Sequence[Mapping[str, object]],
         return False
     marker = records[-1]
     if (marker.get("kind") != "run_complete"
-            or type(marker.get("generator_call_count")) is not int):
+            or type(marker.get("generator_call_count")) is not int
+            or marker.get("terminal_status_count") != len(IDS)
+            or not _valid_counts(marker.get("counts"))):
         return False
     calls = [record for record in records if record.get("kind") == "call"]
     if marker["generator_call_count"] != len(calls):
@@ -426,17 +465,69 @@ def _journal_is_complete(records: Sequence[Mapping[str, object]],
         marker.get("counts"),
     )
 
+def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: bool,
+                    malformed: bool) -> bool:
+    """Check local record shape, not a hypothetical pipeline transition graph."""
+    if truncated_tail or malformed or not records:
+        return False
+    marker = records[-1]
+    calls = [r for r in records if r.get("kind") == "call"]
+    stages = [r for r in records if r.get("kind") == "stage"]
+    if (marker.get("kind") != "run_complete"
+            or any(r.get("kind") == "run_complete" for r in records[:-1])
+            or marker.get("terminal_status_count") != len(IDS)
+            or not _valid_counts(marker.get("counts"))
+            or marker.get("generator_call_count") != len(calls)
+            or [r.get("case_id") for r in calls] != list(IDS[:len(calls)])
+            or [r.get("call") for r in calls] != list(range(1, len(calls) + 1))
+            or [r.get("call") for r in stages] != list(range(1, len(stages) + 1))
+            or any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
+                   for r in stages)):
+        return False
+    verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}
+    for call in calls:
+        case_id = call["case_id"]
+        if ((case_id, "generation") not in verdicts
+                or verdicts[case_id, "generation"] != ("error" if call["failed"] else "ok")
+                or (call["failed"] and verdicts.get((case_id, "citations")) == "ok")
+                or (call.get("failure_code") == "CITATIONS"
+                    and verdicts.get((case_id, "citations")) != "error")):
+            return False
+    return True
 
-def read_private_journal(path: Path) -> dict[str, object]:
+
+def _read_journal_bytes(path: Path, expected_fd: int | None = None) -> bytes:
+    _reject_git_ancestry(path)
+    parent_fd = _checked_parent_fd(path)
+    try:
+        fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                     dir_fd=parent_fd)
+        try:
+            identity = os.fstat(fd)
+            if not stat.S_ISREG(identity.st_mode) or stat.S_IMODE(identity.st_mode) & 0o077:
+                raise ValueError("journal is not a private regular file")
+            if expected_fd is not None:
+                original = os.fstat(expected_fd)
+                if (identity.st_dev, identity.st_ino) != (original.st_dev, original.st_ino):
+                    raise ValueError("journal path no longer names the written inode")
+            with os.fdopen(fd, "rb", closefd=False) as handle:
+                return handle.read()
+        finally:
+            os.close(fd)
+    finally:
+        os.close(parent_fd)
+
+def read_private_journal(path: Path, *, expected_fd: int | None = None) -> dict[str, object]:
     """Replay an interrupted journal: keep acknowledged records, flag the rest.
 
     A partially written trailing line is dropped and reported, never parsed.
     Duplicated records fail closed: a replayed or concatenated journal cannot
     be reconciled with a per-case run, and its counts must not be trusted.
     """
-    lines = path.read_bytes().split(b"\n")
+    lines = _read_journal_bytes(path, expected_fd).split(b"\n")
     truncated_tail = lines[-1] != b""
     records: list[dict[str, object]] = []
+    malformed = False
     keys: set[tuple[str, str, object]] = set()
     for line in lines[:-1]:
         if not line.strip():
@@ -453,15 +544,24 @@ def read_private_journal(path: Path) -> dict[str, object]:
             or record["status"] not in {"ok", "error", "not_applicable"}
         ):
             raise ValueError("micro diagnostic journal has an invalid stage")
+        if record["kind"] == "call" and not _valid_call(record):
+            # Keep the partial observations, but do not validate the run.
+            malformed = True
+        if record["kind"] == "run_complete" and not _valid_counts(record.get("counts")):
+            malformed = True
         key = _journal_key(record)
         if key in keys:
             raise ValueError("micro diagnostic journal has duplicate records")
         keys.add(key)
         records.append(record)
+    complete = _journal_is_complete(records, truncated_tail) and not malformed
+    finished = _finished_shape(records, truncated_tail, malformed)
     return {
         "records": records,
         "truncated_tail": truncated_tail,
-        "complete": _journal_is_complete(records, truncated_tail),
+        "complete": complete,
+        "execution_state": "finished" if finished else "interrupted",
+        "integrity_state": "verified" if finished and expected_fd is not None else "unverified",
         "call_case_ids": [record.get("case_id") for record in records
                           if record.get("kind") == "call"],
     }
@@ -502,6 +602,9 @@ def summarize_private_journal(path: Path) -> dict[str, object]:
         "stage_counts": stage_counts,
         "http_statuses": dict(statuses),
         "complete": state["complete"],
+        "execution_state": state["execution_state"],
+        "observations_partial": not state["complete"],
+        "integrity_state": "unverified",  # no writer inode to compare with
         "truncated_tail": state["truncated_tail"],
         "limitations": (
             "Counts of locally observed transport facts; no cause, no quality verdict"
@@ -728,6 +831,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
             record_stage(question, "generation", "error" if failed else "ok", seconds)
             case_id = question_ids[question]
             observation = _observation(generator)
+            if failed and observation["failure_code"] is None:
+                observation["failure_code"] = "UNKNOWN"
             # A citation rejection raised by the generator ITSELF is a direct
             # local observation: journal it before the next case can start (or
             # the run be killed), instead of waiting for the campaign to end.
@@ -822,7 +927,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
                "call_timings": elapsed, "stage_events": stage_events,
                "transport_observations": list(getattr(generator, "observations", [])),
                "journal_path": str(journal.path) if journal is not None else None,
-               "complete": _run_is_complete(elapsed, stage_events)}
+               "complete": _run_is_complete(elapsed, stage_events),
+               "execution_state": "finished",
+               "observations_partial": not _run_is_complete(elapsed, stage_events),
+               "integrity_state": "unverified"}
     public = {"classification": private["classification"],
               "case_count": len(terminal), "generator_call_count": calls,
               "model_request_count": private["model_request_count"],
@@ -838,11 +946,14 @@ def run_micro(cases: Sequence[Mapping[str, object]],
               # reader with no access to the private report would otherwise
               # read counts from an incomplete run as a finished campaign.
               "complete": private["complete"],
+              "execution_state": "finished",
+              "observations_partial": private["observations_partial"],
+              "integrity_state": "unverified",
               "limitations": "CPU/fake transport is not model or index evidence; no quality verdict"}
-    if journal is not None and private["complete"]:
-        # Only a record written here proves the campaign reached its end.
+    if journal is not None:
+        # Terminal statuses may finish even when no candidate reached the seam.
         journal.append({"kind": "run_complete", "generator_call_count": calls,
-                        "counts": public["counts"]})
+                        "terminal_status_count": len(terminal), "counts": public["counts"]})
     return {"private": private, "public": public}
 
 
@@ -872,35 +983,21 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
     try:
         result = run_micro(cases, execute, generator, max_seconds,
                            metadata=metadata, journal=journal)
+        if journal is not None:
+            state = journal.read_written()
+            if (state["execution_state"] != "finished"
+                    or state["complete"] is not result["private"]["complete"]
+                    or state["records"][-1]["counts"] != result["public"]["counts"]):
+                raise ValueError("written journal contradicts the observed run")
+            result["private"]["integrity_state"] = "verified"
+            result["public"]["integrity_state"] = "verified"
+        # Never leave a published report if the journal check fails.
+        _publish_private_report(private_path, (json.dumps(result["private"], ensure_ascii=False,
+                                               sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))
+        return result["public"]
     finally:
         if journal is not None:
             journal.close()
-    private_write(private_path, (json.dumps(result["private"], ensure_ascii=False,
-                                    sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))
-    _reconcile_completeness(result["public"], private_path, journal_path)
-    return result["public"]
-
-
-def _reconcile_completeness(public: object, private_path: Path,
-                            journal_path: Path | None) -> None:
-    """Fail closed when the three published surfaces disagree on completeness.
-
-    The journal, the private report and the public recap are read back FROM DISK
-    after the write, so a divergence is raised instead of being published. The
-    public recap carries counts an operator may quote; it must not survive a
-    contradiction with the evidence it summarises.
-    """
-    claimed = public["complete"] if (type(public) is dict
-                                     and "complete" in public) else None
-    if type(claimed) is not bool:
-        raise ValueError("micro diagnostic public summary lacks a completeness verdict")
-    report = json.loads(private_path.read_text(encoding="utf-8"))
-    if report.get("complete") is not claimed:
-        raise ValueError("micro diagnostic private report contradicts the public summary")
-    if journal_path is None:
-        return
-    if read_private_journal(journal_path)["complete"] is not claimed:
-        raise ValueError("micro diagnostic journal contradicts the public summary")
 
 
 def main() -> int:

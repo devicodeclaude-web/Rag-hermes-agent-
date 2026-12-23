@@ -40,6 +40,7 @@ class FourthJournalCounterReview(unittest.TestCase):
         path = self.directory / f"replay-{len(list(self.directory.iterdir()))}.jsonl"
         path.write_bytes(b"".join((json.dumps(record) + "\n").encode()
                                   for record in records))
+        path.chmod(0o600)
         return read_private_journal(path), summarize_private_journal(path)
 
     def test_completion_rejects_stages_for_a_different_call_and_wrong_sequence(self):
@@ -97,7 +98,8 @@ class FourthJournalCounterReview(unittest.TestCase):
         journal = PrivateJournal(path)
         self.addCleanup(journal.close)
         journal.append({"kind": "run_complete", "generator_call_count": 0,
-                        "counts": {}})
+                        "terminal_status_count": 8,
+                        "counts": {"backend_error": 8}})
         with self.assertRaises(ValueError):
             journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
                             "stage": "generation", "status": "ok"})
@@ -108,6 +110,7 @@ class FourthJournalCounterReview(unittest.TestCase):
         path.write_bytes(b'{"kind":"call","case_id":"m-004-en","call":1}\n'
                          b'{"kind":"stage","case_id":"m-004-en","call":1, '
                          b'"stage":"generation","status":"ok"}\n{"kind":')
+        path.chmod(0o600)
         state = read_private_journal(path)
         self.assertTrue(state["truncated_tail"])
         self.assertFalse(state["complete"])

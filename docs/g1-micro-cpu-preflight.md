@@ -1,4 +1,4 @@
-# Prévol CPU du micro-diagnostic G1 — 22 décembre 2026
+# Prévol CPU du micro-diagnostic G1 — 23 décembre 2026
 
 **Verdict : GO uniquement pour la vérification CPU et le transport factice ; NO-GO pour appeler un modèle, louer un GPU, ou conclure sur la qualité.** Le programme `scripts/run_g1_micro_diagnostic.py` est un noyau de test et un prévol local sans lanceur réseau. `python scripts/run_g1_micro_diagnostic.py` n'appelle aucun endpoint ; il imprime un prévol JSON avec `go_live=false` et `model_calls=0`.
 
@@ -29,25 +29,29 @@ après `run_complete`. La couture réelle a été vérifiée uniquement sur clie
 Qdrant et transport HTTP factices : ses événements de phase et d'appel ont des
 indices indépendants. Aucun réseau ni GPU n'est activé.
 
-Cinquième contre-revue (PR #161) : les rustines successives sont arrêtées au
-profit d'un **contrat de transition unique**. `_STAGE_ORDER` déclare l'ordre du
-pipeline d'un cas — `retrieval, rerank, budget, generation, citations` — à un
-seul endroit, partagé par l'écrivain, le contrôle en mémoire et la relecture du
-journal. Règle : **une phase amont en échec interdit toute phase aval `ok`** ;
-une phase aval `error` ou `not_applicable` reste légale, car un rejet strict de
-citation se journalise en `generation:error` puis `citations:error`. Sans cette
-règle, la transition `retrieval:error → generation:ok → citations:ok` était
-acceptée et un run contradictoire pouvait être déclaré complet.
+Réduction approuvée après la sixième revue : **instrumentation CPU et journal
+durable, pas d'automate de transitions ni de moteur universel de journaux
+forgés**. L'ordre réellement observé dans le pipeline audité est retrieval →
+budget → rerank → generation → citations quand toutes ces opérations sont
+atteintes ; une fenêtre vide n'appelle pas le générateur. `_STAGE_ORDER` et la
+réconciliation tautologique du rapport après son écriture sont supprimés.
+Les contradictions locales entre un échec au seam, son verdict de citation et
+le statut terminal restent refusées. Voir `g1-micro-minimal-contract.md` pour
+la matrice nominative des 14 falsifications historiques de la sixième revue.
 
-Deuxième défaut corrigé : le **résumé public** ne portait aucun champ
-`complete`. Un opérateur lisant ce seul résumé ne pouvait pas distinguer une
-campagne terminée d'un run où l'exécuteur audité n'a produit aucune invocation
-générateur (fenêtre de candidats vide). Le résumé public porte désormais le
-verdict dérivé, et `run_micro_to_private` **relit depuis le disque** le journal
-et le rapport privé après écriture : toute divergence entre les trois surfaces
-lève une erreur au lieu d'être publiée (`_reconcile_completeness`, échec fermé).
-Ces contrôles sont vérifiés sur clients Qdrant et transport factices ; ils ne
-démontrent ni appel modèle réel, ni index réel, ni plafond de retries transport.
+Le rapport public sépare `execution_state=finished` (huit statuts terminaux
+admissibles), `observations_partial` (les huit invocations/constats de citation
+ne sont pas tous présents), et `integrity_state=verified` (forme structurelle
+et identité de l'inode écrit vérifiées avant publication). `complete` est un
+alias historique de couverture des huit appels/observations, **pas** de la fin
+de la campagne. Une fenêtre vide peut donc être `finished`, `complete=false`,
+`observations_partial=true`. Une panne instrumentale n'est ni abstention ni
+rapport final : journal partiel uniquement. Le rapport est préparé en fichier
+temporaire privé fsynché puis lié exclusivement sous son nom final, après les
+contrôles ; un échec de préparation ou de publication ne laisse pas de rapport
+final `complete=true`. La relecture isolée d'un journal
+inconnu rend toujours `integrity_state=unverified` ; ce n'est pas une preuve
+d'authenticité, même si les formes et comptes concordent.
 
 ## Reproduction
 
@@ -58,6 +62,7 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=. /root/work/venv/bin/python scripts/run_g1
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:tests /root/work/venv/bin/python -m unittest -q test_g1_micro_diagnostic
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:tests /root/work/venv/bin/python -O -m unittest -q test_g1_micro_diagnostic
 PYTHONDONTWRITEBYTECODE=1 TMPDIR=/root/.hermes/cache/scratch PYTHONPATH=. /root/work/venv/bin/python -m unittest discover -s tests -q
+PYTHONDONTWRITEBYTECODE=1 TMPDIR=/root/.hermes/cache/scratch PYTHONPATH=. /root/work/venv/bin/python -O -m unittest discover -s tests -q
 ```
 
 Le prévol constaté : huit IDs dans l'ordre `m-004-en`, `m-004-fr`, `m-007-en`, `m-007-fr`, `m-028-fr`, `m-064-en`, `m-077-en`, `m-130-fr` ; SHA-256 manifeste `68df1a8b766134182d6901d4ce949ebc8d4990829533ba2c59fb8f7cedc07f29`, dataset `4613e8b3b84fb7b24ad66cf01329f40d95934bec189fe7f6cddf1eb751c767d4`, corpus `af0631abbffaab14b180abc4531497665a6104d6685328d6abbe53a565c53866`. Ces trois empreintes concordent avec le reçu historique du 13 décembre, mais ce reçu n'atteste pas l'index **actuellement** servi. Son digest d'index historique `1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849` et la révision de modèle **demandée** `a09a35458c702b33eeacc393d103063234e8bc28` sont affichés comme références, jamais comme attestations du serveur courant. Protocole local `51671e82c9055c657b684404eb64551ed4db21d4af110f2e50cb21cca8ebd8c3`, différent du protocole du reçu historique `02d363367f28af388a5327c9dc59ec6aa573580b38f289a83ad48af25f8aa781` : **pas de comparabilité présumée**. Aucune disponibilité d'index ou de checkpoint servi vérifiée.
@@ -104,9 +109,9 @@ paires après garde de provenance, `rerank` le score et sa validation,
 code local exact ; un statut non attribuable reste `not_applicable`, jamais une
 cause inférée. Les durées par événement (sauf citations après le rapport) restent
 **privées** ; seuls les comptes d'étages vont au résumé. Un écart de provenance
-hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est
-écrit qu'après validation des huit statuts **et** vérification des huit appels et
-des phases obligatoires sans contradiction attestée.
+hors de ces segments avorte sans reclassement. Le marqueur `run_complete` n'est écrit qu'après validation des huit statuts,
+y compris quand aucune invocation n'a eu lieu. Il porte les comptes et le
+nombre d'appels observés ; il ne valide pas à lui seul huit appels.
 
 Un rejet de citation levé par le générateur **lui-même** est journalisé dans le
 `finally` de son appel, donc avant que le cas suivant démarre ou qu'un `SIGKILL`
@@ -142,7 +147,12 @@ citations. Aucun artefact ne déclare sa propre complétude par constante.
 seam du noyau. Un exécuteur qui tente de publier lui-même un étage du seam fait
 échouer le run, au lieu d'afficher huit étages verts sans aucun appel.
 
-`read_private_journal` rejoue un journal interrompu : la dernière ligne
+`read_private_journal` ouvre un fichier régulier 0600 avec `O_NOFOLLOW` sous
+un parent vérifié par descripteur. Avant publication, la relecture compare
+`(st_dev, st_ino)` au descripteur d'écriture toujours ouvert ; un lien symbolique
+ou une substitution de chemin échoue sans laisser de rapport final. Cette
+identité ne prouve pas qu'un auteur privilégié n'a pas altéré les octets du
+**même** inode. `read_private_journal` rejoue un journal interrompu : la dernière ligne
 partiellement écrite est signalée (`truncated_tail`) et jamais analysée, un
 enregistrement dupliqué échoue fermé. Le résumé d'un run interrompu compte
 uniquement les tentatives déjà consignées ; une tentative en cours au moment
