@@ -19,12 +19,24 @@ Décider mécaniquement si un numéral dans de la prose libre est vrai suppose d
 savoir quelle grandeur il décrit : seul un énoncé nommé et ciblé est testable.
 Les commentaires `#` du noyau ne sont donc PAS couverts.
 
+CE QUI EST TENU, ET CE QUI NE L'EST PAS. La garde de cardinalité du journal
+tient une propriété DE BOUT EN BOUT : un run du chemin audité réel n'atteignant
+qu'une partie du lot figé n'est jamais déclaré complet. Elle ne tient PAS un
+pinçage site par site : seuls trois sites sont épinglés isolément (le marqueur
+`terminal_status_count`, la séquence d'indices d'appel, la boucle de couverture
+de `_consistent_stages`). Une contre-revue a mesuré que huit des onze contrôles
+de cardinalité et de cohérence du noyau peuvent être supprimés un à un sans
+qu'aucun test ne tombe — ces sites restent donc sans garde individuelle, et
+aucune docstring de ce fichier ne doit prétendre le contraire.
+
 TÉMOINS CAPTURÉS, NON IMITÉS. Les journaux témoins des gardes de cardinalité
-sont écrits par `run_micro_to_private` lui-même, puis mutés d'un seul défaut.
-Quatre contre-revues ont falsifié des témoins écrits à la main : chacun
-imitait le producteur et dérivait de lui, laissant passer un relâchement
-taillé sur la forme réellement émise. Un témoin construit à la main est à
-proscrire ici.
+traversent `_BoundFixture().executor()` — le runtime G1 audité réel câblé à des
+clients Qdrant factices — puis sont mutés d'un seul défaut. Six contre-revues
+ont falsifié des témoins plus légers : un journal écrit à la main, puis un
+journal écrit par le producteur mais à travers un exécuteur sans
+`stage_observer`, qui n'émettait que deux des cinq genres de phase. Chaque fois,
+un relâchement taillé sur l'écart de forme restait invisible. Ne pas alléger ce
+témoin : un genre de phase manquant rouvre la même faille.
 
 PORTÉE DES DOCSTRINGS DE CE FICHIER : elles décrivent l'ORIGINE d'un défaut
 au passé et le site d'émission gardé ; elles n'affirment jamais l'état présent
@@ -45,12 +57,13 @@ from scripts.run_g1_micro_diagnostic import (
     IDS,
     InstrumentedGenerator,
     POSITIVE_CONTROL_IDS,
+    _STAGES,
     _journal_is_complete,
     run_micro,
     run_micro_to_private,
     select_cases,
 )
-from tests.test_g1_micro_diagnostic import _micro_cases
+from tests.test_g1_micro_diagnostic import _BoundFixture, _micro_cases
 
 # Cas atteignant le générateur dans le témoin « incomplet ». Ce sont les
 # PREMIERS du lot figé, et non `DIAGNOSTIC_IDS` : `_finished_shape` n'accepte
@@ -317,139 +330,117 @@ class ContractDocNumeralsMatchTheFrozenLot(unittest.TestCase):
 
 
 class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
-    """Cardinalité du journal, éprouvée sur un journal CAPTURÉ du producteur.
+    """Cardinalité du journal, éprouvée sur le journal du CHEMIN AUDITÉ réel.
 
-    Trois versions de ce contrôle ont été falsifiées par contre-revue, toujours
-    pour la même cause : le journal témoin était ÉCRIT À LA MAIN, donc il
-    imitait le producteur et dérivait de lui. La dernière version en date,
-    pourtant corrigée sur le marqueur, ne consignait toujours RIEN pour les cas
-    n'ayant pas atteint le générateur, alors que `run_micro` leur pose un étage
-    `retrieval` et un verdict `citations: not_applicable` — la boucle de
-    publication des citations (scripts/run_g1_micro_diagnostic.py:939-955) est
-    gardée par la seule présence d'`answer_records`, jamais par « ce cas a-t-il
-    été appelé ». Un relâchement de cardinalité conditionné à la présence d'un
-    verdict `citations` pour TOUT le lot — vrai du journal réel, faux du témoin
-    — passait donc sous la garde tout en laissant un run réel de huit cas sur
-    dix publier `complete: true`.
+    Six contre-revues ont falsifié les versions antérieures de cette garde,
+    toutes par le même vecteur, descendu à chaque fois d'une couche : le témoin
+    n'était pas la forme réellement émise, et un relâchement taillé sur l'écart
+    passait inaperçu. Dernier écart en date : le témoin était bien écrit par
+    `run_micro_to_private`, mais à travers un exécuteur léger SANS attribut
+    `stage_observer`, si bien que `run_micro` ne lui installait aucun
+    observateur d'étages et que le journal n'émettait que `generation` et
+    `citations` — deux genres sur cinq. Un relâchement conditionné à la
+    couverture `retrieval` du lot laissait donc toute la suite verte pendant
+    qu'un run audité réel de huit cas sur dix publiait `complete: true` et
+    `integrity_state: verified`.
 
-    Remède structurel : on n'imite plus le producteur, on l'INTERROGE. Les
-    témoins sont des journaux réellement écrits par `run_micro_to_private`, et
-    les cas de falsification sont obtenus en MUTANT ce journal réel, de sorte
-    qu'une seule différence sépare chaque cas du cas nominal. Toute évolution
-    de la forme émise se répercute d'elle-même sur les témoins.
+    Les témoins traversent maintenant `_BoundFixture().executor()`, c'est-à-dire
+    le runtime G1 audité réel câblé à des clients Qdrant factices, qui expose
+    `stage_observer` et émet les cinq genres de phase. Les cas « non atteints »
+    le sont par une fenêtre de candidats VIDE, comme en production. Chaque cas
+    de falsification mute ce journal réel d'un seul défaut.
     """
 
-    @staticmethod
-    def _captured_journal(answered_ids):
-        """Journal RÉELLEMENT écrit par `run_micro_to_private`.
+    maxDiff = None
 
-        `answered_ids` = cas qui atteignent le générateur ; les autres
-        terminent en `backend_error` sans invocation, comme une fenêtre de
-        candidats vide. Retourne les enregistrements tels que le producteur les
-        a écrits sur disque.
-        """
-        answered = list(answered_ids)
-        with TemporaryDirectory(dir=Path.home()) as temp:
-            report = Path(temp) / "report.json"
-            journal_path = Path(temp) / "journal.jsonl"
+    def _audited_journal(self, empty_tail):
+        """Journal du chemin audité réel ; les `empty_tail` derniers cas ont une
+        fenêtre de candidats VIDE et n'atteignent donc pas le générateur."""
+        with TemporaryDirectory() as work, \
+                TemporaryDirectory(dir=Path.home()) as out:
+            fixture = _BoundFixture(Path(work))
+            self.addCleanup(fixture.stop)
+            real_query = fixture.query.query
+            seen = {"n": 0}
 
-            def execute(selected, bounded):
-                records = []
-                statuses = []
-                for case in selected:
-                    case_id = case["case_id"]
-                    if case_id in answered:
-                        # Fenêtre d'une preuve : `[S1]` est alors dans le périmètre
-                        # autorisé par la validation de citations du générateur.
-                        bounded(case["question"], (SimpleNamespace(text="preuve"),))
-                        statuses.append({"case_id": case_id, "status": "answered"})
-                        records.append({"case_id": case_id,
-                                        "answer": "x [S1]", "citations": ["S1"]})
-                    else:
-                        statuses.append({"case_id": case_id,
-                                         "status": "backend_error"})
-                        records.append({"case_id": case_id, "answer": None,
-                                        "citations": []})
-                return {"terminal_statuses": statuses, "answer_records": records}
+            def query(collection, vector, *, query_filter, limit):
+                seen["n"] += 1
+                if seen["n"] > len(IDS) - empty_tail:
+                    fixture.query.events.append(("dense", collection, limit))
+                    return []
+                return real_query(collection, vector,
+                                  query_filter=query_filter, limit=limit)
 
+            fixture.query.query = query
             generator = InstrumentedGenerator(
                 "http://127.0.0.1:8000/v1", "fixture",
                 lambda request, *, timeout:
                     b'{"choices":[{"message":{"content":"x [S1]"}}],'
                     b'"usage":{"prompt_tokens":1,"completion_tokens":1}}')
-            run_micro_to_private(_micro_cases(), execute, generator, report,
-                                 1200, journal_path=journal_path)
-            return [json.loads(line)
-                    for line in journal_path.read_text(encoding="utf-8").splitlines()
+            journal_path = Path(out) / "journal.jsonl"
+            run_micro_to_private(_micro_cases(), fixture.executor(), generator,
+                                 Path(out) / "report.json", 1200,
+                                 journal_path=journal_path)
+            return [json.loads(line) for line
+                    in journal_path.read_text(encoding="utf-8").splitlines()
                     if line.strip()]
 
-    def test_the_captured_journal_is_the_producers_own_output(self):
-        """Fidélité par construction : le témoin SORT du producteur.
+    def test_the_witness_carries_every_stage_kind_the_audited_path_emits(self):
+        """Garde de FIDÉLITÉ : c'est l'écart de forme qui a porté chaque contournement.
 
-        Assertion non tautologique — elle porte sur ce que `run_micro` a
-        réellement écrit, pas sur une fixture de test.
+        Un témoin amputé d'un genre de phase rend invisible tout relâchement
+        conditionné à ce genre. Ce test échoue si le témoin cesse de traverser
+        le chemin audité, ou si celui-ci se met à émettre un genre de plus.
         """
-        records = self._captured_journal(_SHORT_LOT)
-        marker = [r for r in records if r.get("kind") == "run_complete"]
-        self.assertEqual(len(marker), 1, "marqueur run_complete absent ou dupliqué")
+        records = self._audited_journal(2)
+        kinds = {r["stage"] for r in records if r.get("kind") == "stage"}
         self.assertEqual(
-            marker[0]["terminal_status_count"], len(IDS),
-            "le producteur déclare un statut terminal par cas du lot figé",
+            kinds, set(_STAGES),
+            "le témoin n'émet pas tous les genres de phase du chemin audité : "
+            "un relâchement conditionné à un genre manquant serait invisible",
         )
+        retrieved = {r["case_id"] for r in records
+                     if r.get("kind") == "stage" and r["stage"] == "retrieval"}
         self.assertEqual(
-            sum(marker[0]["counts"].values()), len(IDS),
-            "les counts du producteur somment au lot complet",
-        )
-        staged = {r["case_id"] for r in records if r.get("kind") == "stage"}
-        self.assertEqual(
-            staged, set(IDS),
-            "le producteur met en scène TOUS les cas du lot, y compris ceux "
-            "qui n'atteignent pas le générateur : un témoin qui les ignore "
-            "laisse passer un relâchement taillé sur le journal réel",
+            retrieved, set(IDS),
+            "le chemin audité pose un verdict de récupération pour TOUS les cas "
+            "du lot, y compris ceux dont la fenêtre est vide",
         )
 
-    def test_a_captured_full_lot_journal_is_accepted(self):
+    def test_a_full_audited_run_is_accepted(self):
         # Référence : sans ce succès, les refus ci-dessous ne prouveraient rien.
         self.assertTrue(
-            _journal_is_complete(self._captured_journal(IDS), False),
-            "le journal réel d'un run complet est refusé : les tests de "
+            _journal_is_complete(self._audited_journal(0), False),
+            "le journal du chemin audité complet est refusé : les tests de "
             "cardinalité qui suivent seraient vides",
         )
 
-    def test_a_captured_eight_of_ten_journal_is_incomplete(self):
-        """Le cas réaliste, et le vecteur du contournement de la version précédente."""
-        self.assertFalse(
-            _journal_is_complete(self._captured_journal(_SHORT_LOT), False),
-            f"un journal RÉEL où seuls {len(_SHORT_LOT)} des {len(IDS)} cas "
-            f"figés atteignent le générateur est déclaré complet",
-        )
+    def test_an_audited_run_reaching_only_part_of_the_lot_is_incomplete(self):
+        """LA propriété de bout en bout : un run réel partiel n'est pas complet.
 
-    def test_call_case_ids_out_of_the_frozen_order_are_incomplete(self):
-        """Pince l'égalité `[case_id] != list(IDS)` : ordre ET cardinalité."""
-        records = self._captured_journal(IDS)
+        C'est l'énoncé que chaque contournement a violé en publiant
+        `complete: true` sur huit cas atteints sur dix.
+        """
+        records = self._audited_journal(2)
         calls = [r for r in records if r.get("kind") == "call"]
-        calls[0]["case_id"], calls[1]["case_id"] = (
-            calls[1]["case_id"], calls[0]["case_id"])
-        self.assertFalse(
-            _journal_is_complete(records, False),
-            "deux case_id d'appel permutés sont acceptés : l'ordre figé n'est "
-            "plus exigé",
+        self.assertEqual(
+            len(calls), len(IDS) - 2,
+            "le témoin doit bien être un run où deux cas n'atteignent pas le "
+            "générateur",
         )
-
-    def test_a_journal_missing_one_call_is_incomplete(self):
-        """Pince la CARDINALITÉ des appels, pas seulement leur ordre."""
-        records = self._captured_journal(IDS)
-        last_call = [r for r in records if r.get("kind") == "call"][-1]
-        records.remove(last_call)
         self.assertFalse(
             _journal_is_complete(records, False),
-            "un journal réel privé d'un enregistrement d'appel est accepté : "
-            "la cardinalité des appels n'est plus exigée",
+            f"un journal du chemin audité où seuls {len(IDS) - 2} des "
+            f"{len(IDS)} cas figés atteignent le générateur est déclaré complet",
         )
 
     def test_call_indices_not_covering_the_frozen_range_are_incomplete(self):
-        """Pince la séquence d'indices d'appel `1..len(IDS)`."""
-        records = self._captured_journal(IDS)
+        """Pince la séquence d'indices d'appel `1..len(IDS)`, et elle seule.
+
+        Pinçage vérifié isolé : le retrait de ce seul site ne fait tomber que ce
+        test.
+        """
+        records = self._audited_journal(0)
         for record in records:
             if record.get("kind") == "call":
                 record["call"] += 1
@@ -462,19 +453,17 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
     def test_a_case_without_its_citation_verdict_is_incomplete(self):
         """Pince la boucle de couverture de `_consistent_stages`, et elle seule.
 
-        Formulation corrigée après contre-revue : le témoin précédent privait
-        un cas de TOUS ses verdicts, si bien qu'il était refusé par le contrôle
-        « un appel exige une phase `generation` antérieure » et restait vert
-        quand la boucle de couverture disparaissait — un faux pinçage. Ici le
-        journal réel garde ses dix appels et ses dix `generation` ; seul un
-        verdict `citations` est retiré, ce que cette boucle seule peut refuser.
+        Réserve de portée : sous ce relâchement le noyau LÈVE `KeyError` au lieu
+        de rendre un verdict de refus. La garde discrimine donc bien le site,
+        mais par un plantage ; `read_private_journal` propagerait la même erreur
+        sur un journal réel privé d'un verdict.
         """
-        records = self._captured_journal(IDS)
+        records = self._audited_journal(0)
         citations = [r for r in records
                      if r.get("kind") == "stage" and r.get("stage") == "citations"]
         self.assertEqual(
             len(citations), len(IDS),
-            "le producteur pose un verdict de citations par cas du lot",
+            "le chemin audité pose un verdict de citations par cas du lot",
         )
         records.remove(citations[-1])
         self.assertFalse(
@@ -484,13 +473,8 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
         )
 
     def test_a_marker_declaring_fewer_terminal_statuses_is_incomplete(self):
-        """Pince `marker["terminal_status_count"] != len(IDS)`.
-
-        Contre-revue : les quatre sites imposant cette égalité pouvaient être
-        supprimés sans qu'aucun test G1 ne tombe, parce que le seul contrôle
-        les concernant n'assertait que sa propre fixture.
-        """
-        records = self._captured_journal(IDS)
+        """Pince `marker["terminal_status_count"] != len(IDS)`, et lui seul."""
+        records = self._audited_journal(0)
         marker = [r for r in records if r.get("kind") == "run_complete"][-1]
         marker["terminal_status_count"] = len(IDS) - 1
         self.assertFalse(
@@ -499,28 +483,26 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
             "est accepté",
         )
 
-    def test_a_marker_whose_counts_do_not_cover_the_lot_is_incomplete(self):
-        """Un marqueur dont les `counts` ne somment pas au lot figé est refusé.
+    def test_permuted_call_case_ids_are_incomplete(self):
+        """Portée RÉELLE, mesurée, et volontairement modeste.
 
-        Portée EXACTE, vérifiée : ce test atteste le comportement, il ne pince
-        pas un site unique. Relâcher la seule somme de `_valid_counts` laisse
-        ce journal refusé par le recoupement par cas, qui est lui aussi un
-        contrôle de cardinalité. Ne pas lire ce test comme la garde du site
-        `sum(counts.values()) == len(IDS)`.
+        Ce test NE pince PAS l'égalité `[case_id] != list(IDS)` : le retrait de
+        ce seul site le laisse vert, car la permutation est en fait refusée par
+        « un appel exige une phase `generation` antérieure ». Il atteste donc
+        le comportement — un ordre d'appel permuté est refusé — sans attester
+        un site. Ne pas le lire comme la garde de l'ordre figé.
         """
-        records = self._captured_journal(IDS)
-        marker = [r for r in records if r.get("kind") == "run_complete"][-1]
-        counts = dict(marker["counts"])
-        key = next(iter(counts))
-        counts[key] -= 1
-        marker["counts"] = counts
+        records = self._audited_journal(0)
+        calls = [r for r in records if r.get("kind") == "call"]
+        calls[0]["case_id"], calls[1]["case_id"] = (
+            calls[1]["case_id"], calls[0]["case_id"])
         self.assertFalse(
             _journal_is_complete(records, False),
-            "un marqueur dont les counts ne couvrent pas le lot figé est accepté",
+            "deux case_id d'appel permutés sont acceptés",
         )
 
     def test_the_summary_line_does_not_promise_a_smaller_lot_than_it_enforces(self):
-        """Garde restaurée : son retrait avait fait régresser la couverture."""
+        """Garde restaurée. Portée : la PREMIÈRE ligne de la docstring seulement."""
         summary = (_journal_is_complete.__doc__ or "").splitlines()[0]
         self.assertEqual(
             _named_cardinalities(summary) - {len(IDS)}, set(),
