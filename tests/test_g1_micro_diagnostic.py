@@ -1,4 +1,10 @@
-"""CPU-only safety tests for the exploratory eight-case G1 diagnostic."""
+"""CPU-only safety tests for the exploratory frozen-lot G1 diagnostic.
+
+Cardinalities are derived from `len(IDS)`, never written by hand. Several test
+NAMES still say "eight": they are kept verbatim because the counter-review
+matrices of this PR cite them, and renaming them would break that traceability.
+The lot holds `len(IDS)` cases; the names are historical identifiers.
+"""
 from dataclasses import asdict, replace
 import hashlib
 import json
@@ -31,7 +37,7 @@ from tests.test_g1_audited_candidate_window import (
 
 
 def _micro_cases():
-    """The eight predeclared IDs carried by real evaluation-v2 shaped cases."""
+    """The predeclared `IDS` carried by real evaluation-v2 shaped cases."""
     cases = []
     for case_id in IDS:
         case = dict(_answerable_case())
@@ -198,7 +204,7 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
                     self.executor(**forbidden)
 
     def test_an_executor_that_never_calls_the_generator_leaves_an_incomplete_journal(self):
-        """Eight fabricated `answered` statuses are not eight observed cases."""
+        """Fabricated `answered` statuses are not observed cases."""
         journal, path = self.private_journal()
         cases = _micro_cases()
 
@@ -864,7 +870,7 @@ class MicroDiagnosticTests(unittest.TestCase):
 
     def test_completed_private_report_and_public_stdout_are_separate(self):
         def execute(cases, generator):
-            # A COMPLETE run: the eight cases each reach the generator, so the
+            # A COMPLETE run: every frozen case reaches the generator, so the
             # report's derived `complete` is earned rather than asserted. The
             # records stay aligned on the frozen case order — a short or
             # misaligned `answer_records` must fail the run, not disarm a check.
@@ -893,7 +899,7 @@ class MicroDiagnosticTests(unittest.TestCase):
 
         The report then has no right to call itself complete: completeness is
         DERIVED from the observed per-case stages, never asserted, so an
-        executor that publishes eight answers without any citation evidence
+        executor that publishes an answer per case without citation evidence
         yields `complete=False` instead of a silently trusted summary.
         """
         def execute(cases, generator):

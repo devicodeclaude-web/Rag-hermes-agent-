@@ -57,13 +57,16 @@ _ANY_NUMERAL.update({
 
 
 def _named_cardinalities(text: str) -> set[int]:
-    """Cardinalités de 2 à 12 nommées dans `text`, en mots FR/EN ou en chiffres.
+    """Cardinalités > 1 nommées dans `text` : TOUT entier en chiffres, et les
+    mots FR/EN de la table bornée 2..12.
 
-    Volontairement borné et sans la valeur 1 : « un »/« one » sont des
-    distributifs (« one per frozen case ») et produiraient des faux positifs.
-    Un numéral hors de cette table n'est pas détecté — les gardes qui comptent
-    sur elle exigent donc en plus la PRÉSENCE de `len(IDS)`, ce qui fait
-    échouer un énoncé dont tous les numéraux sont inconnus.
+    Périmètre asymétrique et assumé. Les chiffres sont détectés sans borne ;
+    les mots, eux, seulement s'ils figurent dans `_ANY_NUMERAL`, donc un mot
+    comme « vingt » passe inaperçu. La valeur 1 est exclue des deux branches
+    car « un »/« one » sont des distributifs (« one per frozen case ») et
+    produiraient des faux positifs sur de la prose exacte. Les gardes qui
+    utilisent cette fonction exigent EN PLUS la présence de `len(IDS)`, ce qui
+    fait échouer un énoncé dont tous les numéraux lui sont inconnus.
     """
     found = {int(token) for token in re.findall(r"\b\d+\b", text)
              if int(token) > 1}
@@ -146,6 +149,44 @@ class PreflightDocAnnouncesTheRealLotSize(unittest.TestCase):
         )
 
 
+class EveryLotAnnouncementOfTheDocsIsGuarded(unittest.TestCase):
+    """Toute phrase des docs qui CHIFFRE ou NOMME le lot doit être liée au code.
+
+    Bloquant de contre-revue : la garde du prévol ne couvrait qu'une phrase
+    d'annonce, alors que deux autres chiffrent ou nomment le lot figé dans les
+    mêmes documents. Les falsifier rejouait le premier NO-GO sans bruit.
+    """
+
+    def test_the_second_lot_size_sentence_of_the_preflight_is_guarded(self):
+        text = _PREFLIGHT_DOC.read_text(encoding="utf-8")
+        match = re.search(r"protocole\n?\s*DRAFT, (\w+) cas choisis sur des résultats historiques", text)
+        self.assertIsNotNone(
+            match, "seconde phrase de taille du lot introuvable dans le prévol")
+        word = match.group(1)
+        self.assertIn(word, _FRENCH_NUMERALS, f"numéral inconnu : {word!r}")
+        self.assertEqual(
+            _FRENCH_NUMERALS[word], len(IDS),
+            f"le prévol annonce {word!r} cas alors que le code en gèle {len(IDS)}",
+        )
+
+    def test_the_positive_control_ids_named_by_both_docs_match_the_code(self):
+        for document in (_PREFLIGHT_DOC, _CONTRACT_DOC):
+            with self.subTest(document=document.name):
+                text = document.read_text(encoding="utf-8")
+                named = re.findall(r"`(m-[0-9]+-[a-z]+)`", text)
+                for case_id in POSITIVE_CONTROL_IDS:
+                    self.assertIn(
+                        case_id, named,
+                        f"{document.name} ne nomme pas le témoin positif {case_id}",
+                    )
+                strangers = [case_id for case_id in named if case_id not in IDS]
+                self.assertEqual(
+                    strangers, [],
+                    f"{document.name} nomme des case_id absents du lot figé : "
+                    f"{strangers}",
+                )
+
+
 class OperatorFacingCardinalityMessagesAreTruthful(unittest.TestCase):
     """Un message d'opérateur ne doit nommer QUE la cardinalité appliquée.
 
@@ -217,62 +258,113 @@ class ContractDocNumeralsMatchTheFrozenLot(unittest.TestCase):
 
 
 class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
-    """Contrôle comportemental DISCRIMINANT de la cardinalité du journal.
+    """Cardinalité du journal : témoin PRODUCTIBLE, et chaque site pincé à part.
 
-    Une contre-revue a montré que la version précédente de ce contrôle était
-    VIDE : son journal témoin était rejeté pour un vice de forme (phase
-    `generation` absente avant l'enregistrement d'appel, indices de phase non
-    contigus), pas pour sa cardinalité — le même journal sur les DIX cas était
-    refusé lui aussi, donc l'assertion serait restée verte si la fonction
-    avait cessé d'exiger `len(IDS)`.
+    Deux versions précédentes de ce contrôle ont été falsifiées par contre-revue.
+    La première construisait un journal rejeté pour un vice de forme. La seconde
+    le rejetait pour l'arithmétique de ses `counts` : son marqueur portait
+    `terminal_status_count=8`, une forme que `run_micro` n'écrit JAMAIS — il pose
+    toujours `terminal_status_count=len(terminal)=len(IDS)` et des `counts`
+    dérivés des statuts terminaux (scripts/run_g1_micro_diagnostic.py:998). Le
+    journal réaliste d'un run où seuls huit cas atteignent le générateur porte
+    donc dix statuts déclarés et des `counts` sommant à dix, et c'était
+    précisément la forme jamais soumise à la garde.
 
-    La paire ci-dessous est discriminante par construction : le MÊME
-    constructeur produit un journal accepté sur le lot complet et refusé sur
-    le seul sous-ensemble diagnostiqué. Le succès sur dix prouve que la forme
-    est valide, donc que le refus sur huit est bien imputable au nombre.
+    Ici le témoin est la forme PRODUCTIBLE, et les trois sites structurels de
+    cardinalité sont pincés séparément à partir d'un journal complet valide, de
+    sorte qu'une seule différence sépare chaque cas de test du cas nominal.
     """
 
     @staticmethod
-    def _well_formed_journal(case_ids):
-        """Journal valide pour `case_ids` : phases avant appel, indices contigus."""
+    def _journal(cases_with_calls, *, case_order=None, call_indices=None,
+                 staged=None):
+        """Journal à la forme du producteur : le marqueur déclare TOUT le lot.
+
+        `cases_with_calls` = cas ayant atteint le générateur. `case_order`,
+        `call_indices` et `staged` permettent de falsifier UN site à la fois.
+        """
+        cases_with_calls = list(cases_with_calls)
+        order = list(case_order if case_order is not None else cases_with_calls)
+        indices = list(call_indices if call_indices is not None
+                       else range(1, len(order) + 1))
+        staged = list(staged if staged is not None else cases_with_calls)
         records = []
         stage_index = 0
-        for position, case_id in enumerate(case_ids, 1):
+        for case_id in staged:
             for stage in ("generation", "citations"):
                 stage_index += 1
                 records.append({"kind": "stage", "case_id": case_id,
                                 "call": stage_index, "stage": stage,
                                 "status": "ok"})
-            records.append({"kind": "call", "case_id": case_id, "call": position,
-                            "failed": False, "transport_attempts": 1})
+        calls = []
+        for case_id, index in zip(order, indices):
+            calls.append({"kind": "call", "case_id": case_id, "call": index,
+                          "failed": False, "transport_attempts": 1})
+        # Les phases d'un cas doivent précéder son enregistrement d'appel.
+        records = records + calls
+        answered = len(staged)
         records.append({"kind": "run_complete",
-                        "generator_call_count": len(case_ids),
-                        "terminal_status_count": len(case_ids),
-                        "counts": {"answered": len(case_ids)}})
+                        "generator_call_count": len(calls),
+                        "terminal_status_count": len(IDS),
+                        "counts": {"answered": answered,
+                                   "backend_error": len(IDS) - answered}})
         return records
 
-    def test_the_witness_journal_shape_is_accepted_on_the_full_frozen_lot(self):
-        # Sans ce succès, le refus du sous-ensemble ne prouverait rien.
-        self.assertTrue(
-            _journal_is_complete(self._well_formed_journal(IDS), False),
-            "le journal témoin est mal formé : le test de cardinalité qui suit "
-            "serait vide, comme l'a montré la contre-revue",
-        )
-
-    def test_a_journal_covering_only_the_diagnostic_subset_is_incomplete(self):
-        self.assertFalse(
-            _journal_is_complete(self._well_formed_journal(DIAGNOSTIC_IDS), False),
-            f"un journal par ailleurs valide couvrant {len(DIAGNOSTIC_IDS)} cas "
-            f"est déclaré complet alors que le lot en compte {len(IDS)}",
-        )
-
-    def test_the_summary_line_does_not_promise_a_smaller_lot_than_it_enforces(self):
-        summary = (_journal_is_complete.__doc__ or "").splitlines()[0]
-        named = _named_cardinalities(summary)
+    def test_the_witness_marker_is_the_one_the_producer_actually_writes(self):
+        """Sans cette fidélité, le refus testé plus bas viserait un journal impossible."""
+        marker = self._journal(DIAGNOSTIC_IDS)[-1]
         self.assertEqual(
-            named - {len(IDS)}, set(),
-            "la ligne de résumé de _journal_is_complete nomme une cardinalité "
-            f"que la fonction n'applique pas : {summary!r}",
+            marker["terminal_status_count"], len(IDS),
+            "run_micro pose terminal_status_count = len(terminal) = len(IDS) "
+            "même quand moins de cas atteignent le générateur",
+        )
+        self.assertEqual(
+            sum(marker["counts"].values()), len(IDS),
+            "les counts du producteur somment toujours au lot complet",
+        )
+
+    def test_a_complete_full_lot_journal_is_accepted(self):
+        # Référence : sans ce succès, les refus ci-dessous ne prouveraient rien.
+        self.assertTrue(
+            _journal_is_complete(self._journal(IDS), False),
+            "le journal témoin du lot complet est refusé : les tests de "
+            "cardinalité qui suivent seraient vides",
+        )
+
+    def test_a_producible_journal_covering_only_the_diagnostic_subset_is_incomplete(self):
+        """Le cas réaliste : dix statuts déclarés, huit cas seulement au générateur."""
+        self.assertFalse(
+            _journal_is_complete(self._journal(DIAGNOSTIC_IDS), False),
+            f"un journal à la forme du producteur ne couvrant que "
+            f"{len(DIAGNOSTIC_IDS)} cas est déclaré complet alors que le lot "
+            f"en compte {len(IDS)}",
+        )
+
+    def test_call_case_ids_out_of_the_frozen_order_are_incomplete(self):
+        """Pince la comparaison `[case_id] != list(IDS)`."""
+        swapped = list(IDS)
+        swapped[0], swapped[1] = swapped[1], swapped[0]
+        self.assertFalse(
+            _journal_is_complete(self._journal(IDS, case_order=swapped), False),
+            "deux case_id permutés sont acceptés : l'ordre figé n'est plus exigé",
+        )
+
+    def test_call_indices_not_covering_the_frozen_range_are_incomplete(self):
+        """Pince la comparaison des indices d'appel `1..len(IDS)`."""
+        shifted = [index + 1 for index in range(1, len(IDS) + 1)]
+        self.assertFalse(
+            _journal_is_complete(self._journal(IDS, call_indices=shifted), False),
+            "des indices d'appel décalés sont acceptés : la séquence complète "
+            "n'est plus exigée",
+        )
+
+    def test_a_case_without_its_stage_verdicts_is_incomplete(self):
+        """Pince la boucle de `_consistent_stages` qui exige chaque cas de `IDS`."""
+        self.assertFalse(
+            _journal_is_complete(
+                self._journal(IDS, staged=list(IDS)[:-1]), False),
+            "un cas privé de ses verdicts de phase est accepté : la couverture "
+            "de tout le lot n'est plus exigée",
         )
 
 

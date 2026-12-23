@@ -156,8 +156,11 @@ réponse pour un cas dont le générateur avait refusé ses propres citations, l
 **échoue fermé** au lieu de produire un résumé contradictoire. Ce contrôle est
 **indépendant du champ optionnel `answer_records`** : il compare le verdict
 témoigné au seam au statut terminal de chaque cas, qu'un `answer_records` soit
-rendu ou non, et un `answer_records` absent, de longueur autre que celle du lot ou désaligné fait
-échouer le run. Une panne observée au seam reste au dénominateur : elle n'est
+rendu ou non. Un `answer_records` ABSENT est licite : le run aboutit, mais sans
+témoignage de citations il reste `complete=false`. En revanche un
+`answer_records` PRÉSENT et mal formé — qui n'est pas une liste, ou dont la
+longueur diffère de celle du lot — fait échouer le run, au lieu de désarmer
+silencieusement le croisement ci-dessus. Une panne observée au seam reste au dénominateur : elle n'est
 jamais republiée en réponse, ni recodée en abstention.
 
 **Le marqueur `run_complete` est une déclaration, pas une preuve.**
