@@ -1017,6 +1017,11 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
                 raise ValueError("written journal contradicts the observed run")
             result["private"]["integrity_state"] = "verified"
             result["public"]["integrity_state"] = "verified"
+            # Close the writer BEFORE committing the report. A close error
+            # after publication would otherwise return failure while leaving
+            # a final report visible; a pre-commit error leaves only the
+            # already-fsynced journal as partial evidence.
+            journal.close()
         # Never leave a published report if the journal check fails.
         _publish_private_report(private_path, (json.dumps(result["private"], ensure_ascii=False,
                                                sort_keys=True, allow_nan=False) + "\n").encode("utf-8"))

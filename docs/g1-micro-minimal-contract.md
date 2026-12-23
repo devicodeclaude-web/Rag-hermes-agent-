@@ -156,3 +156,23 @@ solution choisie : ils restent archivés, avec ces décisions explicites, et
 leurs équivalents actifs se trouvent dans
 `tests/test_g1_micro_minimal_second_review_red.py`. Aucune garantie de
 confidentialité, d'ACL, de provenance ni d'observation n'est réduite.
+
+## Troisième contre-revue du contrat réduit
+
+Au SHA `ee91ffbcd6056c869af145e094643b27c82cdd51`, une nouvelle revue
+indépendante a trouvé un NO-GO sur le vrai chemin audité avec doubles CPU : la
+fermeture du **writer du journal**, réalisée dans le `finally` après la
+publication du rapport, pouvait lever alors qu'un rapport final
+`integrity_state=verified` existait déjà. Test RED original conservé intact
+dans `docs/g1-micro-third-minimal-review-historical-red.py` (commit local
+`f774e0c36b208713a1f4f8017f9b93d5d17c39c7`).
+
+La correction déplace `journal.close()` **après** la relecture contrôlée du
+descripteur writer et **avant** la publication finale du rapport. Si cette
+fermeture échoue, seuls les enregistrements déjà fsynqués restent dans le
+journal ; aucun rapport final n'est publié. Le test original accepte cette
+solution (il n'exige pas un callback de fermeture après publication). Un test
+actif supplémentaire `test_writer_close_error_before_report_commit_leaves_no_final_report`
+injecte l'erreur spécifiquement sur le descripteur writer `O_WRONLY` — et non
+sur le lecteur `O_RDONLY` — pour vérifier l'absence de rapport en cas d'échec.
+Le test était RED avant déplacement de la fermeture et GREEN après.
