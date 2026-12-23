@@ -130,6 +130,11 @@ class MinimalBoundPath(unittest.TestCase):
 
 
 class ElementaryJournalForm(unittest.TestCase):
+    def test_le_module_ne_conserve_pas_d_ordre_theorique_mort(self):
+        """Le périmètre réduit ne publie pas une seconde vérité sur le pipeline."""
+        from scripts import run_g1_micro_diagnostic as core
+        self.assertFalse(hasattr(core, "_STAGE_ORDER"), "ordre théorique encore présent")
+
     def setUp(self):
         temp = TemporaryDirectory(dir=Path.home())
         self.addCleanup(temp.cleanup)

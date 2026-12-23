@@ -370,10 +370,6 @@ _REQUIRED_CASE_STAGES = ("generation", "citations")
 # executor-side observer measures retrieval/budget/rerank and nothing else.
 _SEAM_STAGES = frozenset(_REQUIRED_CASE_STAGES)
 _OBSERVABLE_STAGES = _STAGES - _SEAM_STAGES
-# The single pipeline order a G1 case can traverse. It is the ONLY place the
-# downstream/upstream relation is defined, so the writer, the in-memory check
-# and the journal replay cannot drift apart again.
-_STAGE_ORDER = ("retrieval", "rerank", "budget", "generation", "citations")
 
 
 def _run_is_complete(call_records: Sequence[Mapping[str, object]],
