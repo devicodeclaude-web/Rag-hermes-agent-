@@ -161,9 +161,9 @@ export function App({ service }: Props = {}) {
       setHint('Saisissez une question avant d’envoyer.');
       return;
     }
-    if (busy) {
-      // Un tour est déjà en vol. L'annuler silencieusement ferait disparaître
-      // la question précédente du fil ; on refuse donc, en le disant.
+    // React n'a pas encore publié `turns` lors de deux submit dans la même
+    // tâche : le ref de la requête est le verrou synchrone de réentrance.
+    if (busy || pending.current) {
       setHint('Une réponse simulée est en cours : patientez avant d’envoyer.');
       return;
     }

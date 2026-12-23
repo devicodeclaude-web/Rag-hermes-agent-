@@ -143,11 +143,14 @@ huit rayons partant d'un disque central clair, deux anneaux fins concentriques.
   mesure l'absence de bordure et de fond distinct.
 - Les citations sont **dans** le texte : un marqueur `[n]` de la fixture devient
   un bouton numéroté, à l'endroit exact de l'affirmation, qui ouvre le panneau
-  de sources sur la source correspondante et lui rend le focus à la fermeture.
+  de sources sur la source correspondante (défilée dans la zone visible), et
+  lui rend le focus à la fermeture.
   Un marqueur sans source est rendu en clair, jamais en faux lien.
 - Un seul tour est en vol à la fois. Une seconde question pendant une requête
   est **refusée avec un message**, jamais en silence, et n'annule pas la
-  précédente : annuler ferait disparaître une question du fil.
+  précédente : annuler ferait disparaître une question du fil. Le verrou de
+  réentrance est synchrone, car l'état React n'est pas publié entre deux
+  événements `submit` dans la même tâche JavaScript.
 
 ### États de récupération (v0.2)
 
@@ -185,6 +188,10 @@ huit rayons partant d'un disque central clair, deux anneaux fins concentriques.
   hors champ) : `aria-expanded="false"` doit correspondre à la réalité.
 - Le retour du focus est obligatoire : fermer un panneau rend le focus au
   contrôle qui l'avait ouvert.
+- Sur mobile, le panneau de sources superposé conserve le focus (panneau ou
+  commande de fermeture) jusqu'à sa fermeture ; seule sa liste défile. Son
+  en-tête et la fermeture restent visibles avec la carte ciblée, y compris à
+  390 × 568 px. La carte ne doit pas être seulement surlignée sous le bord.
 - Une commande momentanément indisponible utilise `aria-disabled`, pas
   `disabled` : désactiver un élément focalisé renvoie le focus sur `<body>` et
   l'utilisateur perd sa place.

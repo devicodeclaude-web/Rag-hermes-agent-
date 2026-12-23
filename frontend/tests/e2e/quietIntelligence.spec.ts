@@ -129,6 +129,101 @@ test('une conversation longue reste lisible et sans débordement', async ({ page
   expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1);
 });
 
+test('deux soumissions synchrones ne créent pas de question orpheline', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Votre question' }).fill('Question unique');
+  await page.evaluate(() => {
+    const form = document.querySelector('form.composer');
+    if (!form) throw new Error('composer absent');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  });
+  await expect(page.locator('.turn')).toHaveCount(1);
+  await expect(page.locator('.turn').first().locator('.answer')).toBeVisible();
+  await expect(page.locator('.turn').first()).not.toHaveAttribute('aria-busy', 'true');
+  await ask(page, 'Question suivante');
+  await expect(page.locator('.turn')).toHaveCount(2);
+});
+
+test('une citation mobile amène la source ciblée dans le panneau visible', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 568 });
+  await page.goto('/');
+  for (const [index, question] of ['Première question', 'Deuxième question'].entries()) {
+    await ask(page, question);
+    await expect(page.locator('.turn').nth(index).locator('.answer')).toBeVisible();
+  }
+  await page.getByRole('button', { name: /^Source 3 :/ }).click();
+  const current = page.locator('.sources__card--current');
+  await expect(current).toHaveCount(1);
+  const position = await current.evaluate((card) => {
+    const panel = card.closest('.sources');
+    if (!panel) throw new Error('panneau absent');
+    const item = card.getBoundingClientRect();
+    const viewport = panel.getBoundingClientRect();
+    return { top: item.top, bottom: item.bottom, visibleTop: viewport.top, visibleBottom: viewport.bottom };
+  });
+  expect(position.top).toBeGreaterThanOrEqual(position.visibleTop);
+  expect(position.bottom).toBeLessThanOrEqual(position.visibleBottom);
+});
+
+for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920]) {
+  test(`source 3 et fermeture restent simultanément visibles à ${width} px`, async ({ page }) => {
+    const height = width <= 430 ? 568 : 900;
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    for (const [index, question] of ['Première question', 'Deuxième question'].entries()) {
+      await ask(page, question);
+      await expect(page.locator('.turn').nth(index).locator('.answer')).toBeVisible();
+    }
+    await page.getByRole('button', { name: /^Source 3 :/ }).click();
+    const panel = page.getByRole('complementary', { name: 'Sources de démonstration' });
+    const card = panel.locator('.sources__card--current');
+    const close = panel.getByRole('button', { name: 'Fermer les sources' });
+    await expect(card).toHaveCount(1);
+    await expect(panel).toBeFocused();
+    const geometry = await panel.evaluate((node) => {
+      const bounds = node.getBoundingClientRect();
+      const rect = (selector: string) => {
+        const element = node.querySelector(selector);
+        if (!element) throw new Error(`élément absent : ${selector}`);
+        const box = element.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+      };
+      return { bounds: { top: bounds.top, bottom: bounds.bottom }, card: rect('.sources__card--current'), head: rect('.sources__head'), close: rect('.sources__close'), viewportHeight: innerHeight, viewportWidth: innerWidth };
+    });
+    for (const [name, box] of [['carte', geometry.card], ['en-tête', geometry.head], ['fermeture', geometry.close]] as const) {
+      expect(box.top, `${name} au-dessus du tiroir à ${width} px`).toBeGreaterThanOrEqual(geometry.bounds.top - 1);
+      expect(box.bottom, `${name} sous le tiroir à ${width} px`).toBeLessThanOrEqual(geometry.bounds.bottom + 1);
+      expect(box.top, `${name} hors écran à ${width} px`).toBeGreaterThanOrEqual(-1);
+      expect(box.bottom, `${name} hors écran à ${width} px`).toBeLessThanOrEqual(geometry.viewportHeight + 1);
+      expect(box.left, `${name} hors écran à ${width} px`).toBeGreaterThanOrEqual(-1);
+      expect(box.right, `${name} hors écran à ${width} px`).toBeLessThanOrEqual(geometry.viewportWidth + 1);
+    }
+    expect(geometry.head.bottom, 'la carte ne doit pas recouvrir l’en-tête').toBeLessThanOrEqual(geometry.card.top + 1);
+    await close.focus();
+    await expect(close).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(panel).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Source 3 :/ })).toBeFocused();
+  });
+}
+
+test('le tiroir de sources mobile garde le focus jusqu’à sa fermeture', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 568 });
+  await page.goto('/');
+  await ask(page, 'Citation avec sources');
+  await page.getByRole('button', { name: /^Source 1 :/ }).click();
+  const panel = page.getByRole('complementary', { name: 'Sources de démonstration' });
+  await expect(panel).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Fermer les sources' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  expect(await page.evaluate(() => document.activeElement?.closest('.sources') !== null)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /^Source 1 :/ })).toBeFocused();
+});
+
 test('à fort grossissement, la page ne déborde pas horizontalement', async ({ page }) => {
   // Équivalent d'un zoom navigateur : la page est rendue deux fois plus grande
   // dans le même cadre. WCAG 1.4.10 exige que le contenu reste utilisable sans

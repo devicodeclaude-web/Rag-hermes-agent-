@@ -858,7 +858,7 @@ textarea {
   padding: var(--hermes-space-3);
   border-left: var(--hermes-border-hairline) solid var(--hermes-color-border);
   background: var(--hermes-color-surface);
-  overflow-y: auto;
+  overflow: hidden;
   min-width: 0;
 }
 
@@ -868,9 +868,23 @@ textarea {
 
 .sources__head {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   gap: var(--hermes-space-2);
+}
+
+.sources__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sources__card {
+  flex: none;
 }
 
 .sources__close {

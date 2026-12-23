@@ -275,3 +275,35 @@ Toujours aucun appel réseau externe, aucun adaptateur HTTP, aucune persistance,
 aucune police embarquée, aucune télémétrie, et aucune modification du moteur RAG,
 des ACL, de Qdrant, des tests RAG ou des workflows existants.
 
+## 0.2.1 — 2026-12-22 — Contre-revue d'ingénierie de v0.2
+
+- Deux `submit` synchrones pouvaient créer deux tours, le premier restant en
+  attente après annulation. Le ref de requête bloque désormais la réentrance
+  avant la prochaine publication de l'état React ; le test navigateur reproduit
+  l'orphelin avant correction et vérifie aussi qu'un tour suivant fonctionne.
+- Sur mobile court (390 × 568), la troisième source ciblée était surlignée sous
+  le bord du panneau, donc invisible. Elle est amenée dans la zone défilable à
+  l'ouverture ; le test mesure sa position, et une capture a été examinée.
+- Le tiroir superposé laissait Tab sortir du panneau sur `<body>` ; le clavier
+  reste dans le tiroir jusqu'à fermeture et Échap rend le focus à la citation.
+  Le panneau desktop non superposé ne prend pas ce verrou.
+- La fixture japonaise reste illisible sur ce Chromium local sans police de
+  repli adaptée ; elle n'est pas revendiquée comme prise en charge complète.
+
+## 0.2.2 — 2026-12-23 — Tiroir de sources court et CI frontend
+
+- Une contre-revue du 390 × 568 a montré que `scrollIntoView` rendait la source
+  3 visible en faisant disparaître l'en-tête et la fermeture. Test de régression
+  d'abord rouge ; seule la liste de sources défile désormais, avec l'en-tête
+  hors de la zone défilante. Le même test vérifie la carte, le titre et la
+  fermeture simultanément à 320, 360, 390, 430, 768, 1024, 1440 et 1920 px,
+  puis actionne la fermeture au clavier et vérifie le retour du focus.
+- Captures hors dépôt : huit largeurs × deux thèmes × cinq états, plus le
+  tiroir source 3 en 568 px sur les quatre largeurs mobiles × deux thèmes.
+  Les vues courtes Obsidian/Porcelain et la colonne desktop ont été regardées.
+- Autorisation explicite obtenue pour `.github/workflows/frontend-ui.yml` : CI
+  dédiée aux changements `frontend/` et `docs/ui/`, permissions lecture seule,
+  installation depuis le lockfile, jetons/typage/Vitest/build, puis Playwright
+  et axe. Aucun workflow RAG n'est modifié.
+- Le script personnel `frontend/avant-capture.local.mjs` reste non suivi ; il
+  n'est pas livré. Aucun moteur, donnée, ACL ou appel backend ajouté.

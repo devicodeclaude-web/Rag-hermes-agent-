@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
+import type { KeyboardEvent } from 'react';
 import { useEscapeKey } from '../accessibility/useEscapeKey';
+import { tokens } from '../design-system/tokens';
 import { IconClose } from './icons';
 import type { DemoSource } from '../services/mockConversation';
 
@@ -19,10 +21,28 @@ type Props = {
  */
 export function SourcesPanel({ sources, highlightId, onClose }: Props) {
   const panel = useRef<HTMLElement>(null);
+  const highlightedCard = useRef<HTMLElement>(null);
   useEscapeKey(true, onClose);
   useEffect(() => {
     panel.current?.focus();
   }, []);
+  useEffect(() => {
+    // Ne faire défiler que la liste : le titre et la fermeture restent visibles.
+    const target = highlightedCard.current;
+    if (typeof target?.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' });
+    }
+  }, [highlightId]);
+
+  function keepMobileFocus(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== 'Tab' ||
+        !window.matchMedia(`(max-width: ${tokens.layout.sourcesColumnBreakpointPx - 1}px)`).matches) return;
+    // Le tiroir superposé n'a qu'une commande : fermer. Ne pas laisser Tab
+    // tomber sur <body> ou derrière le voile tant qu'il est ouvert.
+    event.preventDefault();
+    if (event.shiftKey) panel.current?.focus();
+    else panel.current?.querySelector<HTMLButtonElement>('.sources__close')?.focus();
+  }
 
   return (
     <aside
@@ -31,6 +51,7 @@ export function SourcesPanel({ sources, highlightId, onClose }: Props) {
       tabIndex={-1}
       className="sources"
       aria-label="Sources de démonstration"
+      onKeyDown={keepMobileFocus}
     >
       <div className="sources__head">
         <h2>Sources</h2>
@@ -47,24 +68,27 @@ export function SourcesPanel({ sources, highlightId, onClose }: Props) {
           <IconClose />
         </button>
       </div>
-      {sources.map((item, index) => (
-        <article
-          key={item.id}
-          className={`sources__card${item.id === highlightId ? ' sources__card--current' : ''}`}
-        >
-          <h3>
-            {/*
-              Le numéro répète celui de la citation cliquée dans le texte :
-              sans ce repère, l'utilisateur ne sait pas laquelle des trois
-              sources correspond au marqueur qu'il vient d'actionner.
-            */}
-            <span className="sources__index" aria-hidden="true">{index + 1}</span>
-            {item.title}
-          </h3>
-          <p className="sources__label">{item.label}</p>
-          <blockquote>{item.excerpt}</blockquote>
-        </article>
-      ))}
+      <div className="sources__list">
+        {sources.map((item, index) => (
+          <article
+            key={item.id}
+            ref={item.id === highlightId ? highlightedCard : null}
+            className={`sources__card${item.id === highlightId ? ' sources__card--current' : ''}`}
+          >
+            <h3>
+              {/*
+                Le numéro répète celui de la citation cliquée dans le texte :
+                sans ce repère, l'utilisateur ne sait pas laquelle des trois
+                sources correspond au marqueur qu'il vient d'actionner.
+              */}
+              <span className="sources__index" aria-hidden="true">{index + 1}</span>
+              {item.title}
+            </h3>
+            <p className="sources__label">{item.label}</p>
+            <blockquote>{item.excerpt}</blockquote>
+          </article>
+        ))}
+      </div>
     </aside>
   );
 }

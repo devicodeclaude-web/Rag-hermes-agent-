@@ -12,7 +12,7 @@
 import { mkdir } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
-const WIDTHS = [320, 360, 390, 430, 768, 1280, 1920];
+const WIDTHS = [320, 360, 390, 430, 768, 1024, 1440, 1920];
 const THEMES = ['obsidian', 'porcelain'];
 const BASE = process.env.HERMES_E2E_BASE_URL ?? 'http://127.0.0.1:4173';
 const OUT = process.env.HERMES_SHOT_DIR ?? '../docs/ui/captures';
@@ -94,6 +94,22 @@ for (const width of WIDTHS) {
     await latestAnswer.scrollIntoViewIfNeeded();
     await thread.screenshot({ path: `${OUT}/hermes-${width}-${theme}-fil.png` });
     await thread.close();
+
+    // Tiroir court : la troisième source et sa commande de fermeture doivent
+    // apparaître ensemble, dans les deux thèmes, sans défiler l'en-tête.
+    if (width <= 430) {
+      const short = await browser.newPage({ viewport: { width, height: 568 } });
+      await short.goto(BASE);
+      await setTheme(short, theme);
+      for (const [index, question] of ['Première question', 'Deuxième question'].entries()) {
+        await ask(short, question);
+        await short.locator('.turn').nth(index).locator('.answer').waitFor();
+      }
+      await short.getByRole('button', { name: /^Source 3 :/ }).click();
+      await short.getByRole('complementary', { name: 'Sources de démonstration' }).waitFor();
+      await short.screenshot({ path: `${OUT}/hermes-${width}-${theme}-source3-court.png` });
+      await short.close();
+    }
   }
 }
 
