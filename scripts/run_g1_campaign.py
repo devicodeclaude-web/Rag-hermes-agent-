@@ -254,6 +254,7 @@ def execute_g1_campaign(
     top_k: int = 8,
     max_length: int = 512,
     batch_size: int = 1,
+    stage_observer: Callable[[str, str, str, float], None] | None = None,
 ) -> dict[str, object]:
     """Run the bound audited G1 campaign and assemble its report body (no IO).
 
@@ -273,7 +274,7 @@ def execute_g1_campaign(
         manifest=evaluation_manifest, context_for_case=context_for_case, k=k,
         audit_api_key=audit_api_key, query_api_key=query_api_key,
         candidate_limit=candidate_limit, top_k=top_k, max_length=max_length,
-        batch_size=batch_size,
+        batch_size=batch_size, stage_observer=stage_observer,
     )
     campaign_seconds = time.monotonic() - started
     return build_g1_report(

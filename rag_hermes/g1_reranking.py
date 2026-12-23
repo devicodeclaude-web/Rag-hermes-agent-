@@ -7,6 +7,7 @@ that the canonical ACL/provenance barrier already accepted.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -53,6 +54,7 @@ class RerankedCandidateSource:
         top_k: int = 8,
         candidate_limit: int = 20,
         candidate_guard: Callable[[HybridCandidate], None] | None = None,
+        stage_observer: Callable[[str, str, str, float], None] | None = None,
     ) -> None:
         if type(source) is not CanonicalHybridCandidates:
             raise ValueError("canonical candidate source is required")
@@ -78,12 +80,27 @@ class RerankedCandidateSource:
         self._top_k = top_k
         self._candidate_limit = candidate_limit
         self._candidate_guard = candidate_guard
+        self._stage_observer = stage_observer
+
+    def _measure(self, query: str, stage: str, action: Callable[[], Any]) -> Any:
+        start = time.monotonic()
+        status = "error"
+        try:
+            value = action()
+            status = "ok"
+            return value
+        finally:
+            if self._stage_observer is not None:
+                self._stage_observer(query, stage, status, time.monotonic() - start)
 
     def candidates(
         self, query: str, *, context: AuthorizationContext,
     ) -> list[RerankedCandidate]:
-        observed = self._source.candidates(
-            query, context=context, limit=self._candidate_limit,
+        observed = self._measure(
+            query, "retrieval",
+            lambda: self._source.candidates(
+                query, context=context, limit=self._candidate_limit,
+            ),
         )
         if not observed:
             return []
@@ -92,46 +109,41 @@ class RerankedCandidateSource:
             # reaches the tokenizer or model. Not a sandbox for those callables.
             for candidate in observed:
                 self._candidate_guard(candidate)
-        pairs = []
-        for candidate in observed:
-            # Reject over-budget pairs instead of truncating: a silently
-            # truncated passage would be scored on text the citation claims.
-            assert_pair_fits(
-                self._tokenizer, query, candidate.chunk.text,
-                max_length=self._max_length,
-            )
-            pairs.append([query, candidate.chunk.text])
+        def check_budget():
+            pairs = []
+            for candidate in observed:
+                # Reject over-budget pairs instead of truncating.
+                assert_pair_fits(
+                    self._tokenizer, query, candidate.chunk.text,
+                    max_length=self._max_length,
+                )
+                pairs.append([query, candidate.chunk.text])
+            return pairs
+
+        pairs = self._measure(query, "budget", check_budget)
         submitted = tuple(tuple(pair) for pair in pairs)
-        raw = self._reranker.compute_score(
-            pairs, batch_size=self._batch_size, max_length=self._max_length,
-            normalize=True,
-        )
-        # Garde PARTAGÉE avec le chemin service V1 (`rag_hermes.service`) et le
-        # runner de campagne (`retrieval.score_authorized_pairs`) : scalaire
-        # accepté, matérialisation bornée à n+1 (un flux de scores infini ne
-        # doit pas faire boucler la requête), bool/chaînes refusés, scores
-        # exigés FINIS.
-        try:
-            scores = ensure_finite_scores(raw, len(submitted))
-        except RerankerScoreError as exc:
-            raise ValueError("reranker must return exactly one finite score per pair") from exc
-        # Vérifié APRÈS matérialisation et conversion : une sous-classe de Real
-        # dont __float__ muterait les paires serait sinon scorée sur un texte
-        # différent de celui que la citation revendique. Le message garde les
-        # deux formulations (paires mutées / score par paire) : c'est le même
-        # contrat rompu, et les deux sont épinglées par les tests.
-        if tuple(tuple(pair) for pair in pairs) != submitted:
-            raise ValueError(
-                "reranker modified scoring pairs while converting: it must "
-                "return exactly one finite score per pair"
+        def score_pairs():
+            raw = self._reranker.compute_score(
+                pairs, batch_size=self._batch_size, max_length=self._max_length,
+                normalize=True,
             )
-        order = sorted(
-            range(len(observed)),
-            key=lambda index: (-scores[index], observed[index].chunk.chunk_id),
-        )
-        return [
-            RerankedCandidate(
-                observed[index].chunk, scores[index], observed[index].rrf_score,
+            try:
+                scores = ensure_finite_scores(raw, len(submitted))
+            except RerankerScoreError as exc:
+                raise ValueError("reranker must return exactly one finite score per pair") from exc
+            if tuple(tuple(pair) for pair in pairs) != submitted:
+                raise ValueError(
+                    "reranker modified scoring pairs while converting: it must "
+                    "return exactly one finite score per pair"
+                )
+            order = sorted(
+                range(len(observed)),
+                key=lambda index: (-scores[index], observed[index].chunk.chunk_id),
             )
-            for index in order[: self._top_k]
-        ]
+            return [
+                RerankedCandidate(
+                    observed[index].chunk, scores[index], observed[index].rrf_score,
+                )
+                for index in order[: self._top_k]
+            ]
+        return self._measure(query, "rerank", score_pairs)
