@@ -1,4 +1,5 @@
 import { IconPlus } from './icons';
+import { Button } from './Button';
 import { SCREENS, type ScreenId } from '../screens/screens';
 
 type Props = {
@@ -19,10 +20,10 @@ type Props = {
 export function SideNav({ current, onSelect, onNewDiscussion }: Props) {
   return (
     <div className="sidenav">
-      <button type="button" className="button sidenav__new" onClick={onNewDiscussion}>
+      <Button className="sidenav__new" onClick={onNewDiscussion}>
         <IconPlus />
         <span>Nouvelle discussion</span>
-      </button>
+      </Button>
       <nav aria-label="Navigation principale">
         <ul className="sidenav__list">
           {SCREENS.map((screen) => (

@@ -117,6 +117,17 @@ huit rayons partant d'un disque central clair, deux anneaux fins concentriques.
   test navigateur sur toutes les commandes visibles en 390 px. WCAG 2.2 AA exige
   24 × 24 px minimum ; 44 px est notre exigence produit, plus stricte.
 
+### Primitive de bouton (UI-002, première extraction)
+
+`frontend/src/components/Button.tsx` compose les classes existantes `.button`,
+`.button--primary` et `.button--quiet`, puis la classe locale de l'appelant.
+Le composant garde le bouton HTML natif, son ref et ses attributs accessibles ;
+son type est `button` par défaut, `submit` uniquement sur demande. Il ne porte
+aucune logique de requête ou d'état métier. Une commande momentanément
+indisponible reste focalisable via `aria-disabled` : l'appelant garde le refus
+d'action et l'annonce explicative. Les boutons de citation, de navigation et
+de suggestion ont une sémantique ou un dessin spécifique et ne sont pas migrés.
+
 ## 6. Structure
 
 - `header` (bannière) : bascule de navigation (petit écran uniquement), marque

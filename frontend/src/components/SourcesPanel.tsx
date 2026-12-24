@@ -3,6 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { useEscapeKey } from '../accessibility/useEscapeKey';
 import { tokens } from '../design-system/tokens';
 import { IconClose } from './icons';
+import { Button } from './Button';
 import type { DemoSource } from '../services/mockConversation';
 
 type Props = {
@@ -59,14 +60,14 @@ export function SourcesPanel({ sources, highlightId, onClose }: Props) {
           Bouton discret : un bouton plein concurrencerait le titre de la
           colonne, alors qu'il n'est pas l'action principale de la page.
         */}
-        <button
-          type="button"
-          className="button button--quiet sources__close"
+        <Button
+          variant="quiet"
+          className="sources__close"
           aria-label="Fermer les sources"
           onClick={onClose}
         >
           <IconClose />
-        </button>
+        </Button>
       </div>
       <div className="sources__list">
         {sources.map((item, index) => (

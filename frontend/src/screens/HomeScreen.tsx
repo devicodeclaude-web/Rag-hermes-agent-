@@ -1,5 +1,6 @@
 import type { RefObject } from 'react';
 import { AnswerBody } from '../components/AnswerBody';
+import { Button } from '../components/Button';
 import { Composer } from '../components/Composer';
 import { HermesMark } from '../components/HermesMark';
 import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
@@ -115,14 +116,14 @@ export function HomeScreen({
                   Aucun bouton décoratif : une action qui ne fait rien ment.
                 */}
                 <p className="failure__actions">
-                  <button type="button" className="button" aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
+                  <Button aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
                     <IconRetry />
                     <span>Réessayer</span>
-                  </button>
-                  <button type="button" className="button button--quiet" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
+                  </Button>
+                  <Button variant="quiet" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
                     <IconEdit />
                     <span>Reformuler</span>
-                  </button>
+                  </Button>
                 </p>
               </div>
             )}
@@ -132,10 +133,10 @@ export function HomeScreen({
                 <p className="abstention__tag">Abstention</p>
                 <p className="abstention__text">{turn.reply.text}</p>
                 <p className="abstention__actions">
-                  <button type="button" className="button" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
+                  <Button aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
                     <IconEdit />
                     <span>Reformuler</span>
-                  </button>
+                  </Button>
                 </p>
               </div>
             )}

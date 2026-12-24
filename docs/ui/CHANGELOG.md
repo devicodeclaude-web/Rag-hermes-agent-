@@ -307,3 +307,27 @@ des ACL, de Qdrant, des tests RAG ou des workflows existants.
   et axe. Aucun workflow RAG n'est modifié.
 - Le script personnel `frontend/avant-capture.local.mjs` reste non suivi ; il
   n'est pas livré. Aucun moteur, donnée, ACL ou appel backend ajouté.
+
+## 0.2.3 — 2026-12-24 — UI-002, première primitive
+
+- `Button` centralise les variantes visuelles existantes (défaut, primaire,
+  discrète) tout en conservant le bouton HTML natif, les attributs ARIA et les
+  refs. Le type par défaut est `button`, et l'envoi du composer demande
+  explicitement `submit`. L'indisponibilité reste `aria-disabled`, sans perte
+  de focus ; la logique métier reste chez l'appelant.
+- Actions migrées : envoi, menu de scénario, nouvelle discussion, fermeture
+  des sources, réessai et reformulation. Les boutons spécialisés (citations,
+  navigation, suggestions) restent inchangés.
+- Tests écrits avant le composant : import absent (rouge), puis trois tests
+  unitaires verts. `npm run verify` : 73 tests Vitest, typage et build OK ;
+  Playwright : 43/43 OK (premier lancement interrompu par limite de temps
+  après 34 succès ; second lancement complet). Aucun changement de jetons ou
+  de CSS. Captures régénérées hors dépôt : 59 images mobile/tablette avant
+  interruption par temps limite ; trois vues (panne mobile, panneau mobile,
+  accueil tablette) examinées sans régression visuelle majeure.
+- Pas d'API réelle, de réseau applicatif, ni de changement du moteur RAG.
+- Double contre-revue en lecture seule : aucun bloquant ingénierie ou UX.
+  Limites : `aria-disabled` n'empêche pas l'activation dans la primitive (le
+  refus est la responsabilité explicite de l'appelant, couvert pour l'envoi
+  actuel) ; la revue visuelle n'est pas une comparaison pixel à pixel et les
+  réviseurs n'ont pas relancé les tests.

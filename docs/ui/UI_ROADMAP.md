@@ -19,6 +19,10 @@ info-bulle), état vide illustré, micro-interactions, densité de lecture,
 hiérarchie typographique affinée. Réévaluer Radix UI, Motion et Storybook selon
 les critères de l'ADR-001.
 
+En cours : la première extraction est le bouton visuel, sans modification de
+la présentation ni des capacités de démonstration. Les autres primitives,
+l'état vide illustré et la revue complète de UI-002 restent à faire.
+
 ## UI-003 — Branchement réel au moteur, derrière revue de sécurité
 
 `HttpConversationAdapter`, gestion du jeton en mémoire, affichage de

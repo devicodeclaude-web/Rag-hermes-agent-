@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useEscapeKey } from '../accessibility/useEscapeKey';
 import { IconSliders } from './icons';
+import { Button } from './Button';
 import type { DemoScenario } from '../services/mockConversation';
 
 export const SCENARIO_LABELS: Record<DemoScenario, string> = {
@@ -60,10 +61,10 @@ export function ScenarioMenu({ value, onChange }: Props) {
 
   return (
     <div className="scenario">
-      <button
+      <Button
         ref={trigger}
-        type="button"
-        className="button button--quiet scenario__trigger"
+        variant="quiet"
+        className="scenario__trigger"
         aria-expanded={open}
         aria-controls="hermes-scenario-menu"
         onClick={() => (open ? close() : setOpen(true))}
@@ -71,7 +72,7 @@ export function ScenarioMenu({ value, onChange }: Props) {
         <IconSliders />
         <span className="visually-hidden">Scénario de démonstration :</span>
         <span className="scenario__value">{SCENARIO_LABELS[value]}</span>
-      </button>
+      </Button>
       {open && (
         <fieldset
           id="hermes-scenario-menu"

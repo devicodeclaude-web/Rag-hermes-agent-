@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { IconSend } from './icons';
 import { ScenarioMenu } from './ScenarioMenu';
+import { Button } from './Button';
 import { tokens } from '../design-system/tokens';
 import type { DemoScenario } from '../services/mockConversation';
 
@@ -86,14 +87,15 @@ export function Composer({
             porte le focus le renverrait sur <body>, et l'utilisateur clavier
             perdrait sa place. Le clic reste donc actif mais sans effet.
           */}
-          <button
+          <Button
             type="submit"
-            className="button button--primary composer__send"
+            variant="primary"
+            className="composer__send"
             aria-label="Envoyer la question"
             aria-disabled={busy}
           >
             <IconSend />
-          </button>
+          </Button>
         </div>
       </div>
       <p className="composer__legend">Réponses simulées · aucune requête réseau</p>
