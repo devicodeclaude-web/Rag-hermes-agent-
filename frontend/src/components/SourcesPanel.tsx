@@ -62,6 +62,7 @@ export function SourcesPanel({ sources, highlightId, onClose }: Props) {
         */}
         <Button
           variant="quiet"
+          iconOnly
           className="sources__close"
           aria-label="Fermer les sources"
           onClick={onClose}

@@ -37,3 +37,26 @@ describe('Button — primitive de présentation', () => {
     expect(document.activeElement).toBe(button);
   });
 });
+
+describe('Button — cas de l’icône seule', () => {
+  it('porte sa propre classe carrée, composée avec la variante', () => {
+    render(<Button iconOnly variant="quiet" aria-label="Fermer les sources">×</Button>);
+    const button = screen.getByRole('button', { name: 'Fermer les sources' });
+    expect(button.className).toBe('button button--quiet button--icon');
+  });
+
+  it('garde un nom accessible alors qu’aucun texte n’est lisible', () => {
+    render(<Button iconOnly aria-label="Envoyer la question"><svg aria-hidden="true" /></Button>);
+    const button = screen.getByRole('button', { name: 'Envoyer la question' });
+    // Le nom ne vient PAS du contenu : l'icône est décorative.
+    expect(button.textContent?.trim()).toBe('');
+  });
+
+  it('refuse à la compilation une icône seule sans nom accessible', () => {
+    // Un bouton icône sans nom est muet pour un lecteur d'écran. La contrainte
+    // est portée par le TYPE : `tsc --noEmit` échoue si l'erreur attendue
+    // n'existe pas, donc cette ligne est un vrai test, pas un commentaire.
+    // @ts-expect-error — `aria-label` est obligatoire quand `iconOnly` est vrai.
+    render(<Button iconOnly>×</Button>);
+  });
+});

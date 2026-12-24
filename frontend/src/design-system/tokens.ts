@@ -18,8 +18,12 @@ export type ThemeTokens = {
   background: string;
   surface: string;
   surfaceRaised: string;
+  /** Fond d'une commande survolée. Doit rester perceptiblement distinct de `surface`. */
+  surfaceHover: string;
   border: string;
   accent: string;
+  /** Accent survolé : même violet, luminosité décalée. */
+  accentHover: string;
   accentContrast: string;
   text: string;
   muted: string;

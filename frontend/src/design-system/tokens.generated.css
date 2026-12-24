@@ -67,8 +67,10 @@
   --hermes-color-background: #F7F6F2;
   --hermes-color-surface: #FFFFFF;
   --hermes-color-surface-raised: #FFFFFF;
+  --hermes-color-surface-hover: #EFEEE9;
   --hermes-color-border: #E3E2DE;
   --hermes-color-accent: #6552C8;
+  --hermes-color-accent-hover: #5744B0;
   --hermes-color-accent-contrast: #FFFFFF;
   --hermes-color-text: #212229;
   --hermes-color-muted: #646571;
@@ -80,8 +82,10 @@
     --hermes-color-background: #0C0D10;
     --hermes-color-surface: #17191F;
     --hermes-color-surface-raised: #1E2129;
+    --hermes-color-surface-hover: #212430;
     --hermes-color-border: #292C35;
     --hermes-color-accent: #A49AFF;
+    --hermes-color-accent-hover: #B6AEFF;
     --hermes-color-accent-contrast: #0C0D10;
     --hermes-color-text: #F1F2F5;
     --hermes-color-muted: #A5A8B5;
@@ -93,8 +97,10 @@
   --hermes-color-background: #0C0D10;
   --hermes-color-surface: #17191F;
   --hermes-color-surface-raised: #1E2129;
+  --hermes-color-surface-hover: #212430;
   --hermes-color-border: #292C35;
   --hermes-color-accent: #A49AFF;
+  --hermes-color-accent-hover: #B6AEFF;
   --hermes-color-accent-contrast: #0C0D10;
   --hermes-color-text: #F1F2F5;
   --hermes-color-muted: #A5A8B5;
@@ -105,8 +111,10 @@
   --hermes-color-background: #F7F6F2;
   --hermes-color-surface: #FFFFFF;
   --hermes-color-surface-raised: #FFFFFF;
+  --hermes-color-surface-hover: #EFEEE9;
   --hermes-color-border: #E3E2DE;
   --hermes-color-accent: #6552C8;
+  --hermes-color-accent-hover: #5744B0;
   --hermes-color-accent-contrast: #FFFFFF;
   --hermes-color-text: #212229;
   --hermes-color-muted: #646571;

@@ -96,6 +96,9 @@ textarea {
   background: var(--hermes-color-surface);
   color: var(--hermes-color-text);
   cursor: pointer;
+  transition:
+    background-color var(--hermes-motion-fast) ease,
+    border-color var(--hermes-motion-fast) ease;
 }
 
 .button--primary {
@@ -107,6 +110,42 @@ textarea {
 
 .button--quiet {
   background: transparent;
+}
+
+/*
+ * Commande sans texte visible : carrée sur la cible tactile, sans rembourrage
+ * horizontal. Le nom accessible vient de aria-label — le TYPE de Button.tsx
+ * l'impose, car une icône seule ne dit rien à un lecteur d'écran.
+ */
+.button--icon {
+  flex: none;
+  padding: 0;
+}
+
+/*
+ * Retour au survol réservé aux pointeurs fins : sur écran tactile, un style
+ * :hover reste « collé » après le tap et laisse croire qu'une commande est
+ * encore active. Un bouton momentanément indisponible est explicitement
+ * exclu : l'éclairer promettrait une action qui sera refusée.
+ */
+@media (hover: hover) {
+  .button:hover:not([aria-disabled='true']) {
+    background: var(--hermes-color-surface-hover);
+    border-color: var(--hermes-color-border);
+  }
+
+  .button--primary:hover:not([aria-disabled='true']) {
+    background: var(--hermes-color-accent-hover);
+  }
+}
+
+/*
+ * Appui : l'accent prend la bordure, y compris sur la variante discrète qui
+ * n'a pas de fond au repos. Pas de `transform` — un déplacement décalerait la
+ * cible tactile sous le doigt au moment précis où l'utilisateur appuie.
+ */
+.button:active:not([aria-disabled='true']) {
+  border-color: var(--hermes-color-accent);
 }
 
 /*
@@ -730,12 +769,8 @@ textarea {
   padding: var(--hermes-space-1);
 }
 
-/* Bouton d'envoi : carré, 44 x 44, sans libellé visible (nom accessible porté
-   par aria-label) — c'est la commande la plus fréquente du composer. */
-.composer__send {
-  flex: none;
-  padding: 0;
-}
+/* Le carré 44 x 44 et l'absence de rembourrage viennent de `.button--icon` ;
+   il ne reste ici aucune règle propre au composer. */
 
 /*
  * Le contour est retiré du <textarea> brut puis reporté sur son cadre : un
@@ -887,9 +922,9 @@ textarea {
   flex: none;
 }
 
+/* Forme carrée fournie par `.button--icon` ; seule la bordure est neutralisée
+   pour que la fermeture ne concurrence pas le titre de la colonne. */
 .sources__close {
-  flex: none;
-  padding: 0;
   border-color: transparent;
 }
 

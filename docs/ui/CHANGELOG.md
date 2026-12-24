@@ -331,3 +331,75 @@ des ACL, de Qdrant, des tests RAG ou des workflows existants.
   refus est la responsabilité explicite de l'appelant, couvert pour l'envoi
   actuel) ; la revue visuelle n'est pas une comparaison pixel à pixel et les
   réviseurs n'ont pas relancé les tests.
+
+## 0.3.0 — 2026-12-24 — UI-003 « États interactifs des boutons »
+
+Priorité 1 de la directive UI-002 : standardiser les variantes de boutons, les
+icônes et les **états interactifs**.
+
+### Le défaut mesuré avant d'écrire une ligne de code
+
+Aucun bouton n'avait d'état de survol ni d'appui. Mesure du fond réellement
+peint, au repos puis au survol, sur les deux thèmes : identique pour l'envoi,
+« Nouvelle discussion », « Réessayer » et « Reformuler » — cinq commandes sans
+le moindre retour au pointeur. Ce n'était pas un parti pris de sobriété
+documenté, c'était un manque.
+
+### Ajouté
+
+- Deux jetons de couleur par thème : `surfaceHover` (`#212430` / `#EFEEE9`) et
+  `accentHover` (`#B6AEFF` / `#5744B0`). Variation de luminosité du **même**
+  violet minéral ; un test vérifie que la composante bleue reste dominante.
+- Survol sur les trois variantes, appui marqué par la bordure d'accent. La
+  variante discrète prend un fond **opaque** au survol, sans quoi le texte situé
+  dessous transparaîtrait.
+- `Button` gagne `iconOnly` : forme carrée 44 × 44 via `.button--icon`, et un
+  **type** qui exige `aria-label` ou `aria-labelledby`. `composer__send` et
+  `sources__close` n'ont plus de règle de forme propre.
+
+### Décisions de retenue
+
+- `@media (hover: hover)` : pas de survol sur pointeur grossier, où un `:hover`
+  reste collé après le tap.
+- `:not([aria-disabled='true'])` : une commande indisponible ne s'éclaire pas ;
+  l'éclairer promettrait une action qui sera refusée.
+- Aucun `transform` à l'appui : déplacer un bouton décalerait sa cible tactile
+  sous le doigt au moment de l'appui.
+- Transition limitée à `background-color` et `border-color`, neutralisée par
+  `prefers-reduced-motion`.
+
+### Trois défauts trouvés par les tests, pas par relecture
+
+1. **Le générateur de jetons a une liste blanche de couleurs** : ajouter une clé
+   de thème dans `tokens.json` ne suffisait pas, les variables n'étaient pas
+   émises. Le test « expose chaque valeur dans les variables générées » l'a
+   attrapé immédiatement.
+2. **`iconOnly` n'avait pas été appliqué au panneau de sources** alors que
+   l'outil de patch déclarait le fichier modifié. Le test navigateur sur la
+   classe `button--icon` l'a révélé. Leçon : vérifier chaque section d'un patch
+   multi-fichiers, pas seulement la liste des fichiers touchés.
+3. Deux de mes propres tests mesuraient faux : le pointeur restait sur le bouton
+   après le clic précédent (l'état « repos » était déjà l'état survolé), et une
+   couleur était lue **pendant** la transition. Corrigés en retirant le pointeur
+   explicitement, en figeant les transitions pour les mesures de couleur, et en
+   lisant indisponibilité, survol et fond dans une **évaluation atomique** —
+   sans quoi la latence simulée pouvait se terminer entre deux mesures.
+
+### Vérifications
+
+`npm run verify` : jetons, `tsc --noEmit`, **78 tests Vitest**, build — succès.
+Playwright : **49 tests**, tous verts, dont axe sur les deux thèmes. Captures
+avant/après des états de survol générées hors dépôt et **regardées** (sombre et
+clair, envoi, nouvelle discussion, réessayer, reformuler).
+
+Un test unitaire de cas limite de conversation a échoué deux fois pendant que la
+machine était chargée, puis est repassé isolément et dans deux suites complètes
+consécutives : flottement de charge sur un test temporisé, sans rapport avec
+cette tranche. Signalé plutôt que tu.
+
+### Périmètre inchangé
+
+Aucun appel réseau, aucun adaptateur HTTP, aucune persistance, aucune police
+embarquée, aucune télémétrie, aucune modification du moteur RAG, des ACL, de
+Qdrant, des tests RAG ou des workflows. Thèmes, violet minéral, symbole à huit
+rayons, corrections responsive et accessibilité clavier/tactile préservés.

@@ -74,6 +74,16 @@ Ajouts techniques de la tranche UI-001, hors identité d'origine : `surfaceRaise
 `#FFFFFF`) pour le texte posé sur l'accent. Signalés comme écarts dans le
 CHANGELOG.
 
+Ajouts de la tranche UI-003, pour les états interactifs : `surfaceHover`
+(`#212430` / `#EFEEE9`) et `accentHover` (`#B6AEFF` / `#5744B0`). Le survol est
+une variation de LUMINOSITÉ du même violet minéral, jamais un changement de
+teinte ; un test vérifie que la composante bleue y reste dominante. Deux
+contrôles automatisés encadrent ces valeurs : contraste AA sur les paires
+réellement composées au survol, et **écart perceptible mesuré** entre l'état de
+repos et l'état survolé (≥ 1,1:1). Ce second contrôle existe parce que le piège
+est réel : sur Porcelain, `surfaceRaised` vaut exactement `surface`, donc
+réutiliser « raised » pour le survol n'aurait rien changé à l'écran.
+
 Contrastes mesurés par test automatisé (`tests/unit/tokens.test.ts`) : texte sur
 fond, `muted` sur surface et `accent` sur fond sont tous ≥ 4,5:1 dans les deux
 thèmes. Ce contrôle ne couvre pas toutes les combinaisons de l'écran ; il ne vaut
@@ -127,6 +137,36 @@ aucune logique de requête ou d'état métier. Une commande momentanément
 indisponible reste focalisable via `aria-disabled` : l'appelant garde le refus
 d'action et l'annonce explicative. Les boutons de citation, de navigation et
 de suggestion ont une sémantique ou un dessin spécifique et ne sont pas migrés.
+
+### États interactifs des boutons (UI-003)
+
+Avant cette tranche, **aucun** bouton n'avait d'état de survol ni d'appui :
+mesuré sur les deux thèmes, le fond peint au repos et au survol était identique
+pour l'envoi, « Nouvelle discussion », « Réessayer » et « Reformuler ».
+
+- **Survol** : fond `surfaceHover` (variantes défaut et discrète), `accentHover`
+  (variante primaire). La variante discrète, transparente au repos, prend un
+  fond OPAQUE au survol — un fond semi-transparent laisserait passer le texte
+  situé dessous.
+- **Appui** : la bordure passe à l'accent. **Pas de `transform`** : déplacer un
+  bouton décalerait sa cible tactile sous le doigt au moment précis de l'appui.
+- **`@media (hover: hover)`** : le survol n'existe que pour un pointeur fin. Sur
+  écran tactile, un style `:hover` reste « collé » après le tap et ferait croire
+  qu'une commande est encore active.
+- **`:not([aria-disabled='true'])`** : une commande momentanément indisponible
+  ne s'éclaire pas. L'éclairer promettrait une action qui sera refusée.
+- La transition ne porte que sur `background-color` et `border-color`, sur
+  `motion.fastMs`, et la règle globale `prefers-reduced-motion` la ramène à 1 ms.
+
+### Bouton à icône seule (UI-003)
+
+`iconOnly` est un **contrat d'accessibilité**, pas seulement un style : une
+commande sans texte visible est muette pour un lecteur d'écran. Le TYPE de
+`Button` exige donc un `aria-label` (ou `aria-labelledby`) dès que `iconOnly`
+est vrai — l'oubli est une erreur de compilation, vérifiée par un test
+`@ts-expect-error`, pas un défaut à découvrir à l'usage. La classe
+`.button--icon` porte la forme carrée (44 × 44, sans rembourrage horizontal) ;
+`composer__send` et `sources__close` n'ont plus de règle de forme propre.
 
 ## 6. Structure
 

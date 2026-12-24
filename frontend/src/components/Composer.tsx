@@ -90,6 +90,7 @@ export function Composer({
           <Button
             type="submit"
             variant="primary"
+            iconOnly
             className="composer__send"
             aria-label="Envoyer la question"
             aria-disabled={busy}

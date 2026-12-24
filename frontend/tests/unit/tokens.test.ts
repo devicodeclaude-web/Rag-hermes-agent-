@@ -56,6 +56,12 @@ describe('design tokens Quiet Intelligence', () => {
       ['accent', 'background'],
       ['accent', 'surface'],
       ['accentContrast', 'accent'],
+      // États de survol : un fond survolé compose exactement les mêmes textes
+      // que son état de repos. Ne pas les tester laisserait passer un survol
+      // joli mais illisible.
+      ['text', 'surfaceHover'],
+      ['muted', 'surfaceHover'],
+      ['accentContrast', 'accentHover'],
     ];
     const failures: string[] = [];
     for (const [name, theme] of Object.entries(tokens.themes)) {
@@ -65,5 +71,32 @@ describe('design tokens Quiet Intelligence', () => {
       }
     }
     expect(failures).toEqual([]);
+  });
+
+  /**
+   * Un jeton de survol techniquement différent mais imperceptible ne donnerait
+   * aucun retour à l'utilisateur. Le piège est réel : sur Porcelain,
+   * `surfaceRaised` vaut exactement `surface`, donc réutiliser « raised » pour
+   * le survol n'aurait rien changé à l'écran. On exige un écart MESURÉ.
+   */
+  it('rend le survol réellement perceptible dans les deux thèmes', () => {
+    const tooFlat: string[] = [];
+    for (const [name, theme] of Object.entries(tokens.themes)) {
+      const surface = contrastRatio(theme.surface, theme.surfaceHover);
+      const accent = contrastRatio(theme.accent, theme.accentHover);
+      if (surface < 1.1) tooFlat.push(`${name}: surface→surfaceHover = ${surface.toFixed(3)}`);
+      if (accent < 1.1) tooFlat.push(`${name}: accent→accentHover = ${accent.toFixed(3)}`);
+    }
+    expect(tooFlat).toEqual([]);
+  });
+
+  it('garde le violet minéral comme teinte d’accent survolée', () => {
+    // L'identité ne doit pas dériver vers une autre couleur : le survol reste
+    // une variation de luminosité du même violet, bleu dominant sur rouge.
+    for (const [name, theme] of Object.entries(tokens.themes)) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(theme.accentHover.slice(i, i + 2), 16));
+      expect(b, `${name}: accentHover n’est plus à dominante bleue`).toBeGreaterThan(r!);
+      expect(r, `${name}: accentHover n’est plus violet`).toBeGreaterThan(g!);
+    }
   });
 });
