@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, replace
+import hashlib
+from threading import RLock
 from typing import Any, Callable
 
 from .acl import AuthorizationContext, Chunk
@@ -18,10 +21,71 @@ from .retrieval import CanonicalAclSearch, LexicalRetriever, SearchResult
 # Ils restent reexportes ici pour les appelants historiques.
 
 
+class ImportEvidenceError(ValueError):
+    """The configured chunker contradicted the source document (server fault)."""
+
+
 @dataclass(frozen=True)
 class ImportResult:
     document_id: str
     chunk_count: int
+
+
+def _memory_document_snapshot(document: Document) -> tuple[Document, str]:
+    """Freeze the facts used to authorize an in-memory import before chunking."""
+    if type(document) is not Document:
+        raise ValueError("document must be a plain Document")
+    for name in ("document_id", "content", "tenant_id", "visibility", "owner_id", "source_uri", "state"):
+        if type(getattr(document, name)) is not str:
+            raise ValueError(f"document {name} must be a plain string")
+    for name in ("classification", "doc_version", "acl_version"):
+        if type(getattr(document, name)) is not int:
+            raise ValueError(f"document {name} must be a plain integer")
+    for name in ("allowed_groups", "allowed_users"):
+        value = getattr(document, name)
+        if type(value) is not tuple or any(type(item) is not str for item in value):
+            raise ValueError(f"document {name} must be a tuple of plain strings")
+    try:
+        digest = hashlib.sha256(document.content.encode("utf-8")).hexdigest()
+    except UnicodeEncodeError as exc:
+        raise ValueError("document content is not valid UTF-8") from exc
+    return replace(document), digest
+
+
+def _validated_memory_chunks(document: Document, digest: str, chunks: list[Chunk]) -> list[Chunk]:
+    """Do not let an injected chunker write fabricated evidence to the local index."""
+    verified = []
+    seen_ids: set[str] = set()
+    fields = ("document_id", "tenant_id", "visibility", "owner_id", "source_uri",
+              "classification", "doc_version", "acl_version", "allowed_groups", "allowed_users")
+    for chunk in chunks:
+        if type(chunk) is not Chunk:
+            raise ImportEvidenceError("chunk must be a plain Chunk")
+        if any(type(getattr(chunk, name)) is not type(getattr(document, name))
+               or getattr(chunk, name) != getattr(document, name) for name in fields):
+            raise ImportEvidenceError("chunk conflicts with its source document")
+        if any(type(getattr(chunk, name)) is not tuple
+               or any(type(item) is not str for item in getattr(chunk, name))
+               for name in ("allowed_groups", "allowed_users")):
+            raise ImportEvidenceError("chunk ACL must contain plain strings")
+        if any(type(getattr(chunk, name)) is not str for name in
+               ("chunk_id", "text", "source_sha", "content_hash", "section",
+                "tokenizer_name", "tokenizer_revision")):
+            raise ImportEvidenceError("chunk string fields must be plain strings")
+        if any(type(getattr(chunk, name)) is not int for name in
+               ("start_offset", "end_offset", "token_count")):
+            raise ImportEvidenceError("chunk offsets and token count must be plain integers")
+        if (not chunk.chunk_id or chunk.chunk_id in seen_ids
+            or chunk.source_sha != digest
+            or chunk.content_hash not in ("", digest)
+            or not 0 <= chunk.start_offset < chunk.end_offset <= len(document.content)
+            or document.content[chunk.start_offset:chunk.end_offset] != chunk.text):
+            raise ImportEvidenceError("chunk text or provenance does not match its source document")
+        # Chunk is frozen, but an injected callback can still use object.__setattr__.
+        # Store a separate object so later callback mutations cannot alter evidence.
+        verified.append(replace(chunk))
+        seen_ids.add(chunk.chunk_id)
+    return verified
 
 
 class RagService:
@@ -70,6 +134,9 @@ class RagService:
         self._strict_citations = strict_citations
         self._chunks: list[Chunk] = []
         self._document_owners: dict[tuple[str, str], str] = {}
+        # Memory mode only: ownership check, chunking and publication share a
+        # linearization boundary with readers of the in-process snapshot.
+        self._memory_lock = RLock()
 
     def import_document(
         self,
@@ -77,32 +144,54 @@ class RagService:
         *,
         context: AuthorizationContext,
     ) -> ImportResult:
+        # A tombstone is never ingestible, even with an injected chunker or
+        # repository that does not enforce canonical document state itself.
+        # Reject before any callback, owner mutation or index publication.
+        if type(document.state) is not str or document.state != "active":
+            raise ValueError("only an active document can be imported")
         if document.tenant_id != context.tenant_id:
             raise PermissionError("document tenant must match authorization context")
         if document.owner_id != context.user_id:
             raise PermissionError("only the document owner can import it")
         document_key = (document.tenant_id, document.document_id)
-        existing_owner = self._document_owners.get(document_key)
-        if existing_owner is not None and existing_owner != context.user_id:
-            raise PermissionError("only the existing document owner can replace it")
-        chunks = self._chunker(document)
-        if not chunks:
-            raise ValueError("an import must carry at least one passage")
-        if self._repository is not None:
-            result = self._repository.replace_document(document, chunks)
-            self._document_owners[document_key] = document.owner_id
-            return ImportResult(result.document_id, result.chunk_count)
-        self._chunks = [
-            chunk
-            for chunk in self._chunks
-            if not (
-                chunk.document_id == document.document_id
-                and chunk.tenant_id == document.tenant_id
-            )
-        ]
-        self._chunks.extend(chunks)
-        self._document_owners[document_key] = document.owner_id
-        return ImportResult(document.document_id, len(chunks))
+        guard = self._memory_lock if self._repository is None else nullcontext()
+        with guard:
+            existing_owner = self._document_owners.get(document_key)
+            if existing_owner is not None and existing_owner != context.user_id:
+                raise PermissionError("only the existing document owner can replace it")
+            snapshot = digest = None
+            if self._repository is None:
+                snapshot, digest = _memory_document_snapshot(document)
+            try:
+                chunks = self._chunker(document)
+            except (KeyError, TypeError, ValueError) as exc:
+                if self._repository is None:
+                    # Parsed input is valid; a broken injected chunker is a server fault.
+                    raise ImportEvidenceError("chunker failed during import") from exc
+                raise
+            if self._repository is None and type(chunks) is not list:
+                raise ImportEvidenceError("an import must carry a list of passages")
+            if not chunks:
+                if self._repository is None and snapshot is not None and snapshot.content.strip():
+                    raise ImportEvidenceError("chunker produced no passages for a nonempty document")
+                raise ValueError("an import must carry at least one passage")
+            if self._repository is not None:
+                result = self._repository.replace_document(document, chunks)
+                self._document_owners[document_key] = document.owner_id
+                return ImportResult(result.document_id, result.chunk_count)
+            if snapshot is None or digest is None:
+                raise RuntimeError("memory import snapshot is missing")
+            chunks = _validated_memory_chunks(snapshot, digest, chunks)
+            # Construct the complete replacement before a single publication.
+            self._chunks = [
+                chunk for chunk in self._chunks
+                if not (
+                    chunk.document_id == snapshot.document_id
+                    and chunk.tenant_id == snapshot.tenant_id
+                )
+            ] + chunks
+            self._document_owners[document_key] = snapshot.owner_id
+            return ImportResult(snapshot.document_id, len(chunks))
 
     def _search(
         self, question: str, *, context: AuthorizationContext
@@ -110,7 +199,9 @@ class RagService:
         fetch = self._retrieval_k if self._reranker is not None else self._top_k
         if self._repository is not None:
             return self._repository.search(question, context=context, limit=fetch)
-        return LexicalRetriever(self._chunks).search(
+        with self._memory_lock:
+            snapshot = self._chunks
+        return LexicalRetriever(snapshot).search(
             question,
             context=context,
             limit=fetch,

@@ -6,7 +6,7 @@ from typing import Any
 
 from rag_hermes.acl import AuthorizationContext
 from rag_hermes.generator import GenerationError
-from rag_hermes.ingestion import Document, chunk_document_tokens
+from rag_hermes.ingestion import Document, chunk_document, chunk_document_tokens
 from rag_hermes.service import RagService
 
 
@@ -118,6 +118,81 @@ class RagServiceTests(unittest.TestCase):
         self.assertEqual(
             service._document_owners[("alpha", "guide-installation")], "alice"
         )
+
+    def test_memory_import_refuses_forged_chunks_without_erasing_previous_version(self) -> None:
+        original = chunk_document(self.document)[0]
+        variants = {
+            "foreign_tenant": replace(original, tenant_id="beta"),
+            "broader_acl": replace(original, visibility="public"),
+            "foreign_owner": replace(original, owner_id="bob"),
+            "forged_text": replace(original, text="Invented instructions"),
+            "forged_uri": replace(original, source_uri="file:///wrong.md"),
+            "forged_hash": replace(original, source_sha="0" * 64),
+            "invalid_offsets": replace(original, start_offset=-1),
+            "bool_version": replace(original, doc_version=True),
+            "duplicate_id": [original, original],
+        }
+        for name, forged in variants.items():
+            with self.subTest(name=name):
+                batch = forged if isinstance(forged, list) else [forged]
+                service = RagService(chunker=lambda _document: batch)
+                service._chunks = [original]
+                service._document_owners[(self.document.tenant_id, self.document.document_id)] = "alice"
+                with self.assertRaises(ValueError):
+                    service.import_document(self.document, context=self.context)
+                self.assertEqual(service._chunks, [original])
+                self.assertEqual(service._document_owners[("alpha", "guide-installation")], "alice")
+
+    def test_memory_import_refuses_empty_iterable_chunker_before_replacement(self) -> None:
+        def empty_iterator(_document: Document) -> Any:
+            return iter(())
+
+        service = RagService(chunker=empty_iterator)
+        previous = chunk_document(self.document)[0]
+        service._chunks = [previous]
+        with self.assertRaisesRegex(ValueError, "import.*passage"):
+            service.import_document(self.document, context=self.context)
+        self.assertEqual(service._chunks, [previous])
+
+    def test_memory_import_copies_validated_chunks_before_storing(self) -> None:
+        chunk = chunk_document(self.document)[0]
+        service = RagService(chunker=lambda _document: [chunk])
+        service.import_document(self.document, context=self.context)
+        object.__setattr__(chunk, "text", "forged after import")
+        self.assertIn("pipx install hermes-agent", service._chunks[0].text)
+        self.assertNotEqual(service._chunks[0].text, chunk.text)
+
+    def test_memory_import_uses_pre_chunker_owner_snapshot(self) -> None:
+        document = replace(self.document)
+        chunk = chunk_document(document)[0]
+
+        def mutating_chunker(source):
+            object.__setattr__(source, "owner_id", "bob")
+            object.__setattr__(source, "document_id", "other-document")
+            return [chunk]
+
+        service = RagService(chunker=mutating_chunker)
+        service._chunks = [chunk]
+        service.import_document(document, context=self.context)
+        self.assertEqual(service._document_owners[("alpha", "guide-installation")], "alice")
+        self.assertEqual(len(service._chunks), 1)
+
+    def test_memory_chunk_ids_are_not_global_across_documents(self) -> None:
+        def chunker(document):
+            return [replace(chunk_document(document)[0], chunk_id="shared-id")]
+
+        service = RagService(chunker=chunker, top_k=2,
+                             generator=lambda _question, _chunks: "Voir [S1] et [S2].")
+        first = replace(self.document, document_id="first",
+                        content="Hermes installation configuration with pipx.")
+        second = replace(self.document, document_id="second",
+                         content="Hermes installation configuration via config.")
+        service.import_document(first, context=self.context)
+        service.import_document(second, context=self.context)
+        response = service.answer("Hermes installation configuration", context=self.context)
+        self.assertEqual(len(response.citations), 2)
+        self.assertEqual({citation.chunk_id for citation in response.citations}, {"shared-id"})
+        self.assertEqual({citation.document_id for citation in response.citations}, {"first", "second"})
 
     def test_import_then_question_returns_grounded_answer_and_citation(self) -> None:
         service = RagService()
