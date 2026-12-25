@@ -403,3 +403,69 @@ Aucun appel réseau, aucun adaptateur HTTP, aucune persistance, aucune police
 embarquée, aucune télémétrie, aucune modification du moteur RAG, des ACL, de
 Qdrant, des tests RAG ou des workflows. Thèmes, violet minéral, symbole à huit
 rayons, corrections responsive et accessibilité clavier/tactile préservés.
+
+## 0.3.1 — 2026-12-24 — Les tests de survol ne dépendent plus de la machine
+
+La CI a rejeté 0.3.0 : trois tests de survol verts en local, rouges sur le
+runner, sans qu'aucune règle CSS ne soit en cause. Le fond mesuré au repos et
+au survol y était identique, c'est-à-dire que `@media (hover: hover)` ne
+s'appliquait pas du tout.
+
+### Ce qui a été mesuré, et ce qui a été écarté
+
+- **`hover` et `pointer` ne sont pas émulables.** Ni `page.emulateMedia`, ni
+  `Emulation.setEmulatedMedia` par CDP ne les modifient : sur Chromium local,
+  les quatre combinaisons essayées renvoient `hover: hover` sans broncher.
+  Une première tentative de correctif reposait sur CDP ; elle ne changeait
+  strictement rien et son « témoin positif » passait par hasard, le défaut local
+  étant déjà `hover: hover`. Écartée.
+- **La capacité vient du drapeau de lancement.** Playwright ajoute en headless
+  `--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4`.
+  Retiré, le même binaire répond `hover: none` ; inversé, il répond `hover: none`
+  également (le drapeau est « dernier gagnant »). La capacité dépend donc du
+  binaire et de ses drapeaux.
+- **`hasTouch` est la seule commande côté test**, et elle se fixe à la création
+  du contexte : `hasTouch: true` donne `hover: none` + `pointer: coarse`,
+  `isMobile` seul ne change rien.
+
+### Corrigé
+
+- Tout test qui mesure un survol commence par `assertPointer`, qui **vérifie**
+  la capacité réellement annoncée et échoue avec la version du navigateur dans
+  le message. Un environnement sans survol ne peut plus produire un échec
+  inexplicable, ni surtout un **succès vacant** : le test « pas de survol sur
+  pointeur grossier » passait auparavant sur un navigateur où le survol
+  n'existe nulle part, donc aussi avec une interface dépourvue de tout état.
+- Ce test compare désormais deux contextes de **même largeur**, l'un tactile et
+  l'autre non, le contexte à pointeur fin servant de témoin positif obligatoire.
+- Un fond inchangé avait deux causes indiscernables : requête média morte, ou
+  pointeur jamais arrivé sur le bouton. Toute mesure de survol passe désormais
+  par `hoverAndPaint`, qui **vérifie `:hover`** dans la même évaluation que le
+  fond peint et nomme la cause dans son message. Ce garde-fou compte surtout
+  pour le test à pointeur grossier, où un pointeur égaré produirait exactement
+  le résultat attendu, donc un succès vacant.
+- `playwright.config.ts` demande `channel: 'chromium'` quand aucun
+  `HERMES_E2E_CHROMIUM` n'est fourni, pour lancer le navigateur complet plutôt
+  que sa variante allégée.
+
+### Ce qui est prouvé et ce qui reste à confirmer par la CI
+
+Le choix du binaire est **vérifié par lecture du résolveur** de Playwright
+1.66.1 (`getExecutableName`) : sans `channel`, un lancement headless renvoie
+`chromium-headless-shell` ; avec `channel: 'chromium'`, le navigateur complet.
+`npx playwright install chromium` télécharge bien les deux. La CI exécutait donc
+le shell allégé, ce qui n'était pas démontré hier.
+
+Reste non vérifiable en local (ARM, aucun de ces binaires téléchargeable) : que
+ce shell soit bien la raison du `hover` absent. Si l'explication est fausse, le
+garde-fou le dira nommément au prochain passage de CI, avec la version du
+navigateur. Ce qui est acquis dans tous les cas, c'est qu'un vert ne peut plus
+être obtenu sans une capacité de survol réelle ni sans que le pointeur ait
+atteint sa cible.
+
+### Vérifications
+
+Playwright en local : 49 tests, dont les 6 d'états interactifs — succès.
+`npm run verify` : 78 tests Vitest, typage et build — succès. Aucun changement
+de jeton, de CSS ou de composant : ce correctif ne touche que l'outillage de
+test et sa configuration.

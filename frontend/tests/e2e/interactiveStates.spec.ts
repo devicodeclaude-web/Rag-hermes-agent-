@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { ask, setScenario, setTheme } from './helpers';
 
 /**
@@ -9,21 +9,77 @@ import { ask, setScenario, setTheme } from './helpers';
  * identique pour l'envoi, « Nouvelle discussion », « Réessayer » et
  * « Reformuler ». Ces tests verrouillent le retour visuel, et surtout son
  * ABSENCE là où elle est voulue.
+ *
+ * La capacité du pointeur n'est JAMAIS supposée. `hover` et `pointer` ne sont
+ * pas des caractéristiques émulables : ni `page.emulateMedia`, ni
+ * `Emulation.setEmulatedMedia` ne les modifient (mesuré). Elles dépendent du
+ * binaire lancé et de l'option de contexte `hasTouch`, décidée à la création du
+ * contexte. Chaque test qui mesure un survol commence donc par vérifier que le
+ * navigateur annonce bien la capacité attendue.
  */
 
 const THEMES = ['obsidian', 'porcelain'] as const;
 
-async function background(page: import('@playwright/test').Page, selector: string) {
+/**
+ * Garde-fou : le navigateur annonce-t-il réellement la capacité attendue ?
+ *
+ * En headless, ce sont les réglages Blink passés par Playwright
+ * (`--blink-settings=primaryHoverType=2,…`) qui donnent `hover: hover` ; retirer
+ * ce drapeau fait répondre `hover: none` au même binaire (mesuré). La capacité
+ * dépend donc du binaire et de ses drapeaux, pas d'une émulation à chaud.
+ *
+ * Sans ce garde-fou, un environnement qui annonce `hover: none` partout fait
+ * échouer les tests de survol sans dire pourquoi, et rend vacants ceux qui
+ * vérifient l'ABSENCE de survol : ils passeraient même avec une interface
+ * entièrement dépourvue d'états. La version du navigateur est dans le message
+ * parce que le diagnostic commence toujours par « lequel ? ».
+ */
+async function assertPointer(page: Page, expected: 'fin' | 'grossier') {
+  const fine = expected === 'fin';
+  const seen = await page.evaluate(() => ({
+    hover: matchMedia('(hover: hover)').matches,
+    pointer: matchMedia('(pointer: fine)').matches,
+  }));
+  const version = page.context().browser()?.version() ?? 'version inconnue';
+  expect(seen, `le navigateur (${version}) n’annonce pas un pointeur ${expected}`).toEqual({
+    hover: fine,
+    pointer: fine,
+  });
+}
+
+async function background(page: Page, selector: string) {
   return page.locator(selector).first().evaluate((node) => getComputedStyle(node).backgroundColor);
+}
+
+/**
+ * Survole, puis rend le fond peint — en ayant d'abord VÉRIFIÉ que `:hover`
+ * correspond réellement.
+ *
+ * Sans cette vérification, un fond inchangé a deux causes indiscernables : la
+ * règle `@media (hover: hover)` est morte, ou le pointeur n'a jamais atterri sur
+ * le bouton (élément recouvert, défilement, boîte déplacée entre la visée et le
+ * clic). Le message d'échec doit nommer laquelle des deux, sinon le diagnostic
+ * recommence de zéro à chaque passage de CI.
+ */
+async function hoverAndPaint(page: Page, selector: string, label: string) {
+  const target = page.locator(selector).first();
+  await target.hover();
+  const seen = await target.evaluate((node) => ({
+    hovered: node.matches(':hover'),
+    background: getComputedStyle(node).backgroundColor,
+  }));
+  expect(seen.hovered, `${label} : le pointeur n’a pas atterri sur le bouton`).toBe(true);
+  return seen.background;
 }
 
 for (const theme of THEMES) {
   test(`le survol change le fond des trois variantes — ${theme}`, async ({ page }) => {
-    // Transitions neutralisées : la couleur est lue À L'ARRIVÉE, pas au milieu
-    // d'une interpolation. La durée réelle a son propre test plus bas.
-    await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/');
+    // Transitions figées : la couleur est lue À L'ARRIVÉE, jamais au milieu
+    // d'une interpolation. La durée réelle a son propre test plus bas.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await assertPointer(page, 'fin');
     await setTheme(page, theme);
     await setScenario(page, 'error');
     await ask(page, 'Question en panne');
@@ -40,8 +96,7 @@ for (const theme of THEMES) {
       // l'état « repos » mesuré serait déjà l'état survolé.
       await page.mouse.move(0, 0);
       const rest = await background(page, selector);
-      await page.locator(selector).first().hover();
-      const hovered = await background(page, selector);
+      const hovered = await hoverAndPaint(page, selector, `variante ${label} en ${theme}`);
       expect(hovered, `variante ${label} : aucun retour au survol en ${theme}`).not.toBe(rest);
       // Le survol doit rester opaque : un fond semi-transparent laisserait
       // passer le texte du dessous sur le bouton discret.
@@ -51,16 +106,19 @@ for (const theme of THEMES) {
 }
 
 test('un bouton momentanément indisponible ne promet rien au survol', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await assertPointer(page, 'fin');
   // Pendant une requête simulée, l'envoi passe en aria-disabled : il ne doit
   // PAS s'éclairer au survol, sans quoi l'interface promet une action qu'elle
   // refusera. Témoin positif d'abord : au repos, le survol fonctionne.
   const send = page.locator('.composer__send');
   await page.mouse.move(0, 0);
   const idle = await background(page, '.composer__send');
-  await send.hover();
-  expect(await background(page, '.composer__send')).not.toBe(idle);
+  expect(
+    await hoverAndPaint(page, '.composer__send', 'témoin au repos'),
+    'témoin : le survol ne change rien avant même l’indisponibilité',
+  ).not.toBe(idle);
 
   await page.mouse.move(0, 0);
   await page.getByRole('textbox', { name: 'Votre question' }).fill('Question longue');
@@ -100,6 +158,8 @@ test('les boutons à icône seule gardent leur cible tactile et leur nom', async
 });
 
 test('prefers-reduced-motion neutralise la transition de survol', async ({ page }) => {
+  // `prefers-reduced-motion`, LUI, est réellement émulable : c'est une
+  // préférence utilisateur, pas une capacité matérielle du pointeur.
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.goto('/');
   const moving = await page
@@ -109,26 +169,52 @@ test('prefers-reduced-motion neutralise la transition de survol', async ({ page 
   expect(parseFloat(moving)).toBeGreaterThan(0.05);
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.reload();
   const still = await page
     .locator('.composer__send')
     .evaluate((node) => getComputedStyle(node).transitionDuration);
   expect(parseFloat(still)).toBeLessThanOrEqual(0.01);
 });
 
-test('le survol n’est pas appliqué sur un appareil sans pointeur fin', async ({ browser }) => {
+test('le survol n’est pas appliqué sur un appareil sans pointeur fin', async ({ browser }, info) => {
   // Sur écran tactile, un style :hover reste « collé » après le tap. La règle
-  // vit donc derrière @media (hover: hover) ; ici le contexte tactile doit
-  // laisser le fond inchangé.
-  const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
-  const page = await context.newPage();
-  await page.goto('/');
-  const send = page.locator('.composer__send');
-  const rest = await send.evaluate((node) => getComputedStyle(node).backgroundColor);
-  await send.hover();
-  expect(
-    await send.evaluate((node) => getComputedStyle(node).backgroundColor),
-    'le survol s’applique malgré un pointeur grossier',
-  ).toBe(rest);
-  await context.close();
+  // vit donc derrière @media (hover: hover). `hasTouch` est la SEULE commande
+  // de cette capacité, et elle se fixe à la création du contexte : d'où deux
+  // contextes de même largeur plutôt qu'une bascule sur une page existante.
+  // `browser.newContext` n'hérite pas des options du projet : baseURL est
+  // reprise de la configuration plutôt que réécrite en dur ici.
+  const viewport = { width: 390, height: 844 };
+  const baseURL = info.project.use.baseURL;
+
+  async function measure(hasTouch: boolean) {
+    const context = await browser.newContext({ viewport, hasTouch, baseURL, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    try {
+      await page.goto('/');
+      const send = page.locator('.composer__send');
+      await send.waitFor();
+      await assertPointer(page, hasTouch ? 'grossier' : 'fin');
+      // Le pointeur est retiré avant la mesure de repos : sinon « repos »
+      // serait déjà l'état survolé.
+      await page.mouse.move(0, 0);
+      const rest = await background(page, '.composer__send');
+      // Le garde-fou vaut SURTOUT pour le pointeur grossier : un pointeur qui
+      // n'atterrit pas produirait lui aussi un fond inchangé, donc un succès
+      // vacant. `:hover` est une pseudo-classe, pas une requête média : elle
+      // correspond même sur un contexte tactile.
+      const hovered = await hoverAndPaint(page, '.composer__send', `pointeur ${hasTouch ? 'grossier' : 'fin'}`);
+      return { rest, hovered };
+    } finally {
+      await context.close();
+    }
+  }
+
+  // TÉMOIN POSITIF obligatoire, à largeur identique : avec un pointeur fin, le
+  // survol DOIT changer le fond. Sans lui, ce test passerait aussi sur un
+  // navigateur où le survol n'existe nulle part — exactement le faux témoignage
+  // qu'un binaire « headless shell » produirait.
+  const fine = await measure(false);
+  expect(fine.hovered, 'témoin : le survol ne marche pas même en pointeur fin').not.toBe(fine.rest);
+
+  const coarse = await measure(true);
+  expect(coarse.hovered, 'le survol s’applique malgré un pointeur grossier').toBe(coarse.rest);
 });
