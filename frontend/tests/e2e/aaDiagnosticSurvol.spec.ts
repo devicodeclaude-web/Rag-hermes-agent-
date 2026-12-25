@@ -22,6 +22,20 @@ test('SONDE : état réel du survol en CI', async ({ page }) => {
   const avant = await send.evaluate((node) => getComputedStyle(node).backgroundColor);
   await send.hover();
 
+  // Les deux lectures qui décident : immédiatement après le survol, puis après
+  // un frame réellement rendu. Si elles diffèrent, le fond « inchangé » de la CI
+  // n'est pas une règle CSS morte mais une transition de 1 ms lue en cours
+  // d'interpolation, et la vitesse de la machine décide du verdict.
+  const immediat = await send.evaluate((node) => getComputedStyle(node).backgroundColor);
+  const apresFrame = await send.evaluate(
+    (node) =>
+      new Promise<string>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => resolve(getComputedStyle(node).backgroundColor)),
+        );
+      }),
+  );
+
   const releve = await send.evaluate((node) => {
     const questions = [
       '(hover: hover)',
@@ -80,6 +94,8 @@ test('SONDE : état réel du survol en CI', async ({ page }) => {
   });
 
   console.log('SONDE fond avant survol :', avant);
+  console.log('SONDE fond immédiatement après survol :', immediat);
+  console.log('SONDE fond après un frame rendu :', apresFrame);
   console.log('SONDE requêtes média :', JSON.stringify(releve.media, null, 1));
   console.log('SONDE élément :', JSON.stringify(releve.element, null, 1));
   console.log('SONDE feuilles :', JSON.stringify(releve.feuilles, null, 1));

@@ -52,8 +52,31 @@ async function background(page: Page, selector: string) {
 }
 
 /**
- * Survole, puis rend le fond peint — en ayant d'abord VÉRIFIÉ que `:hover`
- * correspond réellement.
+ * Attend qu'un frame soit réellement rendu, DANS la page.
+ *
+ * `prefers-reduced-motion` ne supprime pas la transition : le bloc global de
+ * `base.css` la ramène à `1ms !important`. Une transition de 1 ms reste une
+ * transition, et `getComputedStyle` rend pendant ce temps la valeur
+ * INTERPOLÉE. Lue dans le même frame que le survol, la couleur est donc encore
+ * celle du repos — un faux négatif qui ne dépend que de la vitesse de la
+ * machine : lent, un frame s'intercale et la couleur est arrivée ; rapide, non.
+ * C'est exactement ce qui opposait l'ARM local au runner x86.
+ *
+ * Deux `requestAnimationFrame` plutôt qu'un délai : un délai suppose une durée,
+ * un frame rendu la constate.
+ */
+async function frameRendu(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+}
+
+/**
+ * Survole, laisse la transition arriver, puis rend le fond peint — en ayant
+ * VÉRIFIÉ que `:hover` correspond réellement.
  *
  * Sans cette vérification, un fond inchangé a deux causes indiscernables : la
  * règle `@media (hover: hover)` est morte, ou le pointeur n'a jamais atterri sur
@@ -64,10 +87,19 @@ async function background(page: Page, selector: string) {
 async function hoverAndPaint(page: Page, selector: string, label: string) {
   const target = page.locator(selector).first();
   await target.hover();
-  const seen = await target.evaluate((node) => ({
-    hovered: node.matches(':hover'),
-    background: getComputedStyle(node).backgroundColor,
-  }));
+  const seen = await target.evaluate(
+    (node) =>
+      new Promise<{ hovered: boolean; background: string }>((resolve) => {
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() =>
+            resolve({
+              hovered: node.matches(':hover'),
+              background: getComputedStyle(node).backgroundColor,
+            }),
+          ),
+        );
+      }),
+  );
   expect(seen.hovered, `${label} : le pointeur n’a pas atterri sur le bouton`).toBe(true);
   return seen.background;
 }
@@ -129,6 +161,10 @@ test('un bouton momentanément indisponible ne promet rien au survol', async ({ 
   // Lecture ATOMIQUE : l'indisponibilité, le survol réel et le fond peint sont
   // relevés dans la même évaluation. Les lire séparément laisserait la latence
   // simulée se terminer entre deux mesures et rendrait le verdict douteux.
+  // Le frame rendu vient AVANT le relevé : sans lui, le fond lu serait celui
+  // d'avant le survol, et l'absence d'éclairage serait constatée par pure
+  // paresse du moteur de rendu plutôt que par la règle CSS.
+  await frameRendu(page);
   const state = await send.evaluate((node) => ({
     disabled: node.getAttribute('aria-disabled'),
     hovered: node.matches(':hover'),
