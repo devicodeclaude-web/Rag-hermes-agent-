@@ -18,6 +18,12 @@ const STATUS_LABEL: Record<TurnStatus, string> = {
 const EMPTY_LABEL = 'Conversation vide.';
 
 type Props = {
+  /**
+   * Indisponibilité dérivée par `App`, et par lui seul : c'est la même valeur
+   * qui refuse l'envoi et qui éteint le bouton. Deux dérivations avaient
+   * divergé, et le bouton promettait une action qu'il refusait ensuite.
+   */
+  busy: boolean;
   turns: Turn[];
   /** Message d'aide (question vide, envoi pendant une requête) : pas une panne. */
   hint: string;

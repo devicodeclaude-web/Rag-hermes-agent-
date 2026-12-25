@@ -39,6 +39,7 @@
   --hermes-stroke-icon: 1.6;
   --hermes-stroke-mark-ray: 2.4;
   --hermes-stroke-mark-ring: 0.9;
+  --hermes-motion-instant: 0ms;
   --hermes-motion-fast: 150ms;
   --hermes-motion-normal: 200ms;
   --hermes-motion-slow: 250ms;
@@ -64,6 +65,7 @@
   --hermes-layout-content-max-width: 760px;
   --hermes-layout-nav-width: 248px;
   --hermes-layout-header-height: 64px;
+  --hermes-layout-header-height-mobile: 88px;
   --hermes-color-background: #F7F6F2;
   --hermes-color-surface: #FFFFFF;
   --hermes-color-surface-raised: #FFFFFF;
@@ -74,6 +76,7 @@
   --hermes-color-accent-contrast: #FFFFFF;
   --hermes-color-text: #212229;
   --hermes-color-muted: #646571;
+  --hermes-color-scrim: #2B2A33;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -89,6 +92,7 @@
     --hermes-color-accent-contrast: #0C0D10;
     --hermes-color-text: #F1F2F5;
     --hermes-color-muted: #A5A8B5;
+    --hermes-color-scrim: #05060A;
   }
 }
 
@@ -104,6 +108,7 @@
   --hermes-color-accent-contrast: #0C0D10;
   --hermes-color-text: #F1F2F5;
   --hermes-color-muted: #A5A8B5;
+  --hermes-color-scrim: #05060A;
 }
 
 [data-theme="porcelain"] {
@@ -118,4 +123,5 @@
   --hermes-color-accent-contrast: #FFFFFF;
   --hermes-color-text: #212229;
   --hermes-color-muted: #646571;
+  --hermes-color-scrim: #2B2A33;
 }

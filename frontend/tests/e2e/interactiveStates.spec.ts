@@ -267,3 +267,97 @@ test('le survol n’est pas appliqué sur un appareil sans pointeur fin', async 
   const coarse = await measure(true);
   expect(coarse.hovered, 'le survol s’applique malgré un pointeur grossier').toBe(coarse.rest);
 });
+
+/**
+ * UI-004 — la garde `@media (hover: hover)` protège TOUTES les commandes.
+ *
+ * Elle n'enveloppait que `.button` : cinq autres familles gardaient un survol
+ * collant après un tap, dont la tuile de suggestion qui restait cerclée
+ * d'accent. Le test précédent ne regardait que `.composer__send` — un sélecteur
+ * trop étroit pour protéger la règle qu'il annonçait.
+ */
+const COMMANDES: [string, string, 'backgroundColor' | 'borderColor' | 'color'][] = [
+  ['navigation', '.sidenav__item:not([aria-current="page"])', 'backgroundColor'],
+  ['tuile de suggestion', '.tile', 'borderColor'],
+  ['bouton d’envoi', '.composer__send', 'backgroundColor'],
+  ['déclencheur de scénario', '.scenario__trigger', 'color'],
+];
+
+for (const theme of THEMES) {
+  test(`toutes les commandes répondent au survol sur pointeur fin — ${theme}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await assertPointer(page, 'fin');
+    await setTheme(page, theme);
+
+    for (const [label, selector, propriete] of COMMANDES) {
+      await retirerPointeur(page);
+      const cible = page.locator(selector).first();
+      const repos = await cible.evaluate((node, p) => getComputedStyle(node)[p as 'color'], propriete);
+      await cible.hover();
+      const survol = await cible.evaluate(
+        (node, p) =>
+          new Promise<string>((resolve) => {
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => resolve(getComputedStyle(node)[p as 'color'])),
+            );
+          }),
+        propriete,
+      );
+      expect(survol, `${label} : aucun retour au survol en ${theme}`).not.toBe(repos);
+    }
+  });
+}
+
+test('aucune commande ne garde un survol collant sur pointeur grossier', async ({ browser }, info) => {
+  // Sur écran tactile, un :hover hors garde reste peint après le tap et désigne
+  // une commande déjà consommée. Chaque famille est vérifiée, pas seulement
+  // l'envoi : c'est l'étroitesse du sélecteur qui avait laissé passer le défaut.
+  const baseURL = info.project.use.baseURL;
+  const viewport = { width: 1280, height: 900 };
+
+  async function releve(hasTouch: boolean) {
+    const context = await browser.newContext({ viewport, hasTouch, baseURL, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    try {
+      await page.goto('/');
+      await page.locator('.composer__send').waitFor();
+      await assertPointer(page, hasTouch ? 'grossier' : 'fin');
+      const mesures: Record<string, { repos: string; survol: string }> = {};
+      for (const [label, selector, propriete] of COMMANDES) {
+        await page.mouse.move(0, 0);
+        const cible = page.locator(selector).first();
+        const repos = await cible.evaluate(
+          (node, p) =>
+            new Promise<string>((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => r(getComputedStyle(node)[p as 'color'])))),
+          propriete,
+        );
+        await cible.hover();
+        const survol = await cible.evaluate(
+          (node, p) =>
+            new Promise<string>((r) =>
+              requestAnimationFrame(() => requestAnimationFrame(() => r(getComputedStyle(node)[p as 'color'])))),
+          propriete,
+        );
+        mesures[label] = { repos, survol };
+      }
+      return mesures;
+    } finally {
+      await context.close();
+    }
+  }
+
+  // TÉMOIN POSITIF à largeur identique : sur pointeur fin, chaque commande DOIT
+  // réagir. Sans lui, un survol mort partout ferait passer ce test.
+  const fin = await releve(false);
+  for (const [label, { repos, survol }] of Object.entries(fin)) {
+    expect(survol, `témoin : ${label} ne réagit pas même en pointeur fin`).not.toBe(repos);
+  }
+
+  const grossier = await releve(true);
+  for (const [label, { repos, survol }] of Object.entries(grossier)) {
+    expect(survol, `${label} : survol appliqué malgré un pointeur grossier`).toBe(repos);
+  }
+});

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../src/App';
+import { createMockConversationService } from '../../src/services/mockConversation';
 
 afterEach(cleanup);
 
@@ -75,12 +76,23 @@ describe('Hermes UI-001', () => {
   });
 
   it('une nouvelle discussion annule la réponse en cours et efface le tour', async () => {
-    render(<App />);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: 'Question' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
+    // Latence INJECTÉE à zéro, au lieu d'une attente fixe de 600 ms calée sur
+    // les 480 ms du service réel. Un délai suppose une durée ; ici la réponse
+    // est prête immédiatement, donc si l'annulation ne la retenait pas, elle
+    // s'afficherait. Le CHANGELOG 0.3.0 impute déjà un flottement à ce délai.
+    render(<App service={createMockConversationService(0)} />);
+    const poser = (texte: string) => {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: texte } });
+      fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
+    };
+
+    // TÉMOIN POSITIF : sans annulation, la réponse arrive bien à l'écran.
+    poser('Première question');
+    await waitFor(() => expect(screen.getByText(/Réponse de démonstration/)).toBeTruthy());
+
+    poser('Deuxième question');
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }));
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(screen.getByRole('status').textContent).toContain('Conversation vide');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Conversation vide'));
     expect(screen.queryByText(/Réponse de démonstration/)).toBeNull();
   });
 });

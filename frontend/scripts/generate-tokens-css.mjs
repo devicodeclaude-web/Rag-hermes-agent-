@@ -29,6 +29,11 @@ const COLOR_VARS = {
   accentContrast: '--hermes-color-accent-contrast',
   text: '--hermes-color-text',
   muted: '--hermes-color-muted',
+  // Voile des panneaux superposés. Il ne peut PAS être peint avec la couleur de
+  // fond du thème : sur Porcelain, dont les surfaces sont déjà quasi blanches,
+  // un voile couleur fond à 55 % ne fait varier la navigation que de 1,6 %
+  // (mesuré) et ne sépare donc rien. Un neutre sombre propre à chaque thème.
+  scrim: '--hermes-color-scrim',
 };
 
 const kebab = (value) => value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -84,6 +89,12 @@ export function buildCss(tokens) {
   // n'ont donc PAS d'unité CSS. Les suffixer en px les ferait dépendre de la
   // taille de rendu au lieu de la grille du dessin.
   for (const [key, value] of Object.entries(tokens.strokeWidth)) scale.push(`  --hermes-stroke-${kebab(key)}: ${value};`);
+  // Durée nulle nommée : `visibility` est une propriété DISCRÈTE et bascule à
+  // mi-durée dans un raccourci de transition. La faire changer instantanément,
+  // avec un délai, est le seul moyen de retirer un tiroir de l'ordre de
+  // tabulation ni trop tôt ni trop tard. Un `0s` littéral serait, lui, refusé
+  // par le garde-fou des jetons — à raison.
+  scale.push(`  --hermes-motion-instant: ${tokens.motion.instantMs}ms;`);
   scale.push(`  --hermes-motion-fast: ${tokens.motion.fastMs}ms;`);
   scale.push(`  --hermes-motion-normal: ${tokens.motion.normalMs}ms;`);
   scale.push(`  --hermes-motion-slow: ${tokens.motion.slowMs}ms;`);

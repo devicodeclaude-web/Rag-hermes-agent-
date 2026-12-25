@@ -137,6 +137,32 @@ textarea {
   .button--primary:hover:not([aria-disabled='true']) {
     background: var(--hermes-color-accent-hover);
   }
+
+  /*
+   * Les commandes qui ne passent pas par la primitive Button vivent ici, sous
+   * LA MÊME garde. Les laisser dehors rendait leur survol collant après un tap :
+   * la tuile de suggestion restait cerclée d'accent, la citation gardait sa
+   * bordure, et l'interface désignait une commande déjà consommée.
+   */
+  .sidenav__item:hover {
+    background: var(--hermes-color-surface-hover);
+  }
+
+  .tile:hover {
+    border-color: var(--hermes-color-accent);
+  }
+
+  .citation:hover {
+    border-color: var(--hermes-color-accent);
+  }
+
+  .scenario__trigger:hover {
+    color: var(--hermes-color-text);
+  }
+
+  .scenario__option:hover {
+    background: var(--hermes-color-surface-hover);
+  }
 }
 
 /*
@@ -439,16 +465,18 @@ textarea {
   cursor: pointer;
 }
 
-.sidenav__item:hover {
-  background: var(--hermes-color-surface-raised);
-}
 
 /*
  * L'élément courant est signalé par un fond et une barre d'accent, non par un
  * cadre complet : un cadre le ferait lire comme un champ de saisie.
  */
 .sidenav__item[aria-current='page'] {
-  background: var(--hermes-color-surface-raised);
+  /*
+   * surfaceHover et non surfaceRaised : sur Porcelain, surface et surfaceRaised
+   * valent tous deux #FFFFFF, donc l'entrée courante était peinte blanc sur
+   * blanc et seule la barre d'accent la signalait (mesuré : 1,00:1).
+   */
+  background: var(--hermes-color-surface-hover);
   color: var(--hermes-color-accent);
   font-weight: var(--hermes-weight-medium);
 }
@@ -563,9 +591,6 @@ textarea {
   transition: border-color var(--hermes-motion-fast) ease, transform var(--hermes-motion-fast) ease;
 }
 
-.tile:hover {
-  border-color: var(--hermes-color-accent);
-}
 
 .tile__icon {
   color: var(--hermes-color-accent);
@@ -658,9 +683,6 @@ textarea {
   inset: calc(-1 * var(--hermes-space-1)) calc(-1 * var(--hermes-space-0));
 }
 
-.citation:hover {
-  border-color: var(--hermes-color-accent);
-}
 
 .citation--orphan {
   color: var(--hermes-color-muted);
@@ -819,9 +841,6 @@ textarea {
   min-width: 0;
 }
 
-.scenario__trigger:hover {
-  color: var(--hermes-color-text);
-}
 
 .scenario__value {
   overflow: hidden;
@@ -855,10 +874,34 @@ textarea {
   gap: var(--hermes-space-1);
   padding: var(--hermes-space-1);
   border-radius: var(--hermes-radius-sm);
+  /* Repère pour l'input étiré ci-dessous. */
+  position: relative;
 }
 
-.scenario__option:hover {
-  background: var(--hermes-color-surface);
+/*
+ * Même traitement que le contrôle d'apparence : l'input natif est conservé
+ * (focus clavier, flèches, état coché) mais recouvre toute l'option. Laissé à
+ * sa taille d'agent utilisateur, il mesurait 13 x 13 px — mesuré — alors que la
+ * cible tactile exigée ici est de 44 x 44 px sur LES DEUX dimensions.
+ */
+
+.scenario__option input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: var(--hermes-touch-target);
+  min-height: var(--hermes-touch-target);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* L'input étant effacé, son contour de focus se reporte sur le libellé. */
+.scenario__option input[type='radio']:focus-visible + label {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+  border-radius: var(--hermes-radius-sm);
 }
 
 .scenario__option label {
@@ -1014,7 +1057,7 @@ textarea {
     inset: var(--hermes-layout-header-height) 0 0 0;
     z-index: 2;
     border: 0;
-    background: var(--hermes-color-background);
+    background: var(--hermes-color-scrim);
     opacity: var(--hermes-opacity-scrim);
     cursor: pointer;
   }
@@ -1023,6 +1066,18 @@ textarea {
 /* ---------- Mobile (token layout.mobileBreakpointPx) ---------- */
 
 @media (max-width: 680px) {
+  /*
+   * Sous ce point de bascule, .header__state passe sur sa propre ligne et
+   * l'en-tête mesure 86 px, pas 64. Or cette variable sert de décalage haut aux
+   * voiles et aux tiroirs en position fixe : laissée à 64 px, elle les faisait
+   * démarrer 22 px trop haut, et le voile recouvrait « Démonstration · aucun
+   * moteur connecté » — la seule mention à l'écran disant que rien n'est réel.
+   * Un test compare la hauteur MESURÉE à ce jeton à chaque largeur mobile.
+   */
+  :root {
+    --hermes-layout-header-height: var(--hermes-layout-header-height-mobile);
+  }
+
   .header {
     row-gap: var(--hermes-space-0);
     padding: var(--hermes-space-1) var(--hermes-space-2);
@@ -1068,14 +1123,25 @@ textarea {
     width: min(var(--hermes-layout-nav-width), var(--hermes-size-nav-mobile-width));
     visibility: hidden;
     transform: translateX(-100%);
+    /*
+     * `visibility` est une propriété DISCRÈTE : dans un raccourci de transition
+     * elle bascule à MI-DURÉE. Le tiroir restait donc invisible ~100 ms après
+     * l'ouverture, et le focus posé dessus échouait en silence — la première
+     * tabulation partait alors dans l'en-tête, hors du modal (mesuré).
+     * Ici elle devient visible immédiatement, et ne se retire qu'une fois le
+     * glissement de fermeture terminé, pour ne pas rester focalisable entretemps.
+     */
     transition:
       transform var(--hermes-motion-normal) ease,
-      visibility var(--hermes-motion-normal) ease;
+      visibility var(--hermes-motion-instant) linear var(--hermes-motion-normal);
   }
 
   .app__nav--open {
     visibility: visible;
     transform: translateX(0);
+    transition:
+      transform var(--hermes-motion-normal) ease,
+      visibility var(--hermes-motion-instant) linear var(--hermes-motion-instant);
   }
 
   .app__scrim {
@@ -1084,7 +1150,7 @@ textarea {
     inset: var(--hermes-layout-header-height) 0 0 0;
     z-index: 1;
     border: 0;
-    background: var(--hermes-color-background);
+    background: var(--hermes-color-scrim);
     opacity: var(--hermes-opacity-scrim);
   }
 

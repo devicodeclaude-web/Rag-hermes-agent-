@@ -228,7 +228,12 @@ describe('cas limites de la conversation', () => {
     // légitimement une option « Abstention fictive ».
     const turn = document.querySelector('.turn')!;
     expect(within(turn as HTMLElement).queryByText(/Abstention/)).toBeNull();
-    expect(turn.querySelector('.turn__answer--abstention')).toBeNull();
+    // `.abstention` est la classe RÉELLE du bloc d'abstention (HomeScreen).
+    // L'assertion visait auparavant `.turn__answer--abstention`, absente de tout
+    // src/ : elle était vraie quoi qu'il arrive au code.
+    expect(turn.querySelector('.abstention')).toBeNull();
+    // Témoin positif : le bloc de panne, lui, est bien présent dans ce tour.
+    expect(turn.querySelector('.failure')).not.toBeNull();
     expect(screen.getByRole('status').textContent).toContain('Erreur');
   });
 });

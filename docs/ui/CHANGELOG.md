@@ -487,3 +487,97 @@ de composant : ce correctif ne touche que les tests et leur configuration.
 Deux explications plausibles ont tenu un commit chacune sans jamais être
 mesurées. Ce qui a tranché, c'est une sonde qui relève l'état réel du runner et
 un binaire de CI rendu reproductible en local — pas un raisonnement de plus.
+
+## 0.3.2 — 2026-12-25 — Les sept bloquants de la contre-revue
+
+Trois contre-revues en lecture seule (ingénierie, UX/direction artistique,
+accessibilité/sécurité frontend) ont été conduites sur 20c20fe. Leurs constats
+ont été **revérifiés en navigateur** avant correction : les valeurs citées
+ci-dessous sont celles qui ont été mesurées, pas celles qui ont été supposées.
+
+### Corrigé
+
+1. **La garde `@media (hover: hover)` ne couvrait qu'un sélecteur sur six.**
+   `.sidenav__item`, `.tile`, `.citation`, `.scenario__trigger` et
+   `.scenario__option` vivaient hors du bloc : après un tap, la tuile de
+   suggestion restait cerclée d'accent et désignait une commande déjà
+   consommée. Les cinq règles rejoignent la garde. Le test ne regardait que
+   `.composer__send` ; il couvre maintenant quatre familles, dans les deux
+   thèmes, avec un témoin positif à pointeur fin.
+
+2. **En Porcelain, `surface` et `surfaceRaised` valent tous deux `#FFFFFF`.**
+   Le survol et l'entrée courante de la navigation étaient donc peints blanc
+   sur blanc (1,00:1) ; en Obsidian l'écart valait 1,09:1, sous le seuil de
+   1,1:1 que le design system se fixe. Ces états passent sur `surfaceHover`,
+   le jeton créé pour ce piège et jusqu'ici utilisé une seule fois.
+
+3. **L'en-tête mobile mesure 86,2 px, pas 64.** `layout.headerHeight` sert de
+   décalage haut à quatre éléments en position fixe : les voiles et tiroirs
+   démarraient 22 px trop haut, et le voile recouvrait « Démonstration · aucun
+   moteur connecté » — la seule mention à l'écran disant que rien n'est réel.
+   Nouveau jeton `layout.headerHeightMobile`, appliqué sous 680 px, et un test
+   qui compare la hauteur MESURÉE au jeton à cinq largeurs.
+
+4. **Le tiroir de navigation mobile n'était pas confiné.** Ni `role="dialog"`,
+   ni `aria-modal`, ni piège à focus, alors que le tiroir de sources, lui, les
+   avait. Relevé : après la dernière entrée, Tab atteignait le voile puis les
+   quatre tuiles et le composer, masqués derrière lui. L'écoute du confinement
+   est posée sur le **document** et non sur le tiroir : un gestionnaire porté
+   par le tiroir ne voit rien tant que le focus est ailleurs, et ne peut donc
+   pas rapatrier un focus resté dans l'en-tête — c'est exactement ce qui s'est
+   produit au premier correctif, et le test l'a attrapé.
+
+   Effet de bord révélé par là : `visibility` figurait dans le raccourci
+   `transition` du tiroir. Propriété discrète, elle bascule à **mi-durée** —
+   le tiroir restait donc invisible ~100 ms après l'ouverture et le focus posé
+   dessus échouait en silence. Durée nulle nommée (`motion.instantMs`) au lieu
+   d'un `0s` littéral, que le garde-fou des jetons a refusé, à raison.
+
+5. **Les radios natives du menu de scénario mesuraient 13 × 13 px**, contre
+   44 × 44 exigés sur les deux dimensions. Même traitement que le contrôle
+   d'apparence : input conservé, effacé, étiré sur toute l'option, contour de
+   focus reporté sur le libellé. Le test existant s'exécutait **panneau fermé**
+   et ne mesurait donc rien ; le nouveau ouvre le panneau et vérifie d'abord
+   qu'il compte bien trois radios.
+
+6. **`busy` était dérivé deux fois, sur deux ensembles différents** : tous les
+   tours dans `App`, le dernier seulement dans `HomeScreen`. Le second pilotait
+   `aria-disabled` du bouton d'envoi, le premier refusait l'envoi : en relançant
+   un tour antérieur, le bouton s'éclairait au survol puis refusait l'action.
+   Une seule dérivation, descendue en propriété.
+
+7. **Deux tests qui ne testaient rien.** `.turn__answer--abstention` n'existe
+   dans aucun `src/` : l'assertion était vraie quoi qu'il arrive. Elle vise la
+   classe réelle `.abstention`, avec un témoin positif sur `.failure`. Et le
+   seul délai fixe du dépôt (`setTimeout(…, 600)`) laisse place à une latence
+   injectée à zéro, précédée d'un témoin positif.
+
+### Corrigé au passage, même famille que le point 3
+
+Le voile était peint avec `--hermes-color-background` : sur Porcelain, dont les
+surfaces sont déjà quasi blanches, il ne séparait rien. Mesuré sur capture, le
+pixel de navigation entre panneau fermé et ouvert passait de (255,255,255) à
+(251,250,248), soit un écart de 7 sur 255. Nouveau jeton `scrim` par thème :
+l'écart mesuré passe à **117** en Porcelain et de 8 à 12 en Obsidian.
+
+### Non corrigé, et pourquoi
+
+- **L'élévation statique en Porcelain** (`surfaceRaised` sur `surface`) reste
+  portée par la bordure. Obtenir 1,1:1 entre deux surfaces quasi blanches
+  demanderait de griser Porcelain : ce serait un changement de direction
+  artistique, pas un correctif.
+- **Le contrôle d'apparence** distingue encore ses segments par la seule
+  couleur. Y ajouter un indice de forme relève du dessin, pas de cette tranche.
+- **Le durcissement des tests de survol** proposé en revue (`getAnimations()` +
+  `Animation.finished` au lieu de deux `requestAnimationFrame`) n'est pas
+  appliqué : l'argument est juste, mais c'est une refonte de l'outillage de test
+  qui mérite sa propre tranche et sa propre vérification.
+- **L'espace résiduelle entre la pastille de citation et la ponctuation** reste
+  visible ; aucun test ne mesure ce rendu.
+
+### Vérifications
+
+78 tests Vitest, 57 tests Playwright (49 + 5 nouveaux dédiés aux corrections
++ 3 élargis), typage et build — succès en local avec le binaire de la CI.
+Captures régénérées aux 8 largeurs, dans les deux thèmes, et comparées pixel à
+pixel aux captures 0.3.1 conservées comme référence.

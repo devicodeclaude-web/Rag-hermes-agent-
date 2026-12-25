@@ -55,6 +55,7 @@ export function App({ service }: Props = {}) {
   const loadingTimer = useRef<number | null>(null);
   const sourcesTrigger = useRef<HTMLElement | null>(null);
   const navToggle = useRef<HTMLButtonElement | null>(null);
+  const navDrawer = useRef<HTMLDivElement | null>(null);
   const composerInput = useRef<HTMLTextAreaElement | null>(null);
 
   useAppliedTheme(theme);
@@ -78,6 +79,55 @@ export function App({ service }: Props = {}) {
   }, [navOpen]);
   useEscapeKey(navOpen, closeNav);
 
+  // Le tiroir prend le focus à l'ouverture : un lecteur d'écran annonce la
+  // région apparue, et la tabulation repart de l'intérieur plutôt que du
+  // dernier élément de l'en-tête.
+  useEffect(() => {
+    if (navOpen) navDrawer.current?.focus();
+  }, [navOpen]);
+
+  /**
+   * Confine la tabulation au tiroir ouvert, sur mobile uniquement.
+   *
+   * Le voile masque le contenu sans le retirer de l'ordre de tabulation : sans
+   * ce confinement, Tab atteignait les tuiles et le composer invisibles derrière
+   * lui (mesuré). L'écoute est posée sur le DOCUMENT et non sur le tiroir : un
+   * gestionnaire porté par le tiroir ne voit rien tant que le focus est ailleurs,
+   * et ne pourrait donc pas RAPATRIER un focus resté dans l'en-tête.
+   *
+   * Le cycle est recalculé à chaque frappe sur les éléments réellement affichés :
+   * figer une liste laisserait sortir tout contrôle ajouté plus tard.
+   */
+  useEffect(() => {
+    if (!navOpen) return;
+    function confiner(event: globalThis.KeyboardEvent) {
+      if (event.key !== 'Tab') return;
+      if (!window.matchMedia(`(max-width: ${tokens.layout.mobileBreakpointPx}px)`).matches) return;
+      const drawer = navDrawer.current;
+      if (!drawer) return;
+      const cibles = [...drawer.querySelectorAll<HTMLElement>('button, [href], input, select, textarea')]
+        .filter((node) => node.offsetParent !== null);
+      if (cibles.length === 0) return;
+      const premier = cibles[0]!;
+      const dernier = cibles[cibles.length - 1]!;
+      const courant = document.activeElement;
+      const dedans = courant instanceof Node && drawer.contains(courant);
+      if (!dedans) {
+        // Focus égaré hors du modal : on le ramène au lieu de le laisser filer.
+        event.preventDefault();
+        (event.shiftKey ? dernier : premier).focus();
+      } else if (event.shiftKey && (courant === premier || courant === drawer)) {
+        event.preventDefault();
+        dernier.focus();
+      } else if (!event.shiftKey && courant === dernier) {
+        event.preventDefault();
+        premier.focus();
+      }
+    }
+    document.addEventListener('keydown', confiner);
+    return () => document.removeEventListener('keydown', confiner);
+  }, [navOpen]);
+
   /** Ferme le panneau et rend le focus au contrôle qui l'avait ouvert. */
   const closeSources = useCallback(() => {
     setSourcesTurnId(null);
@@ -96,6 +146,15 @@ export function App({ service }: Props = {}) {
     setTurns((list) => list.map((turn) => (turn.id === id ? { ...turn, ...update } : turn)));
   }, []);
 
+  /**
+   * Dérivation UNIQUE de l'indisponibilité, descendue dans l'écran.
+   *
+   * Elle était calculée deux fois, sur deux ensembles différents : ici tous les
+   * tours, et dans HomeScreen le dernier seulement. Le second pilotait
+   * `aria-disabled` du bouton d'envoi tandis que le premier refusait l'envoi —
+   * donc, en relançant un tour antérieur, le bouton s'éclairait au survol puis
+   * refusait l'action, ce que le design system interdit explicitement.
+   */
   const busy = turns.some((turn) => turn.status === 'waiting' || turn.status === 'loading');
 
   /** Lance (ou relance) un tour identifié, sans jamais en créer un doublon. */
@@ -223,20 +282,38 @@ export function App({ service }: Props = {}) {
         onThemeChange={setTheme}
       />
       <div className="app__body">
-        <div id="hermes-nav-drawer" className={`app__nav${navOpen ? ' app__nav--open' : ''}`}>
+        {/*
+          Sous le point de bascule mobile, ce tiroir est un MODAL : il a un voile
+          et Échap, il doit donc aussi confiner le focus. Sans confinement, la
+          tabulation traversait le voile pour atteindre les tuiles et le
+          composer, masqués derrière lui — mesuré. `role`/`aria-modal` ne sont
+          posés QUE sur mobile : au-dessus du point de bascule, la colonne est
+          une navigation permanente, et l'annoncer comme un dialogue serait faux.
+        */}
+        <div
+          id="hermes-nav-drawer"
+          ref={navDrawer}
+          tabIndex={navOpen ? -1 : undefined}
+          className={`app__nav${navOpen ? ' app__nav--open' : ''}`}
+          role={navOpen ? 'dialog' : undefined}
+          aria-modal={navOpen ? true : undefined}
+          aria-label={navOpen ? 'Navigation principale' : undefined}
+        >
           <SideNav current={screen} onSelect={selectScreen} onNewDiscussion={newDiscussion} />
         </div>
         {navOpen && (
-          <button
-            type="button"
-            className="app__scrim"
-            aria-label="Fermer la navigation"
-            onClick={closeNav}
-          />
+          /*
+            Le voile n'est plus un <button> : il occupait un arrêt de tabulation
+            au milieu du tiroir, pour une action qu'Échap et la bascule d'en-tête
+            offrent déjà au clavier. Un div non focalisable ferme donc à la
+            souris sans polluer l'ordre de tabulation.
+          */
+          <div className="app__scrim" aria-hidden="true" onClick={closeNav} />
         )}
         <main className="app__main">
           {screen === 'home' ? (
             <HomeScreen
+              busy={busy}
               turns={turns}
               hint={hint}
               question={question}
@@ -256,12 +333,7 @@ export function App({ service }: Props = {}) {
         </main>
         {sourcesVisible && (
           <>
-            <button
-              type="button"
-              className="sources__scrim"
-              aria-label="Fermer le panneau de sources"
-              onClick={closeSources}
-            />
+            <div className="sources__scrim" aria-hidden="true" onClick={closeSources} />
             <SourcesPanel sources={sources} highlightId={focusedSourceId} onClose={closeSources} />
           </>
         )}
