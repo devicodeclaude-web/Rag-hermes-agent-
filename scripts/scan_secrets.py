@@ -1,48 +1,60 @@
 #!/usr/bin/env python3
-"""Scanne tous les fichiers traques par git pour des secrets. Exit 1 si trouve."""
+"""Scanne les fichiers traques par git et refuse toute alerte NON QUALIFIEE.
+
+Sortie :
+- alerte non qualifiee       -> a corriger, ou a qualifier dans la liste
+                                d'exemption APRES revue humaine (le sha256 a
+                                reporter est affiche) ;
+- entree d'exemption perimee -> a retirer, elle ne protege plus rien.
+
+Exit 1 dans les deux cas. La liste d'exemption n'enregistre jamais la valeur
+detectee, seulement son sha256 : voir rag_hermes/secret_scan.py.
+"""
 from __future__ import annotations
 
-import subprocess
 import sys
 from pathlib import Path
 
-from rag_hermes.secret_scan import scan_text
+from rag_hermes.secret_scan import ALLOWLIST_FILENAME, AllowlistError, scan_repository
 
 ROOT = Path(__file__).resolve().parents[1]
-# extensions binaires / donnees a ignorer
-SKIP_SUFFIXES = {".pyc", ".mmap", ".dat", ".pack", ".idx", ".jsonl"}
-# fichiers qui contiennent LEGITIMEMENT des faux secrets (fixtures de test du
-# scanner lui-meme) : les scanner produirait un faux positif circulaire.
-SKIP_PATHS = {"tests/test_secret_scan.py"}
-
-
-def tracked_files() -> list[str]:
-    out = subprocess.run(
-        ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True
-    )
-    return [line for line in out.stdout.splitlines() if line]
 
 
 def main() -> int:
-    findings = []
-    for rel in tracked_files():
-        if rel in SKIP_PATHS:
-            continue
-        path = ROOT / rel
-        if path.suffix in SKIP_SUFFIXES or not path.is_file():
-            continue
-        try:
-            text = path.read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError):
-            continue
-        findings.extend(scan_text(rel, text))
-
-    if findings:
-        for f in findings:
-            sys.stderr.write(f"SECRET {f.rule} {f.path}:{f.line} {f.preview}\n")
-        sys.stderr.write(f"\nECHEC : {len(findings)} secret(s) potentiel(s) trouve(s).\n")
+    try:
+        report = scan_repository(ROOT)
+    except AllowlistError as exc:
+        sys.stderr.write(f"ECHEC : {ALLOWLIST_FILENAME} invalide : {exc}\n")
         return 1
-    print("OK : aucun secret detecte dans les fichiers traques.")
+
+    for finding in report.findings:
+        sys.stderr.write(
+            f"SECRET {finding.rule} {finding.path}:{finding.line} "
+            f"{finding.preview} sha256={finding.sha256}\n"
+        )
+    for entry in report.unused_entries:
+        sys.stderr.write(
+            f"EXEMPTION PERIMEE {entry.path} sha256={entry.sha256} ({entry.reason})\n"
+        )
+
+    if report.findings:
+        sys.stderr.write(
+            f"\nECHEC : {len(report.findings)} alerte(s) non qualifiee(s). "
+            "Corrigez la valeur, ou qualifiez-la dans "
+            f"{ALLOWLIST_FILENAME} avec une justification relue.\n"
+        )
+    if report.unused_entries:
+        sys.stderr.write(
+            f"\nECHEC : {len(report.unused_entries)} exemption(s) perimee(s) "
+            f"dans {ALLOWLIST_FILENAME} : retirez-les.\n"
+        )
+    if not report.ok:
+        return 1
+
+    print(
+        f"OK : {report.scanned_files} fichiers traques scannes, "
+        "aucune alerte non qualifiee, aucune exemption perimee."
+    )
     return 0
 
 

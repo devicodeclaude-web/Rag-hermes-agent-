@@ -36,3 +36,11 @@ data/benchmark/mon_lot_*.jsonl
 data/benchmark/corpus_document_ids.txt
 !data/benchmark/dataset-v2.jsonl
 _tmp_*.sh
+
+# Artefacts de revue PRIVÉS — le dépôt est PUBLIC et data/review/ n'était pas
+# couvert : clés de levée d'aveugle, grilles nominatives et réponses de
+# relecteurs. Les publier détruirait l'aveuglement de la revue G0.
+# Les lots d'annotation suivis (data/review/dataset-*.csv) ne sont pas touchés.
+data/review/*key.json
+data/review/*private*
+data/review/g0-*
