@@ -75,6 +75,19 @@ async function frameRendu(page: Page) {
 }
 
 /**
+ * Retire le pointeur ET attend que le retrait soit rendu.
+ *
+ * Symétrique de `hoverAndPaint` : quitter le bouton relance la transition de
+ * 1 ms en sens inverse, donc un fond lu dans la foulée est encore celui du
+ * SURVOL. Mesuré en CI, où « repos » valait la couleur de survol et faisait
+ * échouer la comparaison pour la raison opposée à celle qu'on cherchait.
+ */
+async function retirerPointeur(page: Page) {
+  await page.mouse.move(0, 0);
+  await frameRendu(page);
+}
+
+/**
  * Survole, laisse la transition arriver, puis rend le fond peint — en ayant
  * VÉRIFIÉ que `:hover` correspond réellement.
  *
@@ -126,7 +139,7 @@ for (const theme of THEMES) {
     for (const [label, selector] of cases) {
       // Le clic précédent laisse le pointeur SUR le bouton : sans ce retrait,
       // l'état « repos » mesuré serait déjà l'état survolé.
-      await page.mouse.move(0, 0);
+      await retirerPointeur(page);
       const rest = await background(page, selector);
       const hovered = await hoverAndPaint(page, selector, `variante ${label} en ${theme}`);
       expect(hovered, `variante ${label} : aucun retour au survol en ${theme}`).not.toBe(rest);
@@ -145,14 +158,14 @@ test('un bouton momentanément indisponible ne promet rien au survol', async ({ 
   // PAS s'éclairer au survol, sans quoi l'interface promet une action qu'elle
   // refusera. Témoin positif d'abord : au repos, le survol fonctionne.
   const send = page.locator('.composer__send');
-  await page.mouse.move(0, 0);
+  await retirerPointeur(page);
   const idle = await background(page, '.composer__send');
   expect(
     await hoverAndPaint(page, '.composer__send', 'témoin au repos'),
     'témoin : le survol ne change rien avant même l’indisponibilité',
   ).not.toBe(idle);
 
-  await page.mouse.move(0, 0);
+  await retirerPointeur(page);
   await page.getByRole('textbox', { name: 'Votre question' }).fill('Question longue');
   // Le clic laisse le pointeur SUR le bouton : c'est exactement la situation
   // réelle où l'utilisateur vient de cliquer et ne bouge pas la souris.
@@ -231,7 +244,7 @@ test('le survol n’est pas appliqué sur un appareil sans pointeur fin', async 
       await assertPointer(page, hasTouch ? 'grossier' : 'fin');
       // Le pointeur est retiré avant la mesure de repos : sinon « repos »
       // serait déjà l'état survolé.
-      await page.mouse.move(0, 0);
+      await retirerPointeur(page);
       const rest = await background(page, '.composer__send');
       // Le garde-fou vaut SURTOUT pour le pointeur grossier : un pointeur qui
       // n'atterrit pas produirait lui aussi un fond inchangé, donc un succès
