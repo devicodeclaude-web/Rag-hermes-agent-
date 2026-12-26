@@ -26,6 +26,14 @@ const SCENARIO_LABELS = {
 async function setTheme(page, theme) {
   const name = theme === 'obsidian' ? 'Sombre' : 'Clair';
   await page.getByRole('radiogroup', { name: 'Apparence' }).getByRole('radio', { name }).click();
+  await page.waitForFunction((expected) => document.documentElement.dataset.theme === expected, theme);
+  // Les couleurs de texte basculent immédiatement, mais certaines bordures
+  // interpolent encore : capturer maintenant figerait un état transitoire.
+  await page.evaluate(async () => {
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const transitions = document.getAnimations().filter((animation) => animation instanceof CSSTransition);
+    await Promise.all(transitions.map((animation) => animation.finished.catch(() => {})));
+  });
 }
 
 async function setScenario(page, scenario) {

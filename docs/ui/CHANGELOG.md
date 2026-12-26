@@ -624,3 +624,26 @@ Directive artistique validée après examen de 88 paires v0.3.1/v0.3.2 :
 
 Aucun mode UI-005, backend, moteur RAG, GPU ou fusion automatique. La PR #159
 reste ouverte pour la contre-revue artistique finale.
+
+## Pré-fusion v0.3.3 — 2026-12-26 — Stabilisation après verdict artistique
+
+L'utilisateur rapporte la contre-revue de ChatGPT sur 184 captures : **90/100**,
+objectif artistique atteint. La fusion reste soumise à une autorisation distincte.
+
+- Contraste de « Nouvelle discussion » vérifié à 1024 et 1920 px Obsidian :
+  15,69:1 au repos (`rgb(241, 242, 245)` sur `rgb(23, 25, 31)`). Le blanc des
+  captures initiales était une transition Porcelain → Obsidian saisie trop tôt ;
+  l'interface elle-même tombait à 1,12:1 pendant 5 à 6 frames. Test rouge puis
+  vert aux deux largeurs et dans les deux sens : transition instantanée ciblée
+  sur ce bouton, palette inchangée. Le script de capture attend les transitions
+  CSS ; 88 captures régénérées en scratch, anciennes archives conservées.
+- Rail tablette : `aria-expanded` annonçait un panneau replié alors que la
+  navigation restait visible ; `aria-controls` pointait sur le conteneur
+  ancêtre du bouton. Suppression de ces attributs trompeurs ; noms d'action
+  dynamiques conservés, clavier, focus, axe à 768 px replié/développé vérifiés.
+- Mesures, limites et réserves consignées dans `PREFUSION_033.md`. Le premier
+  lancement Vitest parallèle a subi huit dépassements de délai sur cet hôte ;
+  exécution sérialisée : 78 tests verts, typage et build verts. 75 tests
+  Playwright verts. CI sur SHA final à documenter après publication.
+
+Aucune nouvelle refonte, aucun backend/RAG/GPU et aucune fusion automatique.

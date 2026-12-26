@@ -33,8 +33,7 @@ export function SideNav({ current, onSelect, onNewDiscussion, compactExpanded, o
         <span className="sidenav__short" aria-hidden="true">Nouveau</span>
       </Button>
       <Button className="sidenav__expand" onClick={onToggleCompact}
-        aria-label={compactExpanded ? 'Réduire la navigation' : 'Développer la navigation'}
-        aria-expanded={compactExpanded} aria-controls="hermes-nav-drawer">
+        aria-label={compactExpanded ? 'Réduire la navigation' : 'Développer la navigation'}>
         <IconMenu /><span className="sidenav__expand-label">Menu</span>
       </Button>
       <nav aria-label="Navigation principale">

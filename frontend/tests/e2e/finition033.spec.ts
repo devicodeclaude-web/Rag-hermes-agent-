@@ -97,7 +97,8 @@ test('navigation tablette lisible sans survol : rail, expansion, sources et resi
   const expand = page.locator('.sidenav__expand');
   await expect(expand).toHaveAccessibleName('Développer la navigation');
   await expect(expand).toBeVisible();
-  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expect(expand).not.toHaveAttribute('aria-expanded');
+  await expect(expand).not.toHaveAttribute('aria-controls');
   const menuBounds = (await expand.boundingBox())!;
   const railBounds = (await nav.boundingBox())!;
   expect(menuBounds.x).toBeGreaterThanOrEqual(railBounds.x);
@@ -114,8 +115,9 @@ test('navigation tablette lisible sans survol : rail, expansion, sources et resi
   await expand.focus();
   await expect(expand).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(expand).toHaveAttribute('aria-expanded', 'true');
+  await expect(expand).toBeFocused();
   await expect(expand).toHaveAccessibleName('Réduire la navigation');
+  await expect(expand).not.toHaveAttribute('aria-expanded');
   expect((await nav.boundingBox())!.width).toBe(248);
   await ask(page, 'Question tablette');
   await page.getByRole('button', { name: /^Source 1 :/ }).click();

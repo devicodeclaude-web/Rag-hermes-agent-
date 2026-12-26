@@ -23,3 +23,25 @@ for (const theme of THEMES) {
     expect(blocking.map((item) => `${item.id}: ${item.nodes.length} nœud(s)`)).toEqual([]);
   });
 }
+
+for (const theme of THEMES) {
+  test(`rail tablette ${theme} : audit axe replié puis développé`, async ({ page }) => {
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.goto('/');
+    await setTheme(page, theme);
+    const toggle = page.getByRole('button', { name: 'Développer la navigation' });
+    for (const expanded of [false, true]) {
+      await expect(page.getByRole('navigation', { name: 'Navigation principale' })).toBeVisible();
+      const results = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze();
+      expect(results.violations.filter((item) => ['serious', 'critical'].includes(item.impact ?? ''))
+        .map((item) => `${theme} ${expanded ? 'développé' : 'replié'} : ${item.id}`)).toEqual([]);
+      if (!expanded) {
+        await toggle.focus();
+        await page.keyboard.press('Enter');
+        await expect(page.getByRole('button', { name: 'Réduire la navigation' })).toBeFocused();
+      }
+    }
+  });
+}

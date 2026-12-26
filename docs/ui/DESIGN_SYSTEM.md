@@ -161,6 +161,11 @@ pour l'envoi, « Nouvelle discussion », « Réessayer » et « Reformuler ».
   ne s'éclaire pas. L'éclairer promettrait une action qui sera refusée.
 - La transition ne porte que sur `background-color` et `border-color`, sur
   `motion.fastMs`, et la règle globale `prefers-reduced-motion` la ramène à 1 ms.
+  Exception ciblée : « Nouvelle discussion » utilise `motion.instantMs` pour
+  ses deux transitions. Lors du changement de thème, son texte change de
+  couleur immédiatement tandis que son fond interpolé restait provisoirement
+  blanc avec texte clair (1,12:1, mesuré). Le fond et le texte basculent
+  désormais ensemble ; les couleurs de repos et de survol sont inchangées.
 
 ### Bouton à icône seule (UI-003)
 
@@ -226,7 +231,10 @@ est vrai — l'oubli est une erreur de compilation, vérifiée par un test
   des mesures : `tabletReadingWidthPx` = 600, et 248 + 600 = 848 px ; sous
   849 px, la colonne complète laisse moins de 600 px à l'espace principal.
   À 768 px, 520 → 696 px en mode compact. Les écrans fictifs gardent leur
-  badge « démo » sans survol.
+  badge « démo » sans survol. La navigation reste présente en modes compact et
+  développé : le bouton annonce l'action « Développer » ou « Réduire », sans
+  `aria-expanded`/`aria-controls` de panneau masqué. Focus clavier conservé ;
+  axe vérifié dans les deux états à 768 px et dans les deux thèmes.
 - Sous 680 px, l'accueil réduit la marque de 76 à 56 px et les tuiles de 76 à
   64 px de hauteur, sans toucher aux cibles minimales de 44 px ; les
   avertissements de simulation restent visibles. Le clavier virtuel est

@@ -443,6 +443,8 @@ textarea {
   justify-content: flex-start;
   width: 100%;
   border-style: dashed;
+  /* Le thème change le texte immédiatement : le fond ne doit pas interpoler. */
+  transition-duration: var(--hermes-motion-instant);
 }
 
 .sidenav__expand,
