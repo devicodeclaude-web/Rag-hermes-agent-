@@ -82,6 +82,14 @@ seule**, et documenter chaque écart au lieu de supposer.
 Sortie attendue : contrat révisé, types d'erreur testés sur fixtures, liste
 écrite des écarts entre contrat proposé et moteur réel.
 
+**État : rapport de conception livré dans `V04A_CONTRAT.md`** (analyse statique
+à `7578c49`, aucune implémentation). Cinq points restent à arbitrer avant toute
+écriture de code : origine et absence totale de CORS, découverte des capacités,
+transport du jeton, sémantique de l'annulation, sort du fil courant lors d'un
+changement de mode. Trois constats structurants : `mode` est obligatoire et
+immuable par conversation ; une fenêtre de candidats vide est une **panne 502**,
+pas une abstention ; il n'existe aucune annulation côté serveur.
+
 ### v0.4.b — Modes Essentiel, Professionnel, Expert (UI-005, partie interface)
 
 Trois densités d'affichage d'une même réponse, **sans** inventer de capacité
@@ -89,6 +97,11 @@ moteur : Essentiel masque les détails secondaires, Professionnel est l'état
 actuel, Expert expose sources, mode résolu et limites. « Hybride » ne doit
 jamais être présenté comme le mode `auto` du moteur. Les trois modes restent
 fictifs et étiquetés tant que le backend n'atteste rien.
+
+Règle rendue explicite en v0.4.a : la requête envoyée au moteur est **identique**
+dans les trois niveaux. Ce sont des niveaux de **présentation** d'une même
+réponse, jamais des profils de recherche ni des niveaux de puissance du modèle.
+Aucun niveau n'affiche de score de confiance : le moteur n'en expose aucun.
 
 Prérequis : v0.4.a, pour savoir ce que le moteur peut réellement attester.
 

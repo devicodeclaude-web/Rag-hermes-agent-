@@ -1,8 +1,17 @@
 # API_CONTRACT.md — frontière frontend ↔ backend
 
-**État : proposition. Aucun endpoint n'est appelé par UI-001.** Ce document
+**État : proposition. Aucun endpoint n'est appelé par le frontend.** Ce document
 confronte le contrat proposé par le kit aux interfaces *réellement observées*
 dans le dépôt, à `main` (`a85f639`).
+
+> **Relu à `7578c49` dans la tranche v0.4.a.** Les affirmations ci-dessous
+> restent vraies, à une exception près : `/api/documents` rend désormais
+> `502 backend_error` sur `ImportEvidenceError`. Ce document reste cependant
+> **incomplet** — il ne dit ni que `mode` est obligatoire, ni qu'il est immuable
+> par conversation, ni qu'aucune capacité n'est découvrable, ni qu'il n'existe
+> aucune annulation serveur ni aucun en-tête CORS. La taxonomie d'erreurs
+> complète, les écarts et les points à arbitrer sont dans
+> **`V04A_CONTRAT.md`**, qui fait foi pour la tranche v0.4.
 
 ## 1. Interfaces réellement attestées
 
