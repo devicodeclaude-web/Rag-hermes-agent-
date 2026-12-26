@@ -109,6 +109,9 @@ describe('cas limites de la conversation', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' }));
     expect(calls).toHaveLength(3);
+    expect(turns[0]!.getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Envoyer la question' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('status').textContent).toContain('En attente');
     await act(async () => calls[2]!.resolve(ANSWER));
     expect(within(turns[0] as HTMLElement).getByText(/Réponse de démonstration/)).toBeTruthy();
   });

@@ -43,6 +43,7 @@ async function ask(page, question) {
 
 const browser = await chromium.launch({
   executablePath: process.env.HERMES_E2E_CHROMIUM,
+  channel: process.env.HERMES_E2E_CHROMIUM ? undefined : 'chromium',
   args: ['--no-sandbox'],
 });
 await mkdir(OUT, { recursive: true });

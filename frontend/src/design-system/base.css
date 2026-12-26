@@ -10,6 +10,23 @@
  */
 @import './tokens.generated.css';
 
+/* Polices non latines locales, chargées uniquement pour les passages concernés. */
+@font-face {
+  font-family: 'Noto Sans JP Local';
+  src: url('../assets/fonts/NotoSansJP-jis1.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Arabic Local';
+  src: url('../assets/fonts/NotoSansArabic.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 *,
 *::before,
 *::after {
@@ -428,6 +445,11 @@ textarea {
   border-style: dashed;
 }
 
+.sidenav__expand,
+.sidenav__short {
+  display: none;
+}
+
 /*
  * Le libellé a le droit de passer à la ligne. Avec `text-overflow: ellipsis`,
  * « Confidentialité » devenait « Confidential… » : une troncature inutile dans
@@ -647,7 +669,16 @@ textarea {
 .answer__body {
   display: flex;
   flex-direction: column;
-  gap: var(--hermes-space-2);
+  gap: var(--hermes-space-3);
+  line-height: var(--hermes-leading-editorial);
+}
+
+.answer__body [lang='ja'] {
+  font-family: var(--hermes-font-japanese);
+}
+
+.answer__body [lang='ar'] {
+  font-family: var(--hermes-font-arabic);
 }
 
 /*
@@ -708,7 +739,8 @@ textarea {
 
 .abstention__tag {
   color: var(--hermes-color-muted);
-  font-size: var(--hermes-font-size-xs);
+  font-size: var(--hermes-font-size-md);
+  font-weight: var(--hermes-weight-medium);
   text-transform: uppercase;
   letter-spacing: var(--hermes-tracking-wide);
 }
@@ -729,6 +761,11 @@ textarea {
   border-radius: var(--hermes-radius-md);
   background: var(--hermes-color-surface);
   overflow-wrap: anywhere;
+}
+
+.failure__tag {
+  font-weight: var(--hermes-weight-semibold);
+  font-size: var(--hermes-font-size-md);
 }
 
 .failure__actions,
@@ -807,7 +844,7 @@ textarea {
 .composer__box:focus-within {
   border-color: var(--hermes-color-accent);
   outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
-  outline-offset: var(--hermes-border-focus);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
 }
 
 .composer__controls {
@@ -1007,7 +1044,7 @@ textarea {
 
 .sources__label {
   color: var(--hermes-color-muted);
-  font-size: var(--hermes-font-size-sm);
+  font-size: var(--hermes-font-size-md);
 }
 
 /* ---------- Écrans de démonstration ---------- */
@@ -1060,6 +1097,54 @@ textarea {
     background: var(--hermes-color-scrim);
     opacity: var(--hermes-opacity-scrim);
     cursor: pointer;
+  }
+}
+
+/* ---------- Tablette : rail lisible sans survol (681–848 px) ---------- */
+@media (min-width: 681px) and (max-width: 848px) {
+  .app__body,
+  .app--sources .app__body {
+    grid-template-columns: var(--hermes-layout-nav-compact-width) minmax(0, 1fr);
+  }
+  .app--nav-expanded .app__body,
+  .app--nav-expanded.app--sources .app__body {
+    grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
+  }
+  .app__nav {
+    padding: var(--hermes-space-1);
+    overflow-y: auto;
+  }
+  .sidenav__expand {
+    display: flex;
+    width: 100%;
+    justify-content: center;
+  }
+  .app:not(.app--nav-expanded) .sidenav__expand {
+    flex-direction: column;
+    gap: var(--hermes-space-0);
+    padding: var(--hermes-space-0);
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    font-size: var(--hermes-font-size-xs);
+  }
+  .app:not(.app--nav-expanded) .sidenav__new,
+  .app:not(.app--nav-expanded) .sidenav__item {
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--hermes-space-0);
+    padding: var(--hermes-space-0);
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    text-align: center;
+    font-size: var(--hermes-font-size-xs);
+  }
+  .app:not(.app--nav-expanded) .sidenav__full {
+    display: none;
+  }
+  .app:not(.app--nav-expanded) .sidenav__short {
+    display: block;
+    line-height: 1.2;
+  }
+  .app:not(.app--nav-expanded) .sidenav__tag {
+    padding: 0 var(--hermes-space-0);
   }
 }
 
@@ -1165,6 +1250,25 @@ textarea {
 
   .welcome__tiles {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .home__scroll {
+    padding-top: var(--hermes-space-3);
+  }
+  .welcome {
+    padding-top: var(--hermes-space-1);
+    gap: var(--hermes-space-1);
+  }
+  .welcome__mark {
+    width: var(--hermes-size-mark-hero-mobile-size);
+    height: var(--hermes-size-mark-hero-mobile-size);
+  }
+  .welcome__tiles {
+    margin-top: var(--hermes-space-0);
+    gap: var(--hermes-space-1);
+  }
+  .tile {
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    padding: var(--hermes-space-1) var(--hermes-space-2);
   }
 }
 

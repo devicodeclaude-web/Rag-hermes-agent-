@@ -10,9 +10,13 @@ export type DesignTokens = {
   layout: {
     contentMaxWidth: number;
     navWidth: number;
+    navCompactWidth: number;
     headerHeight: number;
+    headerHeightMobile: number;
     compactBreakpointPx: number;
     mobileBreakpointPx: number;
+    tabletCompactBreakpointPx: number;
+    tabletReadingWidthPx: number;
     sourcesColumnBreakpointPx: number;
     conversationMinWidthPx: number;
   };

@@ -47,6 +47,7 @@ const SUGGESTIONS = [
 ];
 
 export function HomeScreen({
+  busy,
   turns,
   hint,
   question,
@@ -61,7 +62,7 @@ export function HomeScreen({
   onRephrase,
 }: Props) {
   const last = turns[turns.length - 1];
-  const busy = last?.status === 'waiting' || last?.status === 'loading';
+  const active = turns.find((turn) => turn.status === 'waiting' || turn.status === 'loading');
   const started = turns.length > 0;
 
   return (
@@ -94,7 +95,7 @@ export function HomeScreen({
         {started && <h1 className="visually-hidden">Que souhaitez-vous explorer aujourd’hui ?</h1>}
 
         <p className="turn__phase" role="status" aria-live="polite">
-          {hint || (last ? STATUS_LABEL[last.status] : EMPTY_LABEL)}
+          {hint || (active ? STATUS_LABEL[active.status] : last ? STATUS_LABEL[last.status] : EMPTY_LABEL)}
         </p>
 
         {turns.map((turn, index) => (
@@ -114,6 +115,7 @@ export function HomeScreen({
 
             {turn.status === 'error' && (
               <div className="failure" role="alert">
+                <p className="failure__tag">Erreur</p>
                 <p className="failure__text">{turn.error}</p>
                 {/*
                   Deux actions, toutes deux RÉELLEMENT effectives en simulation :

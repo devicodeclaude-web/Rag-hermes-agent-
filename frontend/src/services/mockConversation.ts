@@ -77,7 +77,7 @@ const ANSWERS: { text: string; sources: DemoSource[] }[] = [
       'In English: a retrieval assistant must keep the citation attached to the claim it supports [1].\n\n' +
       'Auf Deutsch: Gränzüberschreitende Begriffe prüfen die Silbentrennung — „Dokumentenverwaltung“ [2].\n\n' +
       '日本語でも同じです：引用は主張のすぐ隣に置かれます。' +
-      'العربية: نص قصير للتحقق من الاتجاه.',
+      '\n\nالعربية: نص قصير للتحقق من الاتجاه. Hermes [2] يضع المصدر بجانب الادعاء.',
     sources: [
       source('demo-ml-1', 'Fixture fictive multilingue', 'Les scripts non latins éprouvent l’interlignage et la coupure de mots.'),
       source('demo-ml-2', 'Fixture fictive · césure', 'Les mots composés longs révèlent les débordements horizontaux.'),

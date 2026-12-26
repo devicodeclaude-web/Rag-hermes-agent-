@@ -43,6 +43,8 @@ const px = (value) => (typeof value === 'number' ? `${value}px` : value);
 export const CSS_EXCLUDED_LAYOUT_KEYS = new Set([
   'compactBreakpointPx',
   'mobileBreakpointPx',
+  'tabletCompactBreakpointPx',
+  'tabletReadingWidthPx',
   'sourcesColumnBreakpointPx',
   'conversationMinWidthPx',
 ]);
@@ -78,6 +80,8 @@ export function buildCss(tokens) {
   const scale = [];
   scale.push(`  --hermes-font-ui: ${tokens.fonts.ui};`);
   scale.push(`  --hermes-font-mono: ${tokens.fonts.mono};`);
+  scale.push(`  --hermes-font-japanese: ${tokens.fonts.japanese};`);
+  scale.push(`  --hermes-font-arabic: ${tokens.fonts.arabic};`);
   for (const [key, value] of Object.entries(tokens.fontSize)) scale.push(`  --hermes-font-size-${key}: ${px(value)};`);
   for (const [key, value] of Object.entries(tokens.fontWeight)) scale.push(`  --hermes-weight-${key}: ${value};`);
   for (const [key, value] of Object.entries(tokens.letterSpacing)) scale.push(`  --hermes-tracking-${key}: ${value};`);

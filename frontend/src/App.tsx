@@ -41,6 +41,7 @@ export function App({ service }: Props = {}) {
 
   const [screen, setScreen] = useState<ScreenId>('home');
   const [navOpen, setNavOpen] = useState(false);
+  const [navExpanded, setNavExpanded] = useState(false);
   const [theme, setTheme] = useState<ThemePreference>('system');
   const [question, setQuestion] = useState('');
   const [scenario, setScenario] = useState<DemoScenario>('answer');
@@ -273,7 +274,7 @@ export function App({ service }: Props = {}) {
   const sourcesVisible = screen === 'home' && sources.length > 0;
 
   return (
-    <div className={`app${sourcesVisible ? ' app--sources' : ''}`}>
+    <div className={`app${sourcesVisible ? ' app--sources' : ''}${navExpanded ? ' app--nav-expanded' : ''}`}>
       <AppHeader
         navOpen={navOpen}
         navToggleRef={navToggle}
@@ -299,7 +300,8 @@ export function App({ service }: Props = {}) {
           aria-modal={navOpen ? true : undefined}
           aria-label={navOpen ? 'Navigation principale' : undefined}
         >
-          <SideNav current={screen} onSelect={selectScreen} onNewDiscussion={newDiscussion} />
+          <SideNav current={screen} onSelect={selectScreen} onNewDiscussion={newDiscussion}
+            compactExpanded={navExpanded} onToggleCompact={() => setNavExpanded((value) => !value)} />
         </div>
         {navOpen && (
           /*

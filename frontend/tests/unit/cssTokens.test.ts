@@ -29,7 +29,7 @@ describe('garde-fou : tokens comme source unique', () => {
   it('base.css ne contient aucune longueur en pixels hors dérogation déclarée', () => {
     // Les points de bascule des media queries sont exclus ici : CSS n'y accepte
     // pas var(), et ils ont leur propre test d'égalité avec les tokens.
-    const scanned = withoutComments.replace(/@media \([^)]*\)/g, '@media');
+    const scanned = withoutComments.replace(/@media[^{}]*\{/g, '@media {');
     const lengths = (scanned.match(/(?<![\w-])\d+(?:\.\d+)?(?:px|rem|em|ms|s)\b/g) ?? [])
       .filter((value) => !ALLOWED_LENGTHS.has(value));
     expect(lengths).toEqual([]);
@@ -37,14 +37,26 @@ describe('garde-fou : tokens comme source unique', () => {
 
   it('les points de bascule des media queries correspondent exactement aux tokens', () => {
     const tokens = readTokens();
-    const breakpoints = [...base.matchAll(/@media \((?:max|min)-width: (\d+)px\)/g)].map((m) => Number(m[1]));
+    const breakpoints = [...base.matchAll(/\((?:max|min)-width: (\d+)px\)/g)].map((m) => Number(m[1]));
     const expected = new Set([
       tokens.layout.mobileBreakpointPx,
+      tokens.layout.mobileBreakpointPx + 1,
+      tokens.layout.tabletCompactBreakpointPx,
       tokens.layout.sourcesColumnBreakpointPx,
       tokens.layout.sourcesColumnBreakpointPx - 1,
       tokens.layout.compactBreakpointPx,
       tokens.layout.compactBreakpointPx - 1,
     ]);
+    const required = [
+      tokens.layout.mobileBreakpointPx,
+      tokens.layout.mobileBreakpointPx + 1,
+      tokens.layout.tabletCompactBreakpointPx,
+      tokens.layout.sourcesColumnBreakpointPx,
+      tokens.layout.sourcesColumnBreakpointPx - 1,
+      tokens.layout.compactBreakpointPx - 1,
+    ];
+    for (const value of required) expect(breakpoints, `point de bascule manquant : ${value}`).toContain(value);
+    expect(tokens.layout.tabletCompactBreakpointPx).toBe(tokens.layout.navWidth + tokens.layout.tabletReadingWidthPx);
     expect(breakpoints.length).toBeGreaterThan(0);
     for (const value of breakpoints) expect(expected).toContain(value);
   });

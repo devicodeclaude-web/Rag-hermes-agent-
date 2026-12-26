@@ -581,3 +581,46 @@ l'écart mesuré passe à **117** en Porcelain et de 8 à 12 en Obsidian.
 + 3 élargis), typage et build — succès en local avec le binaire de la CI.
 Captures régénérées aux 8 largeurs, dans les deux thèmes, et comparées pixel à
 pixel aux captures 0.3.1 conservées comme référence.
+
+## 0.3.3 — 2026-12-26 — Finition Quiet Intelligence
+
+Directive artistique validée après examen de 88 paires v0.3.1/v0.3.2 :
+85/100 pour v0.3.2, 90/100 étant un OBJECTIF, non un résultat attribué.
+
+- Polices Noto japonaises et arabes distribuées localement, notices SIL OFL 1.1
+  incluses dans le build. Sous-ensemble japonais courant, non couverture CJK
+  totale ; arabe complet. Passages `lang`/`dir=rtl`, citation arabe ouvrant sa
+  source. Empreintes, provenance, poids et limites : `FONTS.md`.
+- Accueil mobile densifié sans retirer ni la marque ni les mentions de
+  simulation : 320 px affiche trois suggestions entières, 360 px en affiche
+  quatre, toutes de 64 px de haut (cible ≥44 px). Tests à 390/430 px et sous
+  viewport court de 568 px ; IME natif Android non exercé.
+- Navigation compacte expérimentée puis retenue entre 681 et 848 px : rail
+  72 px avec libellés courts visibles, noms accessibles complets, badges démo
+  et commande d'expansion. À 768 px, largeur principale mesurée 520 → 696 px
+  (+176 px / +33,8 %) ; lecture utile ≈472 → 648 px. Seuil 848 issu de la
+  lecture principale minimale de 600 px avec colonne de 248 px ; retour au
+  mode complet à 849 px. Interaction tactile et clavier, sources, redimensionnement
+  et conversation conservée couverts par tests.
+- Rythme éditorial : paragraphes 12 → 16 px, interligne 1,6 → 1,72 ; réponses
+  toujours sans carte. Source secondaire agrandie. Focus du composer toujours
+  mesuré à 2 px, mais contour superposé à la bordure. Erreur dotée d'un intitulé
+  visible ; abstention renforcée, sans ajouter de teinte ni changer la palette.
+- 88 nouvelles captures appariées à la référence v0.3.2 et examinées sur une
+  sélection mobile/tablette/desktop et sur les deux thèmes. Détail des mesures,
+  limites et protocole : `REVIEW_033.md`. Le build JS+CSS+polices augmente de
+  1 453 814 octets ; les polices sont chargées seulement dans le fil multilingue.
+- Revue d'ingénierie indépendante : aucun bloquant ; trois réserves levées par
+  des tests des bornes 681/848/849 px, l'assertion de présence des breakpoints,
+  et la vérification des requêtes WOFF2 absentes avant le troisième tour puis
+  servies localement en HTTP 200. Les blobs TTF/OFL amont concordent avec les
+  quatre SHA officiels du commit épinglé (cf. `FONTS.md`).
+- Test rouge puis vert sur le réessai d'un tour ancien : une seconde dérivation
+  de `busy` subsistait dans `HomeScreen`, rendant le bouton d'envoi actif pendant
+  le réessai. Elle a été supprimée ; 78 tests Vitest et 71 tests Playwright verts.
+- Revue finale : un statut de tour ancien restait périmé pendant le réessai ; test
+  rouge puis vert avec adaptateur différé et annonce du tour actif. La preuve
+  transitoire est portée par ce test contrôlé, non par une attente temporelle E2E.
+
+Aucun mode UI-005, backend, moteur RAG, GPU ou fusion automatique. La PR #159
+reste ouverte pour la contre-revue artistique finale.

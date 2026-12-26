@@ -50,7 +50,11 @@ export function AnswerBody({ text, sources, onOpenSource, sourcesOpen }: Props) 
       </p>
       <div className="answer__body">
         {paragraphs.map((paragraph, paragraphIndex) => (
-          <p key={paragraphIndex}>
+          <p
+            key={paragraphIndex}
+            lang={/^日本語/.test(paragraph) ? 'ja' : /^العربية/.test(paragraph) ? 'ar' : undefined}
+            dir={/^العربية/.test(paragraph) ? 'rtl' : undefined}
+          >
             {parseAnswer(paragraph).map((segment, index) => {
               if (segment.kind === 'text') return <span key={index}>{segment.value}</span>;
               const source = sources[segment.index - 1];

@@ -6,8 +6,8 @@
 fichier porte les valeurs. Les deux changent ensemble, avec une entrée dans
 `docs/ui/CHANGELOG.md`.
 
-Version du système : **0.2.0** (tranche UI-002 « Quiet Intelligence v0.2 »,
-après contre-revue artistique UX-01..UX-12).
+Version du système : **0.3.3** (finition après validation artistique v0.3.2 ;
+palette, marque et règles de démonstration conservées).
 
 ## 1. Intention
 
@@ -109,13 +109,17 @@ huit rayons partant d'un disque central clair, deux anneaux fins concentriques.
 
 ## 4. Typographie
 
-- Interface : `Inter` (fallback `system-ui`), graisse 550 pour les titres.
-- Code : `JetBrains Mono`.
-- Aucune police n'est téléchargée au runtime dans UI-001 : **aucun CDN**. La
-  distribution locale des fichiers de police et la vérification des licences
-  (Inter : SIL OFL ; JetBrains Mono : Apache 2.0 — à confirmer par un relevé de
-  licence committé) restent à faire dans une tranche ultérieure. Tant que ce
-  n'est pas fait, l'interface rend avec la pile système.
+- La pile latine reste `Inter` (repli `system-ui`), sans distribution locale de
+  cette police dans cette tranche ; le code garde `JetBrains Mono` en repli.
+- Les seuls paragraphes japonais et arabes de la fixture utilisent des fontes
+  Noto locales : sous-ensemble japonais courant et fonte arabe complète. Les
+  deux notices SIL OFL 1.1 accompagnent le build ; sources exactes, couverture,
+  empreintes et poids mesuré : `docs/ui/FONTS.md`. Aucun CDN ni fetch runtime.
+  Le sous-ensemble japonais n'est pas une garantie de couverture CJK exhaustive.
+- Les réponses longues utilisent une interligne éditoriale de 1,72 et un espace
+  interparagraphe de 16 px. Elles restent sans carte ; les citations demeurent
+  intégrées au texte. Les passages arabes portent `dir=rtl` et gardent leurs
+  boutons de source actionnables.
 
 ## 5. Espacement, rayons, mouvement
 
@@ -214,6 +218,21 @@ est vrai — l'oubli est une erreur de compilation, vérifiée par un test
 - **Aucune action décorative.** Un bouton qui ne fait rien ment ; s'il ne peut
   rien faire, il n'est pas affiché.
 
+### Mise en page responsive (v0.3.3)
+
+- `tabletCompactBreakpointPx` : 848 ; entre 681 et 848 px, rail de 72 px
+  (jeton `navCompactWidth`) avec libellés courts visibles, noms accessibles
+  complets et commande pour développer la colonne à 248 px. Le seuil découle
+  des mesures : `tabletReadingWidthPx` = 600, et 248 + 600 = 848 px ; sous
+  849 px, la colonne complète laisse moins de 600 px à l'espace principal.
+  À 768 px, 520 → 696 px en mode compact. Les écrans fictifs gardent leur
+  badge « démo » sans survol.
+- Sous 680 px, l'accueil réduit la marque de 76 à 56 px et les tuiles de 76 à
+  64 px de hauteur, sans toucher aux cibles minimales de 44 px ; les
+  avertissements de simulation restent visibles. Le clavier virtuel est
+  approximé en navigateur par un viewport réduit à 568 px, sans prétendre
+  reproduire le clavier natif Android.
+
 ## 7. Règles de contenu (non négociables)
 
 - Toute donnée affichée en UI-001 est **fictive et étiquetée comme telle**.
@@ -233,7 +252,9 @@ est vrai — l'oubli est une erreur de compilation, vérifiée par un test
 - Repères : `banner`, `navigation` nommée, `main`, `complementary` nommé.
 - Focus visible partout : contour accent de 2 px, **vérifié par mesure** sur
   chaque élément atteint au clavier. Un champ peut déléguer l'indicateur à son
-  cadre direct (`:focus-within`), jamais le supprimer.
+  cadre direct (`:focus-within`), jamais le supprimer. En v0.3.3, le contour
+  du composer se superpose à sa bordure au lieu de créer deux anneaux séparés ;
+  son épaisseur de 2 px et sa couleur d'accent restent mesurées.
 - Un panneau ou un tiroir **fermé** doit être retiré de l'ordre de tabulation et
   de l'arbre d'accessibilité (`visibility: hidden`, et non un simple décalage
   hors champ) : `aria-expanded="false"` doit correspondre à la réalité.
