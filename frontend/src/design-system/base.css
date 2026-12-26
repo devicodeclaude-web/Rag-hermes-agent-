@@ -1,0 +1,1312 @@
+/*
+ * Feuille de base Quiet Intelligence.
+ *
+ * Règle stricte, vérifiée par tests/unit/cssTokens.test.ts : aucune valeur
+ * graphique en dur. Couleurs, tailles, graisses, rayons, opacités et durées
+ * viennent de tokens.generated.css, produit depuis tokens.json.
+ * Seuls les points de bascule des media queries restent littéraux — CSS
+ * n'accepte pas var() à cet endroit — et un test vérifie qu'ils correspondent
+ * exactement aux tokens de mise en page.
+ */
+@import './tokens.generated.css';
+
+/* Polices non latines locales, chargées uniquement pour les passages concernés. */
+@font-face {
+  font-family: 'Noto Sans JP Local';
+  src: url('../assets/fonts/NotoSansJP-jis1.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans Arabic Local';
+  src: url('../assets/fonts/NotoSansArabic.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--hermes-color-background);
+  color: var(--hermes-color-text);
+  font-family: var(--hermes-font-ui);
+  font-size: var(--hermes-font-size-base);
+  line-height: var(--hermes-leading-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-weight: var(--hermes-weight-medium);
+  letter-spacing: var(--hermes-tracking-tight);
+}
+
+p {
+  margin: 0;
+}
+
+ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+blockquote {
+  margin: 0;
+  padding-left: var(--hermes-space-2);
+  border-left: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  color: var(--hermes-color-text);
+}
+
+button,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: var(--hermes-border-focus);
+  border-radius: var(--hermes-radius-sm);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: var(--hermes-border-hairline);
+  height: var(--hermes-border-hairline);
+  margin: calc(-1 * var(--hermes-border-hairline));
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------- Primitives ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hermes-space-1);
+  min-height: var(--hermes-touch-target);
+  min-width: var(--hermes-touch-target);
+  padding: 0 var(--hermes-space-3);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-text);
+  cursor: pointer;
+  transition:
+    background-color var(--hermes-motion-fast) ease,
+    border-color var(--hermes-motion-fast) ease;
+}
+
+.button--primary {
+  border-color: transparent;
+  background: var(--hermes-color-accent);
+  color: var(--hermes-color-accent-contrast);
+  font-weight: var(--hermes-weight-semibold);
+}
+
+.button--quiet {
+  background: transparent;
+}
+
+/*
+ * Commande sans texte visible : carrée sur la cible tactile, sans rembourrage
+ * horizontal. Le nom accessible vient de aria-label — le TYPE de Button.tsx
+ * l'impose, car une icône seule ne dit rien à un lecteur d'écran.
+ */
+.button--icon {
+  flex: none;
+  padding: 0;
+}
+
+/*
+ * Retour au survol réservé aux pointeurs fins : sur écran tactile, un style
+ * :hover reste « collé » après le tap et laisse croire qu'une commande est
+ * encore active. Un bouton momentanément indisponible est explicitement
+ * exclu : l'éclairer promettrait une action qui sera refusée.
+ */
+@media (hover: hover) {
+  .button:hover:not([aria-disabled='true']) {
+    background: var(--hermes-color-surface-hover);
+    border-color: var(--hermes-color-border);
+  }
+
+  .button--primary:hover:not([aria-disabled='true']) {
+    background: var(--hermes-color-accent-hover);
+  }
+
+  /*
+   * Les commandes qui ne passent pas par la primitive Button vivent ici, sous
+   * LA MÊME garde. Les laisser dehors rendait leur survol collant après un tap :
+   * la tuile de suggestion restait cerclée d'accent, la citation gardait sa
+   * bordure, et l'interface désignait une commande déjà consommée.
+   */
+  .sidenav__item:hover {
+    background: var(--hermes-color-surface-hover);
+  }
+
+  .tile:hover {
+    border-color: var(--hermes-color-accent);
+  }
+
+  .citation:hover {
+    border-color: var(--hermes-color-accent);
+  }
+
+  .scenario__trigger:hover {
+    color: var(--hermes-color-text);
+  }
+
+  .scenario__option:hover {
+    background: var(--hermes-color-surface-hover);
+  }
+}
+
+/*
+ * Appui : l'accent prend la bordure, y compris sur la variante discrète qui
+ * n'a pas de fond au repos. Pas de `transform` — un déplacement décalerait la
+ * cible tactile sous le doigt au moment précis où l'utilisateur appuie.
+ */
+.button:active:not([aria-disabled='true']) {
+  border-color: var(--hermes-color-accent);
+}
+
+/*
+ * Indisponibilité signalée par aria-disabled plutôt que par l'attribut
+ * disabled : désactiver un bouton qui porte le focus clavier ferait retomber
+ * ce focus sur <body>, et l'utilisateur perdrait sa place dans la page.
+ */
+.button[aria-disabled='true'] {
+  opacity: var(--hermes-opacity-disabled);
+  cursor: progress;
+}
+
+.field--inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hermes-space-1);
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+}
+
+.field--inline select {
+  min-height: var(--hermes-touch-target);
+  padding: 0 var(--hermes-space-1);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-sm);
+  background: var(--hermes-color-surface);
+  max-width: 100%;
+}
+
+/* ---------- Icônes et symbole ---------- */
+
+/*
+ * Un seul réglage de tracé pour toutes les icônes : elles partagent la grille
+ * 24 × 24 et prennent la couleur du texte environnant, donc aucun contraste
+ * nouveau n'est introduit par une icône.
+ */
+.icon {
+  width: var(--hermes-size-icon-size);
+  height: var(--hermes-size-icon-size);
+  flex: none;
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-icon);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.mark {
+  width: var(--hermes-size-mark-size);
+  height: var(--hermes-size-mark-size);
+  flex: none;
+  color: var(--hermes-color-accent);
+}
+
+.mark__ring {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-mark-ring);
+  opacity: var(--hermes-opacity-mark-ring);
+}
+
+.mark__ring:first-child {
+  opacity: var(--hermes-opacity-mark-ring-faint);
+}
+
+.mark__ray {
+  stroke: currentColor;
+  stroke-width: var(--hermes-stroke-mark-ray);
+  stroke-linecap: round;
+}
+
+/* Disque central clair : c'est le seul élément non accentué du symbole. */
+.mark__core {
+  fill: var(--hermes-color-text);
+}
+
+/*
+ * Animation volontairement imperceptible au premier regard : les anneaux
+ * respirent, les rayons tournent d'un huitième de tour sur sept secondes.
+ * Rien ne clignote, rien ne saute. Le bloc prefers-reduced-motion global
+ * ramène ces durées à 1 ms et coupe la répétition.
+ */
+.mark--animated .mark__rings {
+  transform-origin: center;
+  animation: hermes-mark-breath var(--hermes-motion-mark-breath) ease-in-out infinite alternate;
+}
+
+.mark--animated .mark__rays {
+  transform-origin: center;
+  animation: hermes-mark-turn var(--hermes-motion-mark-breath) ease-in-out infinite alternate;
+}
+
+@keyframes hermes-mark-breath {
+  from { opacity: var(--hermes-opacity-mark-ring-faint); transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes hermes-mark-turn {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(45deg); }
+}
+
+/* ---------- Commande segmentée (apparence) ---------- */
+
+.segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+}
+
+.segmented__option {
+  display: inline-flex;
+  position: relative;
+}
+
+/*
+ * L'input natif est conservé (jamais display:none) : il apporte le focus
+ * clavier, la navigation par flèches et l'état coché. Il est rendu
+ * transparent mais RECOUVRE toute l'option : c'est lui qui reçoit le clic.
+ * `pointer-events: none` serait une fausse bonne idée — le contrôle cesserait
+ * d'être actionnable à la souris et au test automatisé, alors même qu'il reste
+ * annoncé comme un bouton radio.
+ */
+.segmented__input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.segmented__label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hermes-touch-target);
+  min-height: var(--hermes-touch-target);
+  border-radius: var(--hermes-radius-md);
+  color: var(--hermes-color-muted);
+  cursor: pointer;
+}
+
+.segmented__input:checked + .segmented__label {
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-accent);
+  box-shadow: inset 0 0 0 var(--hermes-border-hairline) var(--hermes-color-border);
+}
+
+/*
+ * L'input étant visuellement effacé, son contour de focus doit être reporté
+ * sur le libellé : sans cette règle, l'utilisateur clavier ne verrait rien.
+ */
+.segmented__input:focus-visible + .segmented__label {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+}
+
+/* ---------- Coque ---------- */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 100dvh;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--hermes-space-2);
+  min-height: var(--hermes-layout-header-height);
+  padding: var(--hermes-space-1) var(--hermes-space-3);
+  border-bottom: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  background: var(--hermes-color-surface);
+  flex-wrap: wrap;
+}
+
+.header__nav-toggle {
+  display: none;
+  min-height: var(--hermes-touch-target);
+  min-width: var(--hermes-touch-target);
+  padding: 0 var(--hermes-space-2);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+  cursor: pointer;
+  font-size: var(--hermes-font-size-md);
+}
+
+.header__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hermes-space-1);
+}
+
+.header__wordmark {
+  font-weight: var(--hermes-weight-bold);
+  letter-spacing: var(--hermes-tracking-widest);
+}
+
+.header__spacer {
+  flex: 1;
+}
+
+.header__state {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+}
+
+.app__body {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+
+.app--sources .app__body {
+  grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
+}
+
+.app__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-1);
+  padding: var(--hermes-space-2);
+  border-right: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  background: var(--hermes-color-surface);
+  min-width: 0;
+}
+
+.sidenav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  min-width: 0;
+}
+
+/*
+ * « Nouvelle discussion » ouvre la colonne : c'est l'action la plus fréquente.
+ * Reléguée en bas (margin-top: auto), elle passait sous six entrées de
+ * démonstration et sortait du champ sur un tiroir mobile court.
+ */
+.sidenav__new {
+  justify-content: flex-start;
+  width: 100%;
+  border-style: dashed;
+  /* Le thème change le texte immédiatement : le fond ne doit pas interpoler. */
+  transition-duration: var(--hermes-motion-instant);
+}
+
+.sidenav__expand,
+.sidenav__short {
+  display: none;
+}
+
+/*
+ * Le libellé a le droit de passer à la ligne. Avec `text-overflow: ellipsis`,
+ * « Confidentialité » devenait « Confidential… » : une troncature inutile dans
+ * une colonne de 248 px qui peut parfaitement accueillir deux lignes.
+ */
+.sidenav__label {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidenav__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-0);
+}
+
+.sidenav__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--hermes-space-1);
+  width: 100%;
+  min-height: var(--hermes-touch-target);
+  /*
+   * Marge horizontale réduite à 8 px : avec 12 px, « Confidentialité » (110 px)
+   * ne tenait pas dans les 106 px restants à côté du badge « démo » et se
+   * faisait tronquer. Huit pixels suffisent visuellement et libèrent la place.
+   */
+  padding: var(--hermes-space-1);
+  border: var(--hermes-border-hairline) solid transparent;
+  border-radius: var(--hermes-radius-md);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+
+/*
+ * L'élément courant est signalé par un fond et une barre d'accent, non par un
+ * cadre complet : un cadre le ferait lire comme un champ de saisie.
+ */
+.sidenav__item[aria-current='page'] {
+  /*
+   * surfaceHover et non surfaceRaised : sur Porcelain, surface et surfaceRaised
+   * valent tous deux #FFFFFF, donc l'entrée courante était peinte blanc sur
+   * blanc et seule la barre d'accent la signalait (mesuré : 1,00:1).
+   */
+  background: var(--hermes-color-surface-hover);
+  color: var(--hermes-color-accent);
+  font-weight: var(--hermes-weight-medium);
+}
+
+.sidenav__item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: var(--hermes-space-1);
+  bottom: var(--hermes-space-1);
+  width: var(--hermes-border-focus);
+  border-radius: var(--hermes-radius-pill);
+  background: var(--hermes-color-accent);
+}
+
+.sidenav__tag {
+  flex: none;
+  align-self: center;
+  padding: 0 var(--hermes-space-1);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-pill);
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-xs);
+  font-weight: var(--hermes-weight-regular);
+  text-transform: uppercase;
+  letter-spacing: var(--hermes-tracking-wide);
+}
+
+.app__scrim,
+.sources__scrim {
+  display: none;
+}
+
+.app__main {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ---------- Accueil et conversation ---------- */
+
+.home {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+
+.home__scroll {
+  flex: 1;
+  overflow-y: auto;
+  /* La dernière carte ne doit pas être tranchée net au bord du défilement. */
+  scroll-padding-block-end: var(--hermes-space-3);
+  width: min(var(--hermes-layout-content-max-width), 100%);
+  margin: 0 auto;
+  padding: var(--hermes-space-4) var(--hermes-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-3);
+}
+
+.welcome {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  padding-top: var(--hermes-space-4);
+}
+
+.welcome__mark {
+  width: var(--hermes-size-mark-hero-size);
+  height: var(--hermes-size-mark-hero-size);
+  align-self: center;
+}
+
+.welcome__eyebrow {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-sm);
+  letter-spacing: var(--hermes-tracking-wider);
+}
+
+.welcome h1 {
+  font-size: clamp(var(--hermes-font-size-xl), 4vw, calc(var(--hermes-font-size-xl) * 1.6));
+  text-wrap: balance;
+}
+
+.welcome__lead {
+  color: var(--hermes-color-muted);
+}
+
+.welcome__tiles {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--hermes-space-2);
+  margin-top: var(--hermes-space-2);
+}
+
+.tile {
+  width: 100%;
+  min-height: var(--hermes-size-tile-min-height);
+  padding: var(--hermes-space-2);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-lg);
+  background: var(--hermes-color-surface);
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--hermes-space-2);
+  color: var(--hermes-color-text);
+  transition: border-color var(--hermes-motion-fast) ease, transform var(--hermes-motion-fast) ease;
+}
+
+
+.tile__icon {
+  color: var(--hermes-color-accent);
+}
+
+.turn__phase {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+}
+
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-3);
+}
+
+.turn__question {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--hermes-space-2) var(--hermes-space-3);
+  border-radius: var(--hermes-radius-xl);
+  background: var(--hermes-color-surface-raised);
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Présentation éditoriale : la réponse n'a ni cadre ni fond. Elle se lit comme
+ * un texte posé sur la page, précédé d'une unique ligne d'attribution. Une
+ * carte autour d'un long texte ajoute deux bordures qui ne disent rien de plus
+ * et hachent la lecture à chaque paragraphe.
+ */
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  overflow-wrap: anywhere;
+}
+
+.answer__author {
+  display: flex;
+  align-items: center;
+  gap: var(--hermes-space-1);
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+  text-transform: uppercase;
+  letter-spacing: var(--hermes-tracking-wide);
+}
+
+.answer__mark {
+  width: var(--hermes-size-icon-size);
+  height: var(--hermes-size-icon-size);
+}
+
+.answer__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-3);
+  line-height: var(--hermes-leading-editorial);
+}
+
+.answer__body [lang='ja'] {
+  font-family: var(--hermes-font-japanese);
+}
+
+.answer__body [lang='ar'] {
+  font-family: var(--hermes-font-arabic);
+}
+
+/*
+ * Citation en ligne : un petit bouton posé dans le texte, à l'endroit exact de
+ * l'affirmation. Sa zone cliquable est élargie par un pseudo-élément plutôt
+ * que par une hauteur de 44 px, qui déformerait l'interlignage du paragraphe.
+ */
+.citation {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hermes-size-citation-min-width);
+  /*
+   * Marge à GAUCHE seulement : une marge à droite détache la ponctuation qui
+   * suit — « …passage précis  1  . » au lieu de « …passage précis 1. ».
+   */
+  margin-inline: var(--hermes-space-0) 0;
+  padding: 0 var(--hermes-space-0);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-sm);
+  background: var(--hermes-color-surface-raised);
+  color: var(--hermes-color-accent);
+  font-size: var(--hermes-font-size-sm);
+  font-weight: var(--hermes-weight-semibold);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.citation::after {
+  content: '';
+  position: absolute;
+  inset: calc(-1 * var(--hermes-space-1)) calc(-1 * var(--hermes-space-0));
+}
+
+
+.citation--orphan {
+  color: var(--hermes-color-muted);
+  cursor: default;
+}
+
+/* ---------- Abstention et panne : deux états disjoints ---------- */
+
+/*
+ * Abstention : bordure POINTILLÉE, ton neutre, pas de role="alert". Rien n'est
+ * cassé — le système dit seulement qu'il ne sait pas.
+ */
+.abstention {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-2);
+  padding: var(--hermes-space-3);
+  border: var(--hermes-border-hairline) dashed var(--hermes-color-border);
+  border-radius: var(--hermes-radius-lg);
+  overflow-wrap: anywhere;
+}
+
+.abstention__tag {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+  font-weight: var(--hermes-weight-medium);
+  text-transform: uppercase;
+  letter-spacing: var(--hermes-tracking-wide);
+}
+
+/*
+ * Panne : bordure PLEINE à l'accent, barre latérale marquée, role="alert".
+ * Un utilisateur doit pouvoir distinguer les deux états d'un seul coup d'œil,
+ * sans lire le texte.
+ */
+.failure {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-2);
+  padding: var(--hermes-space-3);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-accent);
+  border-left-width: var(--hermes-radius-sm);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface);
+  overflow-wrap: anywhere;
+}
+
+.failure__tag {
+  font-weight: var(--hermes-weight-semibold);
+  font-size: var(--hermes-font-size-md);
+}
+
+.failure__actions,
+.abstention__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hermes-space-1);
+}
+
+.turn__skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-1);
+}
+
+.turn__skeleton span {
+  height: var(--hermes-size-skeleton-bar-height);
+  border-radius: var(--hermes-radius-pill);
+  background: var(--hermes-color-surface-raised);
+  animation: hermes-pulse var(--hermes-motion-slow) ease-in-out infinite alternate;
+}
+
+.turn__skeleton span:nth-child(2) { width: 85%; }
+.turn__skeleton span:nth-child(3) { width: 60%; }
+
+@keyframes hermes-pulse {
+  from { opacity: var(--hermes-opacity-skeleton); }
+  to { opacity: 1; }
+}
+
+/* ---------- Composer ---------- */
+
+.composer {
+  width: min(var(--hermes-layout-content-max-width), 100%);
+  margin: 0 auto;
+  padding: var(--hermes-space-2) var(--hermes-space-3) var(--hermes-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-1);
+}
+
+.composer__box {
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-xl);
+  background: var(--hermes-color-surface);
+  padding: var(--hermes-space-2);
+}
+
+/*
+ * Hauteur pilotée par Composer.tsx (une ligne au repos, puis le contenu).
+ * `resize: none` : la poignée manuelle entrerait en conflit avec
+ * l'agrandissement automatique et laisserait une hauteur figée incohérente.
+ */
+.composer__input {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  resize: none;
+  max-height: var(--hermes-size-composer-input-max-height);
+  padding: var(--hermes-space-1);
+}
+
+/* Le carré 44 x 44 et l'absence de rembourrage viennent de `.button--icon` ;
+   il ne reste ici aucune règle propre au composer. */
+
+/*
+ * Le contour est retiré du <textarea> brut puis reporté sur son cadre : un
+ * simple changement de teinte de bordure est un indicateur trop faible, le
+ * cadre reçoit donc le même contour de 2 px que les autres commandes.
+ */
+.composer__input:focus,
+.composer__input:focus-visible {
+  outline: none;
+}
+
+.composer__box:focus-within {
+  border-color: var(--hermes-color-accent);
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+}
+
+.composer__controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hermes-space-2);
+  flex-wrap: wrap;
+}
+
+.composer__legend {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-sm);
+  text-align: center;
+}
+
+/* ---------- Réglage de simulation (replié) ---------- */
+
+.scenario {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.scenario__trigger {
+  gap: var(--hermes-space-1);
+  padding-inline: var(--hermes-space-2);
+  border-color: transparent;
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+  min-width: 0;
+}
+
+
+.scenario__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/*
+ * Panneau ancré au-dessus du composer : ouvert vers le haut, il ne pousse pas
+ * la conversation et ne sort pas de l'écran sur un clavier virtuel ouvert.
+ */
+.scenario__panel {
+  position: absolute;
+  inset: auto auto 100% 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-0);
+  width: max-content;
+  max-width: min(var(--hermes-size-scenario-menu-width), 80vw);
+  margin: 0 0 var(--hermes-space-1);
+  padding: var(--hermes-space-1);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+}
+
+.scenario__option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--hermes-space-1);
+  padding: var(--hermes-space-1);
+  border-radius: var(--hermes-radius-sm);
+  /* Repère pour l'input étiré ci-dessous. */
+  position: relative;
+}
+
+/*
+ * Même traitement que le contrôle d'apparence : l'input natif est conservé
+ * (focus clavier, flèches, état coché) mais recouvre toute l'option. Laissé à
+ * sa taille d'agent utilisateur, il mesurait 13 x 13 px — mesuré — alors que la
+ * cible tactile exigée ici est de 44 x 44 px sur LES DEUX dimensions.
+ */
+
+.scenario__option input[type='radio'] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: var(--hermes-touch-target);
+  min-height: var(--hermes-touch-target);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* L'input étant effacé, son contour de focus se reporte sur le libellé. */
+.scenario__option input[type='radio']:focus-visible + label {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+  border-radius: var(--hermes-radius-sm);
+}
+
+.scenario__option label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-0);
+  min-height: var(--hermes-touch-target);
+  justify-content: center;
+  cursor: pointer;
+}
+
+.scenario__option-hint {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-sm);
+}
+
+/* ---------- Sources ---------- */
+
+/*
+ * Un composant, deux présentations : colonne au-delà du point de bascule
+ * « sources », tiroir superposé en dessous — sinon la conversation tomberait
+ * sous sa largeur minimale lisible.
+ */
+.sources {
+  position: fixed;
+  inset: var(--hermes-layout-header-height) 0 0 auto;
+  z-index: 3;
+  width: min(var(--hermes-size-sources-overlay-width), 92vw);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  padding: var(--hermes-space-3);
+  border-left: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  background: var(--hermes-color-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.sources:focus-visible {
+  outline-offset: calc(-1 * var(--hermes-border-focus));
+}
+
+.sources__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hermes-space-2);
+}
+
+.sources__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.sources__card {
+  flex: none;
+}
+
+/* Forme carrée fournie par `.button--icon` ; seule la bordure est neutralisée
+   pour que la fermeture ne concurrence pas le titre de la colonne. */
+.sources__close {
+  border-color: transparent;
+}
+
+.sources__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-1);
+  padding: var(--hermes-space-2);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface-raised);
+  overflow-wrap: anywhere;
+}
+
+/* Source visée par la citation cliquée : repère visuel, jamais une alerte. */
+.sources__card--current {
+  border-color: var(--hermes-color-accent);
+}
+
+.sources__card h3 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--hermes-space-1);
+  font-size: var(--hermes-font-size-base);
+}
+
+.sources__index {
+  flex: none;
+  min-width: var(--hermes-size-citation-min-width);
+  padding: 0 var(--hermes-space-0);
+  border-radius: var(--hermes-radius-sm);
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-accent);
+  font-size: var(--hermes-font-size-sm);
+  text-align: center;
+}
+
+.sources__label {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+}
+
+/* ---------- Écrans de démonstration ---------- */
+
+.placeholder {
+  width: min(var(--hermes-layout-content-max-width), 100%);
+  margin: 0 auto;
+  padding: var(--hermes-space-4) var(--hermes-space-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-2);
+}
+
+.placeholder__summary {
+  color: var(--hermes-color-muted);
+}
+
+.placeholder__notice {
+  padding: var(--hermes-space-2);
+  border: var(--hermes-border-hairline) dashed var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  color: var(--hermes-color-muted);
+}
+
+/* ---------- Colonne de sources (token layout.sourcesColumnBreakpointPx) ---------- */
+
+@media (min-width: 1100px) {
+  .app--sources .app__body {
+    grid-template-columns:
+      var(--hermes-layout-nav-width)
+      minmax(0, 1fr)
+      var(--hermes-size-sources-width);
+  }
+
+  .sources {
+    position: static;
+    width: auto;
+  }
+}
+
+/* ---------- Voile du panneau superposé, sous ce même point de bascule ---------- */
+
+@media (max-width: 1099px) {
+  .sources__scrim {
+    display: block;
+    position: fixed;
+    inset: var(--hermes-layout-header-height) 0 0 0;
+    z-index: 2;
+    border: 0;
+    background: var(--hermes-color-scrim);
+    opacity: var(--hermes-opacity-scrim);
+    cursor: pointer;
+  }
+}
+
+/* ---------- Tablette : rail lisible sans survol (681–848 px) ---------- */
+@media (min-width: 681px) and (max-width: 848px) {
+  .app__body,
+  .app--sources .app__body {
+    grid-template-columns: var(--hermes-layout-nav-compact-width) minmax(0, 1fr);
+  }
+  .app--nav-expanded .app__body,
+  .app--nav-expanded.app--sources .app__body {
+    grid-template-columns: var(--hermes-layout-nav-width) minmax(0, 1fr);
+  }
+  .app__nav {
+    padding: var(--hermes-space-1);
+    overflow-y: auto;
+  }
+  .sidenav__expand {
+    display: flex;
+    width: 100%;
+    justify-content: center;
+  }
+  .app:not(.app--nav-expanded) .sidenav__expand {
+    flex-direction: column;
+    gap: var(--hermes-space-0);
+    padding: var(--hermes-space-0);
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    font-size: var(--hermes-font-size-xs);
+  }
+  .app:not(.app--nav-expanded) .sidenav__new,
+  .app:not(.app--nav-expanded) .sidenav__item {
+    flex-direction: column;
+    justify-content: center;
+    gap: var(--hermes-space-0);
+    padding: var(--hermes-space-0);
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    text-align: center;
+    font-size: var(--hermes-font-size-xs);
+  }
+  .app:not(.app--nav-expanded) .sidenav__full {
+    display: none;
+  }
+  .app:not(.app--nav-expanded) .sidenav__short {
+    display: block;
+    line-height: 1.2;
+  }
+  .app:not(.app--nav-expanded) .sidenav__tag {
+    padding: 0 var(--hermes-space-0);
+  }
+}
+
+/* ---------- Mobile (token layout.mobileBreakpointPx) ---------- */
+
+@media (max-width: 680px) {
+  /*
+   * Sous ce point de bascule, .header__state passe sur sa propre ligne et
+   * l'en-tête mesure 86 px, pas 64. Or cette variable sert de décalage haut aux
+   * voiles et aux tiroirs en position fixe : laissée à 64 px, elle les faisait
+   * démarrer 22 px trop haut, et le voile recouvrait « Démonstration · aucun
+   * moteur connecté » — la seule mention à l'écran disant que rien n'est réel.
+   * Un test compare la hauteur MESURÉE à ce jeton à chaque largeur mobile.
+   */
+  :root {
+    --hermes-layout-header-height: var(--hermes-layout-header-height-mobile);
+  }
+
+  .header {
+    row-gap: var(--hermes-space-0);
+    padding: var(--hermes-space-1) var(--hermes-space-2);
+  }
+
+  .header__nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .header__state {
+    order: 3;
+    width: 100%;
+    font-size: var(--hermes-font-size-sm);
+  }
+
+  /*
+   * Le sigle resserre son interlettrage et l'état de démonstration passe sur
+   * sa propre ligne : la marque reste lisible jusqu'à 320 px sans que
+   * l'en-tête n'atteigne trois lignes.
+   */
+  .header__wordmark {
+    letter-spacing: var(--hermes-tracking-wide);
+    font-size: var(--hermes-font-size-md);
+  }
+
+  .app__body,
+  .app--sources .app__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /*
+   * Tiroir fermé : `visibility: hidden` retire ses commandes de l'ordre de
+   * tabulation ET de l'arbre d'accessibilité. Un simple déplacement hors champ
+   * les laisserait focalisables et lisibles par un lecteur d'écran, en
+   * contradiction directe avec aria-expanded="false".
+   */
+  .app__nav {
+    position: fixed;
+    inset: var(--hermes-layout-header-height) auto 0 0;
+    z-index: 2;
+    width: min(var(--hermes-layout-nav-width), var(--hermes-size-nav-mobile-width));
+    visibility: hidden;
+    transform: translateX(-100%);
+    /*
+     * `visibility` est une propriété DISCRÈTE : dans un raccourci de transition
+     * elle bascule à MI-DURÉE. Le tiroir restait donc invisible ~100 ms après
+     * l'ouverture, et le focus posé dessus échouait en silence — la première
+     * tabulation partait alors dans l'en-tête, hors du modal (mesuré).
+     * Ici elle devient visible immédiatement, et ne se retire qu'une fois le
+     * glissement de fermeture terminé, pour ne pas rester focalisable entretemps.
+     */
+    transition:
+      transform var(--hermes-motion-normal) ease,
+      visibility var(--hermes-motion-instant) linear var(--hermes-motion-normal);
+  }
+
+  .app__nav--open {
+    visibility: visible;
+    transform: translateX(0);
+    transition:
+      transform var(--hermes-motion-normal) ease,
+      visibility var(--hermes-motion-instant) linear var(--hermes-motion-instant);
+  }
+
+  .app__scrim {
+    display: block;
+    position: fixed;
+    inset: var(--hermes-layout-header-height) 0 0 0;
+    z-index: 1;
+    border: 0;
+    background: var(--hermes-color-scrim);
+    opacity: var(--hermes-opacity-scrim);
+  }
+
+  .sources {
+    inset: auto 0 0 0;
+    width: auto;
+    max-height: var(--hermes-size-sources-mobile-max-height);
+    border-left: 0;
+    border-top: var(--hermes-border-hairline) solid var(--hermes-color-border);
+    border-radius: var(--hermes-radius-xl) var(--hermes-radius-xl) 0 0;
+  }
+
+  .welcome__tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home__scroll {
+    padding-top: var(--hermes-space-3);
+  }
+  .welcome {
+    padding-top: var(--hermes-space-1);
+    gap: var(--hermes-space-1);
+  }
+  .welcome__mark {
+    width: var(--hermes-size-mark-hero-mobile-size);
+    height: var(--hermes-size-mark-hero-mobile-size);
+  }
+  .welcome__tiles {
+    margin-top: var(--hermes-space-0);
+    gap: var(--hermes-space-1);
+  }
+  .tile {
+    min-height: var(--hermes-size-tile-mobile-min-height);
+    padding: var(--hermes-space-1) var(--hermes-space-2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
+
+/* ---------- Très petits écrans (token layout.compactBreakpointPx) ---------- */
+
+@media (max-width: 379px) {
+  /*
+   * Sous 380 px, la marque RESTE visible : c'est le seul repère d'identité de
+   * l'écran. On récupère la place ailleurs — marges d'en-tête, espace entre le
+   * symbole et le sigle, interlettrage — plutôt qu'en masquant le nom.
+   */
+  .header {
+    padding-inline: var(--hermes-space-1);
+    column-gap: var(--hermes-space-1);
+  }
+
+  .header__brand {
+    gap: var(--hermes-space-0);
+  }
+
+  .header__wordmark {
+    letter-spacing: normal;
+    font-size: var(--hermes-font-size-sm);
+  }
+
+  .composer__box {
+    padding: var(--hermes-space-1);
+  }
+}

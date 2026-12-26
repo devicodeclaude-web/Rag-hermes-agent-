@@ -1,0 +1,2 @@
+# Hermes UI — Quiet Intelligence v0.1
+Ouvrir prototype/index.html dans un navigateur moderne, sans installation ni serveur. Le prototype est une reconstruction du concept de conversation et non un export exact du widget ChatGPT. Aucun backend ni modèle connecté; aucune persistance. Transmettre le dossier complet et HERMES_INSTRUCTIONS.md à l'agent. Le contrat API est une proposition à confronter au dépôt réel. Ne pas copier le prototype directement dans le moteur Python.

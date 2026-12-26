@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'vitest';
+import { createMockConversationService } from '../../src/services/mockConversation';
+
+const service = createMockConversationService();
+
+describe('conversation de démonstration', () => {
+  it('rend une réponse et sa source explicitement fictives et déterministes', async () => {
+    const reply = await service.ask({ question: 'Où sont mes connaissances ?', scenario: 'answer' });
+    expect(reply.kind).toBe('answer');
+    if (reply.kind !== 'answer') return;
+    expect(reply.text).toContain('démonstration');
+    expect(reply.sources).toEqual([{ id: 'demo-1', title: 'Guide Hermes fictif', excerpt: expect.any(String), label: 'Source fictive · aucune recherche réelle' }]);
+  });
+
+  it('sépare une abstention de toute source fictive', async () => {
+    const reply = await service.ask({ question: 'Inconnue', scenario: 'abstention' });
+    expect(reply).toEqual({ kind: 'abstention', text: expect.stringContaining('Abstention de démonstration'), sources: [] });
+  });
+
+  it('ne transforme pas une erreur simulée en abstention', async () => {
+    await expect(service.ask({ question: 'Question', scenario: 'error' })).rejects.toThrow('Erreur de démonstration');
+  });
+
+  it('annule une réponse en attente sans laisser de résultat périmé', async () => {
+    const controller = new AbortController();
+    const pending = service.ask({ question: 'Question', scenario: 'answer', signal: controller.signal });
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
