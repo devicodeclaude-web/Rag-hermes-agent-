@@ -672,3 +672,32 @@ Le cycle de finition artistique v0.3.x est **clos**. Les réserves techniques
 restantes sont suivies dans l'issue #165 et doivent être traitées avant
 commercialisation, hors cycle graphique. Les travaux suivants relèvent de la
 v0.4 et de sa feuille de route (`UI_ROADMAP.md`), sur branche distincte.
+
+## v0.4.a — 2026-12-26 — Contrat d'adaptateur, analyse puis arbitrages
+
+Analyse **statique** du moteur réel à `7578c49`, en lecture seule : aucun
+fichier de `rag_hermes/` touché, aucune requête émise, aucun endpoint appelé.
+Rapport : `V04A_CONTRAT.md`.
+
+- Onze écarts relevés entre `API_CONTRACT.md` (écrit à `a85f639`) et le moteur
+  d'aujourd'hui. Les plus structurants : `mode` obligatoire et immuable par
+  conversation ; aucune capacité découvrable et modes dépendants de variables
+  d'environnement ; **aucun en-tête CORS**, pré-vol `OPTIONS` en `405` ; aucune
+  annulation serveur ; `404` volontairement ambigu ; citations sans score ni
+  rang ; une fenêtre de candidats vide est une **panne 502**, pas une
+  abstention. Taxonomie complète des 18 statuts dans le rapport.
+- Un changement de surface depuis l'écriture du contrat : `ImportEvidenceError`
+  rend désormais `502 backend_error` au lieu d'un `400` imputé au client.
+- **Cinq arbitrages rendus** : ADR-01 même origine ; ADR-02 capacités
+  conservatrices, `documents` et `auto` seulement ; ADR-03 jeton strictement en
+  mémoire et écran de connexion locale ; ADR-04 « Masquer la réponse » sans
+  prétendre annuler le calcul ; ADR-05 les trois niveaux ne changent que la
+  présentation, un changement de mode moteur ouvre une nouvelle conversation.
+- **Six exigences de durcissement** : validation à l'exécution et non au seul
+  typage, erreur de protocole distincte pour un `200` non conforme, séparation
+  stricte des trois natures de défaillance, neutralité des messages `404`,
+  citations/extraits/URI traités comme données non fiables, aucune déduction de
+  « traitement local » depuis l'adresse du serveur.
+
+Aucune implémentation, aucun adaptateur HTTP, aucun assouplissement CORS ou CSP,
+aucune modification du moteur RAG, aucun GPU, aucune fusion automatique.

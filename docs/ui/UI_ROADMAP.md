@@ -82,13 +82,21 @@ seule**, et documenter chaque écart au lieu de supposer.
 Sortie attendue : contrat révisé, types d'erreur testés sur fixtures, liste
 écrite des écarts entre contrat proposé et moteur réel.
 
-**État : rapport de conception livré dans `V04A_CONTRAT.md`** (analyse statique
-à `7578c49`, aucune implémentation). Cinq points restent à arbitrer avant toute
-écriture de code : origine et absence totale de CORS, découverte des capacités,
-transport du jeton, sémantique de l'annulation, sort du fil courant lors d'un
-changement de mode. Trois constats structurants : `mode` est obligatoire et
-immuable par conversation ; une fenêtre de candidats vide est une **panne 502**,
-pas une abstention ; il n'existe aucune annulation côté serveur.
+**État : contrat consolidé dans `V04A_CONTRAT.md`** (analyse statique à
+`7578c49`, aucune implémentation). Les cinq arbitrages sont **rendus** —
+**ADR-01** même origine, **ADR-02** capacités conservatrices, **ADR-03** jeton
+en mémoire avec écran de connexion locale, **ADR-04** « Masquer la réponse »,
+**ADR-05** présentation ≠ conversation moteur — plus six exigences de
+durcissement (validation à l'exécution, erreur de protocole distincte, trois
+natures de défaillance séparées, `404` neutre, citations non fiables, aucune
+déduction de traitement local). Trois constats structurants : `mode` est
+obligatoire et immuable par conversation ; une fenêtre de candidats vide est une
+**panne 502**, pas une abstention ; il n'existe aucune annulation côté serveur.
+
+Suite : **tranche d'implémentation sur fixtures exclusivement** — types,
+validation à l'exécution, trois natures de défaillance et tests contractuels
+(erreurs, réponses malformées, changements d'identité, réponses tardives,
+transitions de conversation). Aucun adaptateur HTTP réel.
 
 ### v0.4.b — Modes Essentiel, Professionnel, Expert (UI-005, partie interface)
 
@@ -98,10 +106,16 @@ actuel, Expert expose sources, mode résolu et limites. « Hybride » ne doit
 jamais être présenté comme le mode `auto` du moteur. Les trois modes restent
 fictifs et étiquetés tant que le backend n'atteste rien.
 
-Règle rendue explicite en v0.4.a : la requête envoyée au moteur est **identique**
-dans les trois niveaux. Ce sont des niveaux de **présentation** d'une même
-réponse, jamais des profils de recherche ni des niveaux de puissance du modèle.
-Aucun niveau n'affiche de score de confiance : le moteur n'en expose aucun.
+Règle **ADR-05** : la requête envoyée au moteur est **identique** dans les trois
+niveaux — ni session, ni budget, ni modèle ne changent. Ce sont des niveaux de
+**présentation** d'une même réponse, jamais des profils de recherche ni des
+niveaux de puissance. Aucun niveau n'affiche de score de confiance : le moteur
+n'en expose aucun. La reformulation (`retrieval_question`) reste **consultable
+dans les trois niveaux**, repliable mais jamais supprimée.
+
+Un changement de **mode moteur** (`documents` ↔ `auto`) ouvre en revanche une
+**nouvelle conversation** : les anciens tours restent affichés, marqués comme
+appartenant à un contexte antérieur, sans transfert automatique.
 
 Prérequis : v0.4.a, pour savoir ce que le moteur peut réellement attester.
 

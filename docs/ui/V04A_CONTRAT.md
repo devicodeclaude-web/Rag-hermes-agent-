@@ -9,8 +9,11 @@ Référence analysée : `main` au commit `7578c49`, fichiers
 `openai_shim.py`, `service.py`. Le contrat `docs/ui/API_CONTRACT.md` avait été
 écrit à `a85f639` ; ce rapport le confronte à l'état actuel.
 
-Ce document **présente les écarts**. Il ne décide rien : les points d'arbitrage
-de la section 6 attendent une validation avant toute écriture de code.
+**Statut : contrat consolidé.** La première version présentait cinq points
+ouverts ; ils ont été **arbitrés le 26 décembre 2026** et figurent en section 6
+sous les références **ADR-01 à ADR-05**, suivies de six exigences de
+durcissement en section 6 bis. Ces décisions sont contraignantes pour la tranche
+d'implémentation sur fixtures.
 
 ---
 
@@ -230,7 +233,16 @@ type EngineFailure =
   | { kind: 'rejected'; reason: string }        // 400 / 413 / 415
   | { kind: 'backend' }                         // 500 / 502
   | { kind: 'unavailable'; retryAfterMs?: number } // 503
-  | { kind: 'transport' };                      // fetch en échec, hors ligne
+  | { kind: 'transport' }                       // fetch en échec, hors ligne
+  | { kind: 'protocol'; field: string };        // 200 au corps non conforme (6bis.2)
+
+/**
+ * Frontière de validation : le typage disparaît à la compilation (6bis.1).
+ * Un corps non conforme sort en { kind: 'protocol' }, jamais en valeur par
+ * défaut silencieuse. `quote` et `sourceUri` restent des données NON FIABLES,
+ * rendues comme texte (6bis.5).
+ */
+declare function parseTurn(body: unknown): TurnResult | EngineFailure;
 
 type Citation = { documentId: string; chunkId: string; sourceUri: string; quote: string };
 type WebSource = { title: string; url: string };
@@ -245,67 +257,191 @@ type TurnResult = {
 };
 ```
 
-Trois invariants que le typage doit rendre impossibles à violer :
+Cinq invariants que le typage et la validation doivent rendre impossibles à
+violer :
 
 1. `EngineOutcome` et `EngineFailure` sont **disjoints** : une panne ne peut pas
    être rendue comme une abstention par simple oubli d'un `if`.
 2. `citations` n'est jamais non vide pour une abstention.
 3. `resolvedMode` est requis : il n'existe pas de chemin où l'interface affiche
    le mode demandé.
+4. Aucun `TurnResult` ne sort de l'adaptateur sans être passé par `parseTurn` :
+   un corps non conforme devient `{ kind: 'protocol' }` (6bis.1, 6bis.2).
+5. `retrievalQuestion`, quand il est non nul, est consultable dans **les trois**
+   niveaux de présentation — jamais réservé à Expert (ADR-05, 6bis).
 
-Tests contractuels proposés, sur fixtures uniquement, **hors réseau** : une
-fixture par ligne du tableau 3.5, plus les trois lignes du tableau 3.4, plus
-un cas de réponse tardive après abandon, plus un cas de `404` vérifiant que le
-libellé affiché reste neutre.
+Tests contractuels à couvrir, sur fixtures uniquement, **hors réseau** :
 
-## 6. Points à arbitrer avant toute implémentation
+- une fixture par ligne du tableau §3.5 (18 statuts) ;
+- les trois lignes du tableau §3.4 : abstention métier, panne de pipeline,
+  panne de transport ;
+- **réponses malformées** : champ manquant, mauvais type, `citations` non vide
+  sur une abstention, `resolved_mode` absent → `{ kind: 'protocol' }` ;
+- **changement d'identité** : purge de l'état et invalidation des opérations
+  en cours (ADR-03) ;
+- **réponses tardives** : une réponse qui revient après un masquage ou après un
+  changement d'identité n'est jamais rendue, et n'est jamais rejouée (ADR-04) ;
+- **transitions de conversation** : changement de mode moteur ouvrant une
+  nouvelle conversation, anciens tours conservés et marqués, fermeture non
+  déclarée sans confirmation (ADR-05) ;
+- **`404` neutre** : le libellé affiché ne distingue pas inconnu d'autrui.
 
-### 6.1 Origine — bloquant, et plus contraignant que le contrat ne le disait
+Aucune fixture ne contient de valeur secrète réelle (ADR-03).
 
-Trois barrières se cumulent :
+## 6. Décisions d'architecture rendues — ADR-01 à ADR-05
 
-- `_TRUSTED_HOST_RE` n'accepte que `localhost`, `127.0.0.1` ou `[::1]`, avec
-  port optionnel. Tout autre `Host` reçoit `400 invalid_host`.
-- La CSP est `default-src 'none'; connect-src 'self'`.
-- **Aucun en-tête CORS n'est émis**, et une requête `OPTIONS` de pré-vol reçoit
-  `405`. Un appel navigateur cross-origin est donc impossible, pas seulement
-  déconseillé.
+Les cinq points ouverts par la première version de ce rapport ont été arbitrés
+le 26 décembre 2026. Ils sont **rendus**, non proposés. Chaque décision est
+suivie de ce qu'elle impose au frontend et de ce qu'elle continue d'interdire.
 
-Le frontend buildé devra être servi **en même origine**, ou derrière un proxy
-qui réécrit `Host`. Le serveur de développement Vite sur `:4173` ne peut pas
-appeler le moteur directement. Toute modification de `http_api.py` sort du
-périmètre UI et relève de v0.4.d.
+### ADR-01 — Origine : même origine pour la première intégration web
 
-### 6.2 Découverte des capacités
+**Décision.** L'intégration web se fera en **même origine**. Les protections
+actuelles du moteur sont préservées telles quelles. La solution de déploiement
+et la frontière de sécurité seront validées en **v0.4.d**. **Aucun transport
+HTTP réel dans cette tranche.**
 
-La disponibilité dépend de variables d'environnement au lancement (§3.3) et
-n'est lisible par aucune route. Trois options : afficher tous les modes et
-traiter le `400` comme « mode indisponible ici » ; n'afficher que `documents` et
-`auto`, les seuls présents par défaut ; ou demander au moteur une route de
-capacité — ce qui sort du périmètre UI et relèverait d'une tranche moteur.
-**À trancher.** Recommandation : la deuxième option, qui ne promet rien
-d'indisponible, les autres modes restant déclarés « non exposés ».
+**Pourquoi c'est contraignant** — trois barrières se cumulent dans le code :
+`_TRUSTED_HOST_RE` n'accepte que `localhost`, `127.0.0.1` ou `[::1]` avec port
+optionnel ; la CSP est `default-src 'none'; connect-src 'self'` ; **aucun
+en-tête CORS n'est émis** et un pré-vol `OPTIONS` reçoit `405`. Un appel
+navigateur cross-origin est donc impossible, pas seulement déconseillé.
 
-### 6.3 Transport du jeton
+**Conséquences.** Le serveur Vite ne peut pas appeler le moteur ; aucune
+configuration de développement ne doit laisser croire le contraire. L'adaptateur
+ne porte **aucune URL absolue** : la cible est relative à l'origine servie.
 
-Aucune route de connexion, aucune expiration, aucun rafraîchissement. Le jeton
-est un secret de déploiement. Il doit rester **en mémoire seulement** ; le
-changement d'identité doit annuler les requêtes en vol et effacer l'écran.
-Reste à décider **où l'utilisateur le saisit** et ce que l'interface affiche
-quand il manque.
+**Interdit.** Assouplir CORS ou la CSP, modifier `rag_hermes/http_api.py`,
+contourner le filtre d'hôte par un proxy non revu.
 
-### 6.4 Sémantique de l'annulation
+### ADR-02 — Capacités : conservateur, puis découverte attestée
 
-Faut-il offrir un bouton « Annuler » qui n'annule rien côté serveur, consomme un
-tour et peut provoquer un `409` à la fermeture ? Proposition : le nommer
-« Masquer cette réponse », et désactiver la fermeture tant qu'un tour est actif.
-**À trancher.**
+**Décision.** Seuls les modes moteur `documents` et `auto` sont représentés dans
+les fixtures. **Aucune disponibilité réelle non attestée n'est présentée.** Une
+tranche **moteur** distincte formalisera plus tard la découverte des capacités.
+`auto` **n'est pas** un mode hybride universel.
 
-### 6.5 Changement de mode et fil courant
+**Conséquences.** `general`, `attachment`, `websearch`, les actions d'écriture et
+le streaming sont déclarés « non exposés » à l'écran, jamais « indisponibles
+pour le moment », formule qui promettrait une arrivée. L'interface ne déduit
+jamais qu'une capacité existe du seul fait que son nom figure dans le code du
+moteur.
 
-Le mode étant immuable par conversation, changer de mode impose une nouvelle
-conversation. Faut-il conserver les tours précédents à l'écran en les marquant
-comme appartenant à une session close, ou effacer ? **À trancher.**
+**Interdit.** Sonder le serveur pour deviner une capacité ; afficher un mode que
+le déploiement courant ne garantit pas ; présenter `auto` comme « hybride ».
+
+### ADR-03 — Identité et jeton : en mémoire, écran dédié, purge au changement
+
+**Décision.** Un **écran de connexion locale**, distinct du composer, est prévu
+pour le futur prototype connecté, avec un état explicite quand l'identité n'est
+pas configurée. Le jeton reste **strictement en mémoire** : jamais dans le
+stockage navigateur, jamais dans une URL, jamais dans un journal, une capture ou
+un rapport de diagnostic. Un changement d'identité **purge l'état**, invalide
+les opérations précédentes et **rejette les réponses tardives** de l'ancienne
+identité. **Aucune saisie de véritable secret dans les fixtures.**
+
+**Conséquences.** Le rejet des réponses tardives se fait par **génération**,
+comme le fait déjà `App.tsx` pour la simulation : une réponse qui revient après
+un changement d'identité est abandonnée sans être rendue. Les fixtures emploient
+des valeurs manifestement factices et étiquetées.
+
+**Interdit.** `localStorage`, `sessionStorage`, cookie écrit par le frontend,
+jeton en paramètre d'URL, jeton recopié dans un message d'erreur ou une capture.
+Ce palier est **provisoire** : une vraie gestion du cycle de vie des sessions et
+des identifiants reste requise avant commercialisation.
+
+### ADR-04 — Annulation : « Masquer la réponse », sans mensonge
+
+**Décision.** Le libellé retenu est **« Masquer la réponse »**. L'interface ne
+prétend **jamais** que le calcul serveur est annulé. Trois états restent
+distincts : abandon de l'affichage, traitement serveur potentiellement actif,
+fermeture confirmée. **Aucun rejeu automatique** d'une opération dont l'issue
+serveur est incertaine.
+
+**Conséquences.** Masquer une réponse ne libère pas la conversation : le tour
+consomme quand même un des huit tours, et une fermeture pendant ce temps renvoie
+`409`. La commande de fermeture reste donc indisponible tant qu'un tour est
+actif, et son indisponibilité est expliquée. Une vraie annulation serveur sera
+un chantier **moteur** ultérieur.
+
+**Interdit.** Écrire « annulé » ; relancer automatiquement un tour masqué ;
+déclarer la conversation libre avant confirmation.
+
+### ADR-05 — Changement de mode : présentation ≠ conversation moteur
+
+**Décision.** Essentiel, Professionnel et Expert modifient **uniquement la
+présentation** : aucun changement de requête, de session, de budget ni de
+modèle. Un changement de **mode moteur** exige une **nouvelle conversation**.
+Les anciens tours sont conservés **temporairement en mémoire**, avec séparation
+explicite des contextes. L'ancien contexte n'est **pas** transféré
+automatiquement. Une session n'est **pas** déclarée fermée sans confirmation.
+
+| Changement | Conséquence |
+|---|---|
+| Essentiel → Professionnel | même conversation, même requête |
+| Professionnel → Expert | même conversation, même requête |
+| `documents` → `auto` | **nouvelle** conversation moteur |
+| `auto` → `documents` | **nouvelle** conversation moteur |
+| changement d'identité | effacement du fil (ADR-03) |
+| rechargement de page | historique **non garanti** (§3.8) |
+
+**Conséquences.** L'utilisateur ne perd pas brutalement ses réponses en changeant
+de mode moteur : les tours précédents restent visibles, marqués comme
+appartenant à un contexte antérieur, et l'interface indique que le nouveau
+contexte ne les reprend pas.
+
+**Interdit.** Faire correspondre les trois niveaux à `documents`/`auto`/`general`
+ou à un budget de calcul ; recopier silencieusement l'historique dans la nouvelle
+conversation ; afficher « session fermée » sans réponse `200` de
+`/api/conversations/close`.
+
+## 6 bis. Durcissement du contrat
+
+Six exigences complémentaires, rendues le même jour.
+
+### 6bis.1 Validation à l'exécution, pas seulement au typage
+
+Le typage TypeScript ne garantit **rien** sur une réponse HTTP réelle : il
+disparaît à la compilation. L'adaptateur doit **valider la forme reçue à
+l'exécution**, à sa frontière, avant de produire un `TurnResult`. Tout champ
+manquant, de mauvais type ou hors domaine est un échec, jamais une valeur
+« par défaut » silencieuse.
+
+### 6bis.2 Erreur de protocole distincte
+
+Une réponse `200` dont le corps ne respecte pas le contrat n'est ni une
+abstention, ni une panne de transport, ni une erreur serveur déclarée : c'est une
+**erreur de protocole**, portée par son propre variant `{ kind: 'protocol' }`.
+Elle doit être visible comme telle, pas maquillée en panne générique.
+
+### 6bis.3 Trois natures de défaillance, strictement séparées
+
+Reprise du tableau §3.4, désormais contractuelle : abstention métier
+(`200` + `abstained: true`), panne de pipeline (`502`), panne de transport
+(`fetch` en échec). Aucun chemin de code ne doit pouvoir les confondre, et le
+typage les rend disjointes.
+
+### 6bis.4 Neutralité des messages `404`
+
+`404` signifie « inconnu **ou** appartenant à autrui » (§3.6). Le libellé affiché
+reste neutre — « cette conversation n'est pas accessible » — jamais « n'existe
+pas », qui révélerait par différence l'existence d'un identifiant d'autrui.
+
+### 6bis.5 Citations, extraits et URI sont des données non fiables
+
+`quote` est du contenu documentaire, `source_uri` une chaîne fournie par le
+serveur : tous deux sont rendus comme **texte**, jamais comme HTML, jamais
+comme lien cliquable sans validation de schéma. Le moteur rejette déjà un `[Sn]`
+forgé dans une source (§3.9) ; le frontend ne doit pas réintroduire la faille en
+interprétant ces champs.
+
+### 6bis.6 Confidentialité : ne jamais déduire « traitement local »
+
+Une adresse de serveur en `127.0.0.1` ne prouve **rien** sur le lieu du
+traitement : le moteur peut appeler un fournisseur distant
+(`RAG_CHAT_BASE_URL`, `RAG_WEBSEARCH_*`…). L'interface ne doit donc jamais
+afficher « traitement local » ni aucune garantie de confidentialité qui ne soit
+attestée par le serveur. Aucune route ne l'atteste aujourd'hui.
 
 ## 7. Modes adaptatifs — cadrage, pas d'implémentation
 
@@ -321,14 +457,35 @@ budget de calcul, sans attestation backend — laquelle n'existe pas aujourd'hui
 
 | Niveau | Montre | Ne montre pas |
 |---|---|---|
-| Essentiel | réponse, citations numérotées | mode résolu, reformulation |
+| Essentiel | réponse, citations numérotées, **reformulation consultable** | mode résolu en permanence |
 | Professionnel | + mode résolu, sources ouvrables | traces internes |
-| Expert | + `retrieval_question`, `chunk_id`, limites connues | toujours aucun score inventé |
+| Expert | + `chunk_id`, `document_id`, limites connues | toujours aucun score inventé |
 
-Aucun niveau n'affiche de score de confiance : le moteur n'en expose aucun
-(§3.9).
+Deux règles tenues dans les trois niveaux :
 
-## 8. Limites de cette analyse
+- **La reformulation reste consultable partout.** `retrieval_question`, quand il
+  est non nul, signale que la question réellement recherchée diffère de celle
+  posée. Le masquer en Essentiel reviendrait à cacher à l'utilisateur le moins
+  averti ce que le moteur a réellement cherché. Il peut être replié, jamais
+  supprimé.
+- **Aucun score de confiance**, à aucun niveau : le moteur n'en expose aucun
+  (§3.9), et Expert n'a pas le droit d'en inventer un pour « faire expert ».
+
+Conformément à ADR-05, passer d'un niveau à l'autre ne change **ni la requête,
+ni la session, ni le budget, ni le modèle** : c'est un changement d'affichage
+sur une réponse déjà reçue.
+
+## 8. Suite : tranche d'implémentation sur fixtures
+
+Après validation de ce contrat consolidé, la tranche suivante implémente
+**exclusivement sur fixtures** : types, `parseTurn` et sa validation à
+l'exécution, les trois natures de défaillance, et les tests contractuels
+énumérés en §5. **Aucun adaptateur HTTP réel**, aucune requête réseau,
+aucune modification du moteur. L'écran de connexion locale (ADR-03) et la
+commande « Masquer la réponse » (ADR-04) relèvent de cette tranche ou de la
+suivante, sur simulation.
+
+## 9. Limites de cette analyse
 
 - Analyse **statique**. Aucun serveur n'a été démarré, aucune requête émise :
   les comportements décrits sont lus dans le code, pas observés en exécution.
