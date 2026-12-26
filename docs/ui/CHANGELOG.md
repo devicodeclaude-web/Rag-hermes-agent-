@@ -644,6 +644,7 @@ objectif artistique atteint. La fusion reste soumise à une autorisation distinc
 - Mesures, limites et réserves consignées dans `PREFUSION_033.md`. Le premier
   lancement Vitest parallèle a subi huit dépassements de délai sur cet hôte ;
   exécution sérialisée : 78 tests verts, typage et build verts. 75 tests
-  Playwright verts. CI sur SHA final à documenter après publication.
+  Playwright verts. CI `frontend-ui` (deux jobs) et `lock-install` vertes,
+  lues séparément sur le SHA final `f5ecfab`.
 
 Aucune nouvelle refonte, aucun backend/RAG/GPU et aucune fusion automatique.
