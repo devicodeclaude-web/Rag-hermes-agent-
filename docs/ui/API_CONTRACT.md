@@ -1,8 +1,17 @@
 # API_CONTRACT.md — frontière frontend ↔ backend
 
-**État : proposition. Aucun endpoint n'est appelé par UI-001.** Ce document
+**État : proposition. Aucun endpoint n'est appelé par le frontend.** Ce document
 confronte le contrat proposé par le kit aux interfaces *réellement observées*
 dans le dépôt, à `main` (`a85f639`).
+
+> **Relu à `7578c49` dans la tranche v0.4.a.** Les affirmations ci-dessous
+> restent vraies, à une exception près : `/api/documents` rend désormais
+> `502 backend_error` sur `ImportEvidenceError`. Ce document reste cependant
+> **incomplet** — il ne dit ni que `mode` est obligatoire, ni qu'il est immuable
+> par conversation, ni qu'aucune capacité n'est découvrable, ni qu'il n'existe
+> aucune annulation serveur ni aucun en-tête CORS. La taxonomie d'erreurs
+> complète, les écarts et les points à arbitrer sont dans
+> **`V04A_CONTRAT.md`**, qui fait foi pour la tranche v0.4.
 
 ## 1. Interfaces réellement attestées
 
@@ -70,13 +79,33 @@ hors réseau, dont les contenus portent la mention « démonstration » / « fic
 Un futur `HttpConversationAdapter` implémentera la même interface ; sa création
 fera l'objet d'une tranche et d'une revue de sécurité distinctes.
 
-## 5. Points à arbitrer avant branchement
+## 5. Décisions d'architecture — arbitrées le 26 décembre 2026
 
-1. Origine et CSP : le frontend buildé devra être servi en même origine ou via
-   un proxy explicite ; la CSP actuelle interdit les scripts externes. Toute
-   modification de `rag_hermes/http_api.py` sort du périmètre UI et exige une
-   revue de sécurité.
-2. Transport du jeton : saisie en mémoire seulement, jamais écrit sur disque.
-3. Streaming : non supporté par le joint OpenAI ; ne rien promettre à l'écran.
-4. Sessions : budget serveur limité (128 au total, 8 par principal, 8 tours) ;
-   l'UI devra fermer proprement et gérer `429`.
+Les points autrefois ouverts sont **tranchés**. Motifs, conséquences et
+interdits détaillés dans `V04A_CONTRAT.md` §6 ; résumé contraignant ici.
+
+| Réf. | Décision |
+|---|---|
+| **ADR-01** | **Même origine** pour la première intégration web. Protections du moteur préservées. Déploiement et frontière de sécurité validés en v0.4.d. **Aucun transport HTTP réel** avant. |
+| **ADR-02** | Seuls `documents` et `auto` sont représentés dans les fixtures. Aucune disponibilité non attestée n'est présentée. La découverte des capacités fera l'objet d'une tranche **moteur** distincte. `auto` n'est **pas** un mode hybride universel. |
+| **ADR-03** | Écran de connexion locale distinct du composer. Jeton **strictement en mémoire** : jamais en stockage navigateur, URL, journal ou rapport. Changement d'identité = purge de l'état, invalidation des opérations, rejet des réponses tardives. Aucune saisie de secret réel dans les fixtures. |
+| **ADR-04** | Libellé **« Masquer la réponse »**. Ne jamais prétendre que le calcul serveur est annulé. Trois états distincts : affichage abandonné, traitement serveur potentiellement actif, fermeture confirmée. **Aucun rejeu automatique** d'une opération d'issue incertaine. |
+| **ADR-05** | Essentiel / Professionnel / Expert ne changent **que la présentation** : ni requête, ni session, ni budget, ni modèle. Un changement de **mode moteur** ouvre une **nouvelle conversation**. Anciens tours conservés temporairement, contextes séparés, **aucun transfert automatique**. Session jamais déclarée fermée sans confirmation. |
+
+Durcissement du contrat, rendu le même jour (`V04A_CONTRAT.md` §6 bis) :
+validation des données **à l'exécution** et non au seul typage ; **erreur de
+protocole distincte** pour un `200` non conforme ; séparation stricte entre
+abstention métier, panne de pipeline et panne de transport ; neutralité des
+messages `404` ; citations, extraits et URI traités comme **données non
+fiables** ; aucun score de confiance inventé ; reformulation consultable dans
+les trois niveaux ; jamais de déduction « traitement local » depuis la seule
+adresse du serveur.
+
+## 6. Rappels de capacité serveur
+
+- **Streaming** : non supporté, ni par le joint OpenAI ni ailleurs ; ne rien
+  promettre à l'écran.
+- **Sessions** : budget serveur limité — 128 au total, 8 par principal, 8 tours
+  par conversation ; l'UI doit fermer proprement et gérer `429` et `409`.
+- **Annulation** : aucune route. Un abandon côté client consomme quand même un
+  tour (`V04A_CONTRAT.md` §3.7).
