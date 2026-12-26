@@ -71,6 +71,23 @@ class PrivateReviewArtifactTests(unittest.TestCase):
             leaked, [], "clé de levée d'aveugle suivie par git sur un dépôt public"
         )
 
+    def test_no_g0_review_artifact_is_tracked(self):
+        # Le filtre 'key.json|private' ci-dessus laisse passer les grilles
+        # nominatives (g0-reviewer-a-with-sources.csv, g0-arbitrage-*) : elles
+        # ne contiennent ni l'un ni l'autre motif. Tout le lot G0 est privé,
+        # c'est donc le PRÉFIXE qui fait foi.
+        leaked = sorted(
+            path
+            for path in tracked_files()
+            if path.startswith("data/review/g0-")
+        )
+        self.assertEqual(
+            leaked,
+            [],
+            "artefact de revue G0 (clé d'aveugle ou grille nominative) suivi "
+            "par git sur un dépôt public",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

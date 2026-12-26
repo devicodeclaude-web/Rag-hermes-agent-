@@ -3,6 +3,14 @@
 **Date : 24 décembre 2026. Dépôt : `devicodeclaude-web/Rag-hermes-agent-`,
 visibilité PUBLIC (vérifié par `gh repo view --json visibility`).**
 
+> **Mise à jour du 26 décembre 2026.** Branche rebasée sur `origin/main`
+> (31 commits intercalés, sans conflit) et trois réserves de revue levées :
+> le décompte 13 alertes / 10 exemptions est réconcilié ligne par ligne
+> (§ 2.1), le scanner est rejoué sur le périmètre élargi sans alerte nouvelle
+> ni exemption périmée (§ 5), et l'exposition historique des 16 artefacts
+> privés de `data/review/` est tranchée sur preuve (§ 4.1 : jamais exposés,
+> aucune rotation requise).
+
 ## 1. D'où venaient les « 13 alertes »
 
 Le compte de 13 ne vient d'aucun service GitHub. Sur ce dépôt, au moment de
@@ -54,6 +62,57 @@ les journaux ne doivent pas révéler les octets
 Le détail entrée par entrée, avec justification, vit dans
 `.secret-scan-allowlist.json`.
 
+### 2.1 Pourquoi 13 alertes mais seulement 10 exemptions
+
+Le décompte de ce document (13) et la taille de `.secret-scan-allowlist.json`
+(10 entrées) ne se contredisent pas : **ils ne comptent pas la même chose.**
+
+- Le scanner émet **une alerte par LIGNE** déclenchante : c'est une position
+  dans un fichier (`SecretFinding(path, line, …)`).
+- L'exemption, elle, porte sur un **couple (chemin, sha256 de la valeur)**,
+  sans numéro de ligne. Une entrée couvre donc **toutes les occurrences de la
+  même valeur dans le même fichier**.
+
+**Aucune alerte n'a disparu, n'a été corrigée ni regroupée arbitrairement :
+les 13 sont toujours présentes et les 13 sont qualifiées.** L'écart de 3 est
+exactement le nombre d'occurrences **répétées** d'une valeur déjà exemptée au
+même chemin. Recensement obtenu en rejouant le scanner avec une liste
+d'exemption **vide** (13 alertes brutes), puis en dédoublonnant par couple
+(10 couples distincts) :
+
+| # | Alerte (chemin:ligne) | Règle | Empreinte (8 car.) | Devenir |
+|---|---|---|---|---|
+| 1 | `tests/test_canonical_reconciliation.py:518` | `assigned_secret` | `21f9dbff` | **exemptée** — entrée 1 |
+| 2 | `tests/test_canonical_reconciliation.py:634` | `assigned_secret` | `21f9dbff` | **exemptée par la MÊME entrée 1** (occurrence répétée) |
+| 3 | `tests/test_canonical_reconciliation.py:653` | `assigned_secret` | `7c863c64` | **exemptée** — entrée 2 |
+| 4 | `tests/test_canonical_reconciliation.py:826` | `assigned_secret` | `e9b26110` | **exemptée** — entrée 3 |
+| 5 | `tests/test_g1_bound_campaign.py:242` | `assigned_secret` | `66f16e06` | **exemptée** — entrée 4 |
+| 6 | `tests/test_g1_report.py:154` | `assigned_secret` | `66f16e06` | **exemptée** — entrée 5 |
+| 7 | `tests/test_g1_report.py:180` | `assigned_secret` | `66f16e06` | **exemptée par la MÊME entrée 5** (occurrence répétée) |
+| 8 | `tests/test_g1_report.py:202` | `assigned_secret` | `66f16e06` | **exemptée par la MÊME entrée 5** (occurrence répétée) |
+| 9 | `tests/test_http_api.py:209` | `assigned_secret` | `c48359ee` | **exemptée** — entrée 6 |
+| 10 | `tests/test_mint_qdrant_jwt.py:11` | `assigned_secret` | `e64e8d53` | **exemptée** — entrée 7 |
+| 11 | `tests/test_provision_new_generation_cli.py:116` | `assigned_secret` | `ccce1cbb` | **exemptée** — entrée 8 |
+| 12 | `tests/test_qdrant_identity.py:15` | `assigned_secret` | `63ed1580` | **exemptée** — entrée 9 |
+| 13 | `tests/test_token_chunking_profile.py:176` | `assigned_secret` | `93e21890` | **exemptée** — entrée 10 |
+
+Bilan : **13 exemptées, 0 corrigée, 0 disparue, 0 non qualifiée.**
+13 alertes − 3 occurrences répétées (lignes 634, 180, 202) = 10 entrées.
+
+Deux conséquences de la conception méritent d'être lues dans ce tableau :
+
+- Les alertes 5 à 8 partagent **la même empreinte** `66f16e06` mais occupent
+  **deux fichiers**, donc **deux entrées** (4 et 5). L'exemption étant liée au
+  chemin, déplacer ce témoin dans un troisième fichier relèverait une alerte
+  neuve — c'est voulu.
+- Le tableau désigne chaque alerte par **chemin + ligne + règle + 8 caractères
+  d'empreinte**. Aucune valeur, aucun fragment de littéral n'est reproduit ;
+  une empreinte sha256 tronquée n'est pas réversible.
+
+Les numéros de ligne valent pour l'état de la branche à la date de la section 5
+et bougeront avec les fichiers de test ; l'identité stable d'une alerte reste
+le couple (chemin, sha256), qui est ce que la porte vérifie.
+
 ## 3. Ce qui change
 
 Qualifier sans mécanisme ne tient pas : la qualification pourrirait dès le
@@ -93,11 +152,63 @@ Ces motifs sont désormais ignorés par git, et `tests/test_private_review_artif
 verrouille les deux sens : les artefacts privés sont ignorés, les lots
 d'annotation restent suivis.
 
+### 4.1 Ces 16 artefacts ont-ils été publiés à un moment quelconque ?
+
+Un fichier **désormais** ignoré n'est pas un fichier qui n'a **jamais** été
+exposé : `.gitignore` n'a aucun effet rétroactif et n'agit pas sur un chemin
+déjà suivi. La question a donc été tranchée sur l'historique lui-même, pas sur
+l'état courant.
+
+**Méthode (deux preuves indépendantes, sur la branche rebasée sur `main`) :**
+
+```
+# 1. Tout chemin data/review/ de TOUT objet atteignable, toutes refs confondues
+git rev-list --objects --all | grep 'data/review/' | awk '{print $2}' | sort -u
+#   -> 36 chemins distincts, dont 0 correspondant à *key.json, *private* ou g0-*
+
+# 2. Recherche directe sur les motifs privés, historique complet, toutes refs
+git log --all --full-history --oneline -- \
+    'data/review/g0-*' 'data/review/*key.json' 'data/review/*private*'
+#   -> 0 commit retourné (sortie vide)
+```
+
+Chacun des **16** artefacts privés a ensuite été confronté nommément à la liste
+exhaustive issue de la preuve 1 : **aucun n'y figure**, et les 16 sont bien
+ignorés aujourd'hui (`git check-ignore -q`).
+
+**VERDICT : jamais exposés.** Les 16 artefacts privés de `data/review/` — dont
+les **trois clés de levée d'aveugle** (`g0-full-blind-review-key.json`,
+`g0-closed-book-blind-review-key.json`, `g0-reviewers-private-key.json`) et les
+grilles nominatives de relecteurs — **n'ont jamais été suivis par git dans un
+commit atteignable**, sur aucune branche, aucun tag, aucune ref distante. Les
+36 chemins jamais sortis de `data/review/` dans l'historique sont **tous** des
+lots d'annotation légitimement publics (`dataset-*`, `deficit2-*`,
+`_v3_review_order.json`) — exactement les 36 fichiers suivis aujourd'hui.
+
+**Conséquence : aucune rotation de clé n'est requise.** L'aveuglement de la
+revue G0 n'a jamais été rompu par le dépôt. Le risque qualifié ici était bien
+**prospectif** (un `git add data/review/` distrait suffisait), et non un
+incident déjà survenu. Aucune réécriture d'historique n'est donc nécessaire —
+ce qui est heureux, car elle n'aurait de toute façon pas effacé les copies
+déjà clonées.
+
+Cette vérification est une **constatation datée**, pas une garantie permanente :
+c'est `tests/test_private_review_artifacts.py` qui empêche la régression, en
+refusant qu'un artefact `g0-*` redevienne suivi.
+
 ## 5. Preuves
 
-- `PYTHONPATH=. python -m unittest tests.test_secret_scan tests.test_secret_scan_allowlist tests.test_private_review_artifacts` : 20 tests.
-- `PYTHONPATH=. python scripts/scan_secrets.py` : `OK : 574 fichiers traqués
+Rejouées le **26 décembre 2026** sur la branche **rebasée sur `origin/main`**
+(31 commits intercalés depuis la rédaction initiale, rebase sans conflit) :
+
+- `PYTHONPATH=. python -m unittest tests.test_secret_scan tests.test_secret_scan_allowlist tests.test_private_review_artifacts` : **21 tests, OK**.
+- `PYTHONPATH=. python scripts/scan_secrets.py` : `OK : 659 fichiers traqués
   scannés, aucune alerte non qualifiée, aucune exemption périmée.`
+- **Non-régression après rebase** : les 31 commits intercalés ont fait passer
+  le périmètre scanné de **574 à 659 fichiers traqués** (+85) **sans produire
+  une seule alerte nouvelle** et **sans périmer une seule exemption**. Les 10
+  entrées sont toutes encore utilisées, les 13 alertes toutes encore
+  qualifiées : la liste n'a eu besoin d'aucun ajout ni d'aucun retrait.
 - **Falsification exécutée** : l'ajout d'un fichier suivi affectant une valeur
   factice de 31 caractères à une variable nommée `api_key` fait échouer la CLI
   **et** le test d'intégration (`ECHEC : 1 alerte(s) non qualifiée(s)`) ; son
@@ -105,6 +216,20 @@ d'annotation restent suivis.
   elle ne se contente pas d'être verte. La ligne exacte n'est pas reproduite
   ici : `gitleaks` scanne aussi la documentation, et la recopier ferait
   échouer la CI pour un littéral qui n'a jamais été un identifiant.
+- **Couverture CI confirmée** : le workflow `Lock install x86_64 Python 3.12`
+  enchaîne `scripts/verify_lock_install.py` → `scripts/run_ci_strict.py` →
+  `unittest discover tests/`. Les trois fichiers de tests de cette tranche
+  vivent bien dans `tests/` et `discover` les ramasse (vérifié : 21 tests
+  collectés sur les 2116 du dépôt). La porte est donc réellement appliquée en
+  CI par le test d'intégration
+  `test_tracked_files_have_no_unqualified_finding_and_no_stale_entry`.
+- **Falsification du verrou G0 exécutée** : forcer un `data/review/g0-*.json`
+  en suivi (`git add -f`) fait échouer
+  `test_no_g0_review_artifact_is_tracked` en nommant le fichier fautif ; son
+  retrait le fait repasser. Ce test a été ajouté parce que le filtre
+  `key.json|private` du test voisin **laissait passer les grilles nominatives**
+  (`g0-reviewer-*-with-sources.csv`, `g0-arbitrage-*`), qui ne contiennent
+  aucun des deux motifs : sur le lot G0, c'est le **préfixe** qui fait foi.
 
 **Deux défauts de cette tranche ont été trouvés par la CI, pas en local**, et
 sont consignés parce qu'ils se reproduiront :
