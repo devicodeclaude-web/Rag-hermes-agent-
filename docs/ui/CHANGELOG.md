@@ -627,8 +627,10 @@ reste ouverte pour la contre-revue artistique finale.
 
 ## Pré-fusion v0.3.3 — 2026-12-26 — Stabilisation après verdict artistique
 
-L'utilisateur rapporte la contre-revue de ChatGPT sur 184 captures : **90/100**,
-objectif artistique atteint. La fusion reste soumise à une autorisation distincte.
+Contre-revue artistique de **ChatGPT** après examen de 184 captures comparatives :
+**90/100**, objectif atteint. C'est une appréciation de ChatGPT sur les captures,
+pas une évaluation humaine ni une mesure de la CI. La fusion reste soumise à une
+autorisation distincte du propriétaire du dépôt.
 
 - Contraste de « Nouvelle discussion » vérifié à 1024 et 1920 px Obsidian :
   15,69:1 au repos (`rgb(241, 242, 245)` sur `rgb(23, 25, 31)`). Le blanc des
@@ -648,3 +650,25 @@ objectif artistique atteint. La fusion reste soumise à une autorisation distinc
   lues séparément sur le SHA final `f5ecfab`.
 
 Aucune nouvelle refonte, aucun backend/RAG/GPU et aucune fusion automatique.
+
+## 0.3.x — 2026-12-26 — Clôture du cycle de finition artistique
+
+La PR #159 est fusionnée dans `main` par le commit de fusion `3d0114a`, à partir
+du SHA candidat `586958f`. `frontend-ui` (deux jobs) et `lock-install` ont été
+lus **séparément** sur `3d0114a` : succès des trois. Vérification d'intégrité
+par comparaison d'arbres Git : `rag_hermes/`, `tests/`, `scripts/`,
+`manifests/`, `data/`, `qdrant/`, `AUDIT/` et `docs/security/` sont **inchangés
+octet pour octet** ; la fusion ajoute 97 fichiers, tous dans `frontend/`,
+`docs/ui/` ou le workflow `frontend-ui`, et ne modifie ni ne supprime aucun
+fichier préexistant. Aucun appel réseau, aucune persistance et aucune URL
+externe dans `frontend/src/` sur `main` fusionné.
+
+Progression artistique du cycle, telle qu'appréciée par ChatGPT sur captures :
+v0.3.1 **79/100**, v0.3.2 **85/100**, v0.3.3 **90/100**. Ces notes sont des
+appréciations de ChatGPT après examen des captures comparatives, non des
+mesures automatisées ni un audit humain d'accessibilité.
+
+Le cycle de finition artistique v0.3.x est **clos**. Les réserves techniques
+restantes sont suivies dans l'issue #165 et doivent être traitées avant
+commercialisation, hors cycle graphique. Les travaux suivants relèvent de la
+v0.4 et de sa feuille de route (`UI_ROADMAP.md`), sur branche distincte.

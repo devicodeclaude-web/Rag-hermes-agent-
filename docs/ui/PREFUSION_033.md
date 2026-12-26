@@ -1,6 +1,6 @@
 # Quiet Intelligence v0.3.3 — rapport de pré-fusion
 
-Décision artistique communiquée par l'utilisateur : ChatGPT a examiné 184 captures comparatives et attribué **90/100** à la v0.3.3 (v0.3.1 : 79 ; v0.3.2 : 85). Il autorise la stabilisation, pas la fusion. Ce score est une appréciation artistique externe rapportée par l'utilisateur, non une mesure automatisée ni un nouvel audit effectué ici.
+Note artistique de la v0.3.3 : **90/100** (v0.3.1 : 79 ; v0.3.2 : 85). Il s'agit d'une **appréciation de ChatGPT après examen des captures comparatives**, transmise au projet. Ce n'est ni une mesure automatisée, ni un audit humain d'accessibilité, ni un résultat produit par la CI ou par cette vérification technique.
 
 ## Contraste « Nouvelle discussion » — Obsidian, 1024 et 1920 px
 
