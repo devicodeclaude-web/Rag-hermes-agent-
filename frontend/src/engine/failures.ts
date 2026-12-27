@@ -15,6 +15,10 @@ import type { EngineFailure, EngineOutcome } from './contract';
 
 /** Statuts effectivement produits par `rag_hermes/http_api.py`. */
 const STATUTS_DOCUMENTES = [400, 401, 403, 404, 405, 409, 413, 415, 429, 500, 502, 503] as const;
+const REJECTION_CODES = new Set([
+  'invalid_request', 'invalid_host', 'invalid_attachment', 'invalid_write',
+  'method_not_allowed', 'payload_too_large', 'unsupported_media_type',
+]);
 
 function readErrorCode(body: unknown): string | null {
   if (typeof body !== 'object' || body === null) return null;
@@ -63,9 +67,9 @@ export function mapHttpFailure(
         ? { kind: 'unavailable' }
         : { kind: 'unavailable', retryAfterMs: options.retryAfterSeconds * 1000 };
     default:
-      // 400, 405, 413, 415 : la requête est refusée. Le motif déclaré par le
-      // serveur est relayé tel quel, jamais réécrit en langage d'interface.
-      return { kind: 'rejected', reason: code ?? 'unknown' };
+      // 400, 405, 413, 415 : seuls les codes publiquement documentés
+      // traversent la frontière. Un corps anormal peut contenir un secret.
+      return { kind: 'rejected', reason: code !== null && REJECTION_CODES.has(code) ? code : 'unknown' };
   }
 }
 

@@ -9,7 +9,8 @@
 import { describe, expect, it } from 'vitest';
 import { mapHttpFailure, mapTransportError, isBusinessOutcome } from '../../src/engine/failures';
 import { parseTurn } from '../../src/engine/parseTurn';
-import { fixtureBody } from '../../src/engine/fixtures';
+import { fixtureBody, createControllableTransport } from '../../src/engine/fixtures';
+import { createEngineSession } from '../../src/engine/session';
 
 describe('taxonomie des statuts du moteur', () => {
   const cas: [number, string, Record<string, unknown>][] = [
@@ -34,6 +35,18 @@ describe('taxonomie des statuts du moteur', () => {
 
   it.each(cas)('traduit %i %s', (statut, attendu, corps) => {
     expect(mapHttpFailure(statut, corps).kind).toBe(attendu);
+  });
+
+  it('ne recopie pas un code d’erreur imprévu pouvant contenir un secret', async () => {
+    const marqueur = 'fixture-secret-ne-jamais-afficher';
+    expect(mapHttpFailure(400, { error: marqueur })).toEqual({ kind: 'rejected', reason: 'unknown' });
+    const transport = createControllableTransport();
+    const session = createEngineSession({ transport: transport.transport, mode: 'documents' });
+    session.setIdentity('fixture-identite-sans-secret');
+    const enVol = session.ask('Question de fixture');
+    transport.settle(0, { status: 400, body: { error: marqueur } });
+    await enVol;
+    expect(JSON.stringify(session.state())).not.toContain(marqueur);
   });
 
   it('conserve le motif déclaré par le serveur sans le réécrire', () => {

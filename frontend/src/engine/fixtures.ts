@@ -19,7 +19,7 @@ const FIXTURE_BODIES: Record<FixtureName, () => Record<string, unknown>> = {
   answer: () => ({
     conversation_id: 'fixture-conversation-1',
     mode: 'documents',
-    turn_index: 0,
+    turn_index: 1,
     resolved_mode: 'documents',
     retrieval_question: null,
     response: {
@@ -34,13 +34,13 @@ const FIXTURE_BODIES: Record<FixtureName, () => Record<string, unknown>> = {
         },
       ],
     },
-    web_sources: [],
+    web_sources: null,
   }),
 
   abstention: () => ({
     conversation_id: 'fixture-conversation-1',
     mode: 'documents',
-    turn_index: 0,
+    turn_index: 1,
     resolved_mode: 'documents',
     retrieval_question: null,
     response: {
@@ -48,7 +48,7 @@ const FIXTURE_BODIES: Record<FixtureName, () => Record<string, unknown>> = {
       abstained: true,
       citations: [],
     },
-    web_sources: [],
+    web_sources: null,
   }),
 
   reformulated: () => ({
@@ -69,14 +69,14 @@ const FIXTURE_BODIES: Record<FixtureName, () => Record<string, unknown>> = {
         },
       ],
     },
-    web_sources: [],
+    web_sources: null,
   }),
 
   /** Corps délibérément contradictoire : abstention ET citations. */
   'contradictory-abstention': () => ({
     conversation_id: 'fixture-conversation-1',
     mode: 'documents',
-    turn_index: 0,
+    turn_index: 1,
     resolved_mode: 'documents',
     retrieval_question: null,
     response: {
@@ -91,7 +91,7 @@ const FIXTURE_BODIES: Record<FixtureName, () => Record<string, unknown>> = {
         },
       ],
     },
-    web_sources: [],
+    web_sources: null,
   }),
 };
 

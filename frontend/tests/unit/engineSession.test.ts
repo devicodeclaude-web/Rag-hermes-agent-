@@ -168,6 +168,18 @@ describe('fermeture de conversation', () => {
     expect(session.state().closure).toBe('open');
   });
 
+  it.each([{ closed: false }, null])('refuse une confirmation 200 sans closed true (%j)', async (body) => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const fermeture = session.requestClose();
+    transport.settle(1, { status: 200, body });
+    expect(await fermeture).toEqual({ kind: 'protocol', field: 'closed' });
+    expect(session.state().closure).toBe('open');
+    expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+  });
+
   it('refuse une seconde fermeture tant que la première attend le serveur', async () => {
     const { transport, session } = sessionDeFixture();
     const premier = session.ask('Question 1');

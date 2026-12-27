@@ -21,7 +21,7 @@ describe('parseTurn — corps conforme', () => {
     if (result.kind !== 'turn') return;
 
     expect(result.turn.conversationId).toBe('fixture-conversation-1');
-    expect(result.turn.turnIndex).toBe(0);
+    expect(result.turn.turnIndex).toBe(1);
     expect(result.turn.requestedMode).toBe('documents');
     expect(result.turn.resolvedMode).toBe('documents');
     expect(result.turn.outcome.kind).toBe('answer');
@@ -32,6 +32,13 @@ describe('parseTurn — corps conforme', () => {
       chunkId: 'fixture-doc-1#0',
       linkable: true,
     });
+  });
+
+  it('accepte les sources web nulles renvoyées par le moteur documentaire', () => {
+    const result = parseTurn({ ...fixtureBody('answer'), web_sources: null }, askedDocuments);
+    expect(result.kind).toBe('turn');
+    if (result.kind !== 'turn' || result.turn.outcome.kind !== 'answer') return;
+    expect(result.turn.outcome.webSources).toEqual([]);
   });
 
   it('accepte une abstention et ne lui attache aucune citation', () => {
@@ -93,6 +100,11 @@ describe('parseTurn — données absentes, malformées, inconnues', () => {
     expect(result.kind).toBe('protocol');
     if (result.kind !== 'protocol') return;
     expect(result.field).toBe(champ);
+  });
+
+  it('rejette le rang zéro : le premier tour réel commence à un', () => {
+    const result = parseTurn({ ...fixtureBody('answer'), turn_index: 0 }, askedDocuments);
+    expect(result).toEqual({ kind: 'protocol', field: 'turn_index' });
   });
 
   it('rejette une citation dont un champ manque, sans en inventer la valeur', () => {
@@ -163,12 +175,24 @@ describe('parseTurn — données contradictoires', () => {
     expect(result.field).toBe('resolved_mode');
   });
 
-  it('accepte le repli documenté de `auto` vers `general`', () => {
+  it('rejette des citations documentaires attribuées à un repli général', () => {
     const corps = { ...fixtureBody('answer'), mode: 'auto', resolved_mode: 'general' };
+    expect(parseTurn(corps, { mode: 'auto' })).toEqual({ kind: 'protocol', field: 'response.citations' });
+  });
+
+  it('accepte le repli documenté de `auto` vers `general`', () => {
+    const source = fixtureBody('answer');
+    const corps = {
+      ...source,
+      mode: 'auto',
+      resolved_mode: 'general',
+      response: { answer: 'Fixture générale sans source documentaire.', abstained: false, citations: [] },
+    };
     const result = parseTurn(corps, { mode: 'auto' });
     expect(result.kind).toBe('turn');
     if (result.kind !== 'turn') return;
     expect(result.turn.resolvedMode).toBe('general');
+    if (result.turn.outcome.kind === 'answer') expect(result.turn.outcome.citations).toEqual([]);
   });
 
   it('rejette une conversation différente de celle attendue', () => {

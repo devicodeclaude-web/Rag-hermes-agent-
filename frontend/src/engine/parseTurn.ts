@@ -58,7 +58,7 @@ export function parseTurn(
   }
 
   const turnIndex = body['turn_index'];
-  if (typeof turnIndex !== 'number' || !Number.isInteger(turnIndex) || turnIndex < 0) {
+  if (typeof turnIndex !== 'number' || !Number.isInteger(turnIndex) || turnIndex < 1) {
     return protocolFailure('turn_index');
   }
 
@@ -96,9 +96,16 @@ export function parseTurn(
 
   const rawCitations = response['citations'];
   if (!Array.isArray(rawCitations)) return protocolFailure('response.citations');
+  if (resolvedMode === 'general' && rawCitations.length > 0) {
+    return protocolFailure('response.citations');
+  }
 
-  const rawWebSources = body['web_sources'];
-  if (!Array.isArray(rawWebSources)) return protocolFailure('web_sources');
+  const rawWebSourcesValue = body['web_sources'];
+  if (rawWebSourcesValue !== null && !Array.isArray(rawWebSourcesValue)) {
+    return protocolFailure('web_sources');
+  }
+  // Le moteur rend null hors recherche web ; le champ absent reste une erreur.
+  const rawWebSources: unknown[] = rawWebSourcesValue === null ? [] : rawWebSourcesValue;
 
   if (abstained) {
     // Une abstention porteuse de sources se contredit elle-même : le moteur

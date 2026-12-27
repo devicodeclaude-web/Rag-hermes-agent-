@@ -731,3 +731,16 @@ raccordé : l'interface visible reste la démonstration v0.3.3.
 Pas de mise en production ni de connexion serveur dans cette tranche. L'essai
 sur clavier Android natif et la revue humaine d'accessibilité restent ouverts
 (issue #165).
+
+### Contre-revue du premier candidat (`f5d2926`)
+
+Revue d'ingénierie indépendante, statique, sans exécution : un bloquant de
+compatibilité réelle et quatre écarts de robustesse. Correctifs testés en
+rouge puis vert : `web_sources: null` est accepté et les fixtures documentaires
+le reflètent ; `turn_index` commence à 1 ; une réponse générale ne peut porter
+une citation documentaire ; seul `{closed: true}` confirme la fermeture ; un
+code d'erreur imprévu ne traverse plus l'état exposé (liste de codes bornée).
+Le contrat typé, les échecs et les frontières d'identité restent isolés du DOM.
+Après ces corrections : 103 tests ciblés, 181 tests Vitest complets, typage et
+build verts en local. La CI du SHA correctif doit être relue séparément avant
+fusion ; la PR reste en brouillon.

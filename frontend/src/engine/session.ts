@@ -296,6 +296,11 @@ export function createEngineSession(options: {
       closure = 'open';
       return mapHttpFailure(reply.status, reply.body, { retryAfterSeconds: reply.retryAfterSeconds });
     }
+    if (typeof reply.body !== 'object' || reply.body === null ||
+        (reply.body as Record<string, unknown>)['closed'] !== true) {
+      closure = 'open';
+      return { kind: 'protocol', field: 'closed' };
+    }
 
     closure = 'closed';
     context.closure = 'confirmed';
