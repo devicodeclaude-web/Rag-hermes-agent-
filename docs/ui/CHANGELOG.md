@@ -701,3 +701,33 @@ Rapport : `V04A_CONTRAT.md`.
 
 Aucune implémentation, aucun adaptateur HTTP, aucun assouplissement CORS ou CSP,
 aucune modification du moteur RAG, aucun GPU, aucune fusion automatique.
+
+## v0.4.a — 2026-12-27 — Adaptateur isolé sur fixtures
+
+Première tranche de code après les ADR, limitée à `frontend/src/engine/` et à ses
+tests unitaires. Aucun composant React, transport HTTP réel ou moteur RAG n'est
+raccordé : l'interface visible reste la démonstration v0.3.3.
+
+- Validation à l'exécution des réponses brutes (`parseTurn`) : modes, identité de
+  conversation, citations, reformulation et contradictions. Un corps `200` non
+  conforme est une erreur de protocole ; aucun score ni rang n'est fabriqué.
+- Les URI de sources non HTTP(S) restent du texte non activable ; extraits et URI
+  ne sont jamais interprétés comme du balisage par cette couche. Les fixtures
+  portent explicitement une étiquette fictive.
+- Abstention, panne backend et panne de transport ont des résultats disjoints ;
+  le `404` reste neutre sur l'existence d'une conversation tierce.
+- Machine de session en mémoire seule : jeton hors état sérialisable, purge et
+  invalidation à la bascule d'identité, masquage sans annulation ni rejeu,
+  conversation neuve à la bascule de mode, niveaux de présentation sans requête.
+  Les tests rouges puis verts ont aussi couvert les réponses tardives après
+  changement de mode/identité, les appels concurrents, les fermetures doublées
+  ou sans identifiant et le masquage après réception.
+- Typage et build verts ; 97 tests ciblés verts. Suite Vitest complète : 175
+  tests verts. Playwright : 75 scénarios couverts ; un test axe Obsidian a échoué
+  au premier passage sur cet hôte ARM puis passé isolément. Les 14 scénarios
+  restants après interruption du lot ont été rejoués par fichiers avec succès.
+  Aucun essai navigateur de la nouvelle couche isolée : elle ne change pas le DOM.
+
+Pas de mise en production ni de connexion serveur dans cette tranche. L'essai
+sur clavier Android natif et la revue humaine d'accessibilité restent ouverts
+(issue #165).
