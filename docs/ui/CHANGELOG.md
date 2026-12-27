@@ -797,4 +797,4 @@ Les captures comparatives sont dans `docs/ui/captures/v04b/` (deux largeurs,
 deux thèmes et trois niveaux, soit 12 images issues du vrai navigateur) ;
 les variantes mobile/desktop et sombre/clair ont été ouvertes et relues.
 Les essais Android natifs et l'audit humain demeurent dans #165 ; la PR #164
-est qualifiée séparément, sans fusion implicite.
+reste en qualification séparée, sans fusion implicite.
