@@ -701,3 +701,73 @@ Rapport : `V04A_CONTRAT.md`.
 
 Aucune implémentation, aucun adaptateur HTTP, aucun assouplissement CORS ou CSP,
 aucune modification du moteur RAG, aucun GPU, aucune fusion automatique.
+
+## v0.4.a — 2026-12-27 — Adaptateur isolé sur fixtures
+
+Première tranche de code après les ADR, limitée à `frontend/src/engine/` et à ses
+tests unitaires. Aucun composant React, transport HTTP réel ou moteur RAG n'est
+raccordé : l'interface visible reste la démonstration v0.3.3.
+
+- Validation à l'exécution des réponses brutes (`parseTurn`) : modes, identité de
+  conversation, citations, reformulation et contradictions. Un corps `200` non
+  conforme est une erreur de protocole ; aucun score ni rang n'est fabriqué.
+- Les URI de sources non HTTP(S) restent du texte non activable ; extraits et URI
+  ne sont jamais interprétés comme du balisage par cette couche. Les fixtures
+  portent explicitement une étiquette fictive.
+- Abstention, panne backend et panne de transport ont des résultats disjoints ;
+  le `404` reste neutre sur l'existence d'une conversation tierce.
+- Machine de session en mémoire seule : jeton hors état sérialisable, purge et
+  invalidation à la bascule d'identité, masquage sans annulation ni rejeu,
+  conversation neuve à la bascule de mode, niveaux de présentation sans requête.
+  Les tests rouges puis verts ont aussi couvert les réponses tardives après
+  changement de mode/identité, les appels concurrents, les fermetures doublées
+  ou sans identifiant et le masquage après réception.
+- Typage et build verts ; 97 tests ciblés verts. Suite Vitest complète : 175
+  tests verts. Playwright : 75 scénarios couverts ; un test axe Obsidian a échoué
+  au premier passage sur cet hôte ARM puis passé isolément. Les 14 scénarios
+  restants après interruption du lot ont été rejoués par fichiers avec succès.
+  Aucun essai navigateur de la nouvelle couche isolée : elle ne change pas le DOM.
+
+Pas de mise en production ni de connexion serveur dans cette tranche. L'essai
+sur clavier Android natif et la revue humaine d'accessibilité restent ouverts
+(issue #165).
+
+### Contre-revue du premier candidat (`f5d2926`)
+
+Revue d'ingénierie indépendante, statique, sans exécution : un bloquant de
+compatibilité réelle et quatre écarts de robustesse. Correctifs testés en
+rouge puis vert : `web_sources: null` est accepté et les fixtures documentaires
+le reflètent ; `turn_index` commence à 1 ; une réponse générale ne peut porter
+une citation documentaire ; seul `{closed: true}` confirme la fermeture ; un
+code d'erreur imprévu ne traverse plus l'état exposé (liste de codes bornée).
+Le contrat typé, les échecs et les frontières d'identité restent isolés du DOM.
+Après ces corrections : 103 tests ciblés, 181 tests Vitest complets, typage et
+build verts en local. La CI du SHA correctif doit être relue séparément avant
+fusion ; la PR reste en brouillon.
+
+### Seconde contre-revue — 2026-12-27 (`afd4ade`)
+
+ChatGPT a signalé cinq risques résiduels par lecture statique. Chacun a été
+reproduit par un test rouge, puis corrigé sans raccordement HTTP ou React :
+
+- Fermeture : une panne de transport, ou un `200` au corps contradictoire,
+  laisse désormais `closure: uncertain`. Aucun tour ni rejeu de fermeture dans
+  ce contexte ; le changement de mode ouvre un nouveau contexte sans prétendre
+  fermer l'ancien. Un refus serveur explicite reste distinct.
+- Sources web : des sources non vides hors mode `websearch` sont une erreur de
+  protocole. Les modes actuellement exposés (`documents`, `auto`) ne produisent
+  pas de sources web ; l'ancienne fixture qui en ajoutait sous `documents` a
+  été remplacée.
+- Rang : vérifier `1` au premier tour, puis `n+1` seulement après un rang
+  effectivement confirmé dans la même conversation. Un tour masqué mais reçu
+  compte ; après un résultat inexploitable ou une issue inconnue, ne pas déduire
+  le rang du nombre de tours locaux. Ce suivi reste privé à chaque contexte.
+- État : `state()` copie les résultats imbriqués (citations comprises), et
+  `ask()` ne renvoie plus une référence interne mutable.
+- `Retry-After` : accepter seulement un nombre de secondes entier, sûr, entre
+  0 et 86 400 ; toute valeur hors domaine est ignorée sans inventer de délai.
+
+Vérifications locales sur cette tranche : 121 tests ciblés, 199 Vitest au total,
+typage/build et 75 tests Playwright (32 + 43 par lots) verts. Ces tests
+n'établissent ni une compatibilité HTTP réelle ni un audit humain d'accessibilité.
+PR #168 maintenue en brouillon ; CI du nouveau SHA à vérifier séparément.
