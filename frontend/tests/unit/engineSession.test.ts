@@ -64,7 +64,37 @@ describe('identité', () => {
     expect(transport.calls[0]!.signal.aborted).toBe(true);
   });
 
-  it("ne conserve le jeton dans aucun état sérialisable", async () => {
+  it('ne laisse pas un lecteur modifier les résultats imbriqués dans state()', async () => {
+    const { transport, session } = sessionDeFixture();
+    const enVol = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await enVol;
+    const snapshot = session.state();
+    const result = snapshot.contexts[0]!.turns[0]!.result!;
+    if (result.outcome.kind !== 'answer') throw new Error('fixture invalide');
+    Reflect.set(result.outcome, 'text', 'altéré');
+    Reflect.set(result.outcome.citations[0]!, 'quote', 'altéré');
+    Reflect.apply(Array.prototype.push, result.outcome.citations, [{ quote: 'ajout parasite' }]);
+    const actuel = session.state().contexts[0]!.turns[0]!.result!;
+    if (actuel.outcome.kind !== 'answer') throw new Error('fixture invalide');
+    expect(actuel.outcome.text).not.toBe('altéré');
+    expect(actuel.outcome.citations[0]!.quote).not.toBe('altéré');
+    expect(actuel.outcome.citations).toHaveLength(1);
+  });
+
+  it('ne laisse pas le résultat de ask() altérer un futur snapshot', async () => {
+    const { transport, session } = sessionDeFixture();
+    const enVol = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    const rendu = await enVol;
+    if (rendu.kind !== 'turn' || rendu.turn.outcome.kind !== 'answer') throw new Error('fixture invalide');
+    Reflect.set(rendu.turn.outcome.citations[0]!, 'quote', 'altéré');
+    const actuel = session.state().contexts[0]!.turns[0]!.result!;
+    if (actuel.outcome.kind !== 'answer') throw new Error('fixture invalide');
+    expect(actuel.outcome.citations[0]!.quote).not.toBe('altéré');
+  });
+
+  it('ne conserve le jeton dans aucun état sérialisable', async () => {
     const { session } = sessionDeFixture();
     // L'état exposé sert au rendu ; il ne doit jamais transporter le secret,
     // sous peine de le retrouver dans une capture ou un rapport (ADR-03).
@@ -176,8 +206,9 @@ describe('fermeture de conversation', () => {
     const fermeture = session.requestClose();
     transport.settle(1, { status: 200, body });
     expect(await fermeture).toEqual({ kind: 'protocol', field: 'closed' });
-    expect(session.state().closure).toBe('open');
+    expect(session.state().closure).toBe('uncertain');
     expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+    expect(await session.ask('Question après réponse contradictoire')).toEqual({ kind: 'busy' });
   });
 
   it('refuse une seconde fermeture tant que la première attend le serveur', async () => {
@@ -206,6 +237,37 @@ describe('fermeture de conversation', () => {
     expect(transport.calls).toHaveLength(2);
     transport.settle(1, { status: 200, body: { closed: true } });
     await fermeture;
+  });
+
+  it('garde la fermeture incertaine après une perte de transport, sans rejouer ni envoyer', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const fermeture = session.requestClose();
+    transport.fail(1, new TypeError('réseau coupé'));
+    expect(await fermeture).toEqual({ kind: 'transport' });
+    expect(session.state().closure).toBe('uncertain');
+    expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+    expect(await session.ask('Question 2')).toEqual({ kind: 'busy' });
+    expect(await session.requestClose()).toEqual({ kind: 'refused', reason: 'conversation_busy' });
+    expect(transport.calls).toHaveLength(2);
+  });
+
+  it('isole une fermeture incertaine en ouvrant un autre mode sans prétendre clore l’ancien', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const fermeture = session.requestClose();
+    transport.fail(1, new TypeError('réseau coupé'));
+    await fermeture;
+    session.setRequestedMode('auto');
+    expect(session.state().closure).toBe('open');
+    expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+    expect(session.state().contexts[0]!.state).toBe('previous');
+    void session.ask('Nouvelle conversation');
+    expect(transport.calls[2]!.request).toMatchObject({ conversationId: null, mode: 'auto' });
   });
 
   it("ignore la confirmation de fermeture d'une identité révoquée", async () => {
@@ -396,6 +458,49 @@ describe('erreurs du moteur dans la session', () => {
     expect(session.state().contexts[0]!.turns).toHaveLength(1);
     transport.settle(0, { status: 200, body: fixtureBody('answer') });
     await premier;
+  });
+
+  it('refuse un deuxième rang identique après un tour confirmé', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const second = session.ask('Question 2');
+    transport.settle(1, { status: 200, body: fixtureBody('answer') });
+    expect(await second).toEqual({ kind: 'protocol', field: 'turn_index' });
+    expect(session.state().contexts[0]!.turns[1]!.result).toBeUndefined();
+  });
+
+  it('refuse un premier rang supérieur à un pour une nouvelle conversation', async () => {
+    const { transport, session } = sessionDeFixture();
+    const enVol = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: { ...fixtureBody('answer'), turn_index: 2 } });
+    expect(await enVol).toEqual({ kind: 'protocol', field: 'turn_index' });
+    expect(session.state().conversationId).toBeNull();
+  });
+
+  it('compte un tour confirmé même si sa réponse est masquée', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    session.maskTurn(session.state().contexts[0]!.turns[0]!.id);
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    expect(await premier).toEqual({ kind: 'masked' });
+    const second = session.ask('Question 2');
+    transport.settle(1, { status: 200, body: { ...fixtureBody('answer'), turn_index: 2 } });
+    expect(await second).toMatchObject({ kind: 'turn', turn: { turnIndex: 2 } });
+  });
+
+  it('ne déduit pas le rang d’une réponse 200 devenue inexploitable', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const deuxième = session.ask('Question 2');
+    transport.settle(1, { status: 200, body: { conversation_id: 'fixture-conversation-1' } });
+    expect(await deuxième).toMatchObject({ kind: 'protocol' });
+    const troisième = session.ask('Question 3');
+    transport.settle(2, { status: 200, body: { ...fixtureBody('answer'), turn_index: 3 } });
+    expect(await troisième).toMatchObject({ kind: 'turn', turn: { turnIndex: 3 } });
   });
 
   it('conserve la nature exacte de la panne sur le tour concerné', async () => {

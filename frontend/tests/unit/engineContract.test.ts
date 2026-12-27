@@ -245,14 +245,26 @@ describe('parseTurn — citations et URI sont des données non fiables', () => {
     expect(result.turn.outcome.citations.map((c) => c.linkable)).toEqual([true, true]);
   });
 
-  it('traite une URI de source web de la même manière', () => {
+  it('ne laisse pas passer une URI web hostile sous une réponse documentaire', () => {
     const corps = {
       ...fixtureBody('answer'),
       web_sources: [{ title: 'Fixture', url: 'javascript:void(0)' }],
     };
-    const result = parseTurn(corps, askedDocuments);
-    if (result.kind !== 'turn' || result.turn.outcome.kind !== 'answer') throw new Error('fixture invalide');
-    expect(result.turn.outcome.webSources[0]).toMatchObject({ url: 'javascript:void(0)', linkable: false });
+    expect(parseTurn(corps, askedDocuments)).toEqual({ kind: 'protocol', field: 'web_sources' });
+  });
+
+  it.each([
+    ['documents', 'documents'],
+    ['auto', 'general'],
+  ] as const)('rejette des sources web avec mode %s résolu %s', (mode, resolvedMode) => {
+    const body = {
+      ...fixtureBody('answer'),
+      mode,
+      resolved_mode: resolvedMode,
+      response: { answer: 'Fixture de réponse', abstained: false, citations: [] },
+      web_sources: [{ title: 'Source fictive', url: 'https://exemple.test/web' }],
+    };
+    expect(parseTurn(body, { mode })).toEqual({ kind: 'protocol', field: 'web_sources' });
   });
 
   it('ne traite pas un extrait comme du balisage', () => {

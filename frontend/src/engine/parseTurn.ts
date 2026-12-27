@@ -106,6 +106,9 @@ export function parseTurn(
   }
   // Le moteur rend null hors recherche web ; le champ absent reste une erreur.
   const rawWebSources: unknown[] = rawWebSourcesValue === null ? [] : rawWebSourcesValue;
+  if (resolvedMode !== 'websearch' && rawWebSources.length > 0) {
+    return protocolFailure('web_sources');
+  }
 
   if (abstained) {
     // Une abstention porteuse de sources se contredit elle-même : le moteur

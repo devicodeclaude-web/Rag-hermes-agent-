@@ -35,7 +35,7 @@ function readErrorCode(body: unknown): string | null {
 export function mapHttpFailure(
   status: number,
   body: unknown,
-  options: { retryAfterSeconds?: number } = {},
+  options: { retryAfterSeconds?: unknown } = {},
 ): EngineFailure {
   const code = readErrorCode(body);
 
@@ -62,10 +62,14 @@ export function mapHttpFailure(
     case 500:
     case 502:
       return { kind: 'backend' };
-    case 503:
-      return options.retryAfterSeconds === undefined
-        ? { kind: 'unavailable' }
-        : { kind: 'unavailable', retryAfterMs: options.retryAfterSeconds * 1000 };
+    case 503: {
+      const seconds = options.retryAfterSeconds;
+      // Delta-seconds HTTP : entier positif ou nul. Borne produit à une journée ;
+      // toute valeur anormale est ignorée, jamais convertie implicitement.
+      return typeof seconds === 'number' && Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 86_400
+        ? { kind: 'unavailable', retryAfterMs: seconds * 1000 }
+        : { kind: 'unavailable' };
+    }
     default:
       // 400, 405, 413, 415 : seuls les codes publiquement documentés
       // traversent la frontière. Un corps anormal peut contenir un secret.

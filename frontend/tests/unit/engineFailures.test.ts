@@ -67,6 +67,20 @@ describe('taxonomie des statuts du moteur', () => {
     });
   });
 
+  it.each([NaN, Infinity, -1, 0.5, '5', 86_401])(
+    'ignore une valeur Retry-After invalide (%s) sans inventer de délai', (raw) => {
+      expect(mapHttpFailure(503, { error: 'document_write_busy' }, { retryAfterSeconds: raw })).toEqual({
+        kind: 'unavailable',
+      });
+    },
+  );
+
+  it.each([0, 86_400])('accepte une valeur Retry-After bornée (%i)', (seconds) => {
+    expect(mapHttpFailure(503, { error: 'document_write_busy' }, { retryAfterSeconds: seconds })).toEqual({
+      kind: 'unavailable', retryAfterMs: seconds * 1000,
+    });
+  });
+
   it("n'invente aucun délai quand le serveur n'en fournit pas", () => {
     expect(mapHttpFailure(503, { error: 'canonical_index_unavailable' })).toEqual({ kind: 'unavailable' });
   });

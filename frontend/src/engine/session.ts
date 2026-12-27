@@ -53,7 +53,7 @@ export type SessionContext = {
 export type SessionState = {
   readonly requestedMode: RequestableMode;
   readonly conversationId: string | null;
-  readonly closure: 'open' | 'closing' | 'closed';
+  readonly closure: 'open' | 'closing' | 'uncertain' | 'closed';
   /** Booléen, jamais le jeton : un secret dans un état sérialisable finit en capture. */
   readonly hasIdentity: boolean;
   readonly contexts: SessionContext[];
@@ -99,10 +99,15 @@ export function createEngineSession(options: {
   let counter = 0;
   let contexts: SessionContext[] = [];
   let inFlight: AbortController[] = [];
+  // Uniquement les rangs CONFIRMÉS par le serveur ; aucun comptage de tours
+  // affichés, masqués ou potentiellement traités n'entre dans ce calcul.
+  const nextExpectedIndex = new WeakMap<SessionContext, number | null>();
 
   function newContext(mode: RequestableMode): SessionContext {
     counter += 1;
-    return { id: `ctx-${counter}`, mode, state: 'current', closure: 'unconfirmed', turns: [] };
+    const context: SessionContext = { id: `ctx-${counter}`, mode, state: 'current', closure: 'unconfirmed', turns: [] };
+    nextExpectedIndex.set(context, 1);
+    return context;
   }
 
   contexts = [newContext(requestedMode)];
@@ -129,7 +134,13 @@ export function createEngineSession(options: {
       hasIdentity: identity !== null,
       contexts: contexts.map((context) => ({
         ...context,
-        turns: context.turns.map((turn) => ({ ...turn })),
+        turns: context.turns.map((turn) => ({
+          ...turn,
+          // Le typage readonly est effacé à l'exécution : ne jamais rendre une
+          // référence interne à la réponse, aux citations ou à leurs tableaux.
+          result: turn.result === undefined ? undefined : structuredClone(turn.result),
+          failure: turn.failure === undefined ? undefined : { ...turn.failure },
+        })),
       })),
     };
   }
@@ -169,6 +180,7 @@ export function createEngineSession(options: {
     const context = currentContext();
     const askedMode = context.mode;
     const askedConversationId = conversationId;
+    const expectedIndex = askedConversationId === null ? 1 : nextExpectedIndex.get(context) ?? null;
     counter += 1;
     const turn: SessionTurn = {
       id: `turn-${counter}`,
@@ -196,6 +208,7 @@ export function createEngineSession(options: {
     } catch (error) {
       release(controller);
       if (askedGeneration !== generation) return { kind: 'stale-identity' };
+      if (askedConversationId !== null) nextExpectedIndex.set(context, null);
       const failure = mapTransportError(error);
       // L'issue serveur est INCONNUE : le tour a pu être traité et compter
       // dans les huit disponibles. Aucun rejeu automatique (ADR-04).
@@ -211,6 +224,7 @@ export function createEngineSession(options: {
     if (askedGeneration !== generation) return { kind: 'stale-identity' };
 
     if (reply.status !== 200) {
+      if (askedConversationId !== null) nextExpectedIndex.set(context, null);
       const failure = mapHttpFailure(reply.status, reply.body, {
         retryAfterSeconds: reply.retryAfterSeconds,
       });
@@ -226,10 +240,20 @@ export function createEngineSession(options: {
     turn.server = 'settled';
 
     if (parsed.kind !== 'turn') {
+      nextExpectedIndex.set(context, null);
       turn.failure = parsed;
       reveal(turn);
       return parsed;
     }
+    if (expectedIndex !== null && parsed.turn.turnIndex !== expectedIndex) {
+      // Un 200 a pu faire avancer le serveur ; ne pas inventer le prochain rang.
+      nextExpectedIndex.set(context, null);
+      const failure: EngineFailure = { kind: 'protocol', field: 'turn_index' };
+      turn.failure = failure;
+      reveal(turn);
+      return failure;
+    }
+    nextExpectedIndex.set(context, parsed.turn.turnIndex + 1);
 
     if (currentContext() === context) conversationId = parsed.turn.conversationId;
 
@@ -241,7 +265,7 @@ export function createEngineSession(options: {
 
     turn.result = parsed.turn;
     turn.display = 'shown';
-    return { kind: 'turn', turn: parsed.turn };
+    return { kind: 'turn', turn: structuredClone(parsed.turn) };
   }
 
   function maskTurn(turnId: string): void {
@@ -286,7 +310,9 @@ export function createEngineSession(options: {
     } catch (error) {
       release(controller);
       if (closingGeneration !== generation || currentContext() !== context) return { kind: 'stale-identity' };
-      closure = 'open';
+      // L'envoi a pu atteindre le serveur : sans réponse, « open » serait une
+      // déduction non fondée. Bloquer les tours et tout rejeu de fermeture.
+      closure = 'uncertain';
       return mapTransportError(error);
     }
     release(controller);
@@ -298,7 +324,9 @@ export function createEngineSession(options: {
     }
     if (typeof reply.body !== 'object' || reply.body === null ||
         (reply.body as Record<string, unknown>)['closed'] !== true) {
-      closure = 'open';
+      // 200 ne suffit pas à confirmer la fermeture, mais ne prouve pas non plus
+      // que le serveur a laissé la conversation ouverte.
+      closure = 'uncertain';
       return { kind: 'protocol', field: 'closed' };
     }
 

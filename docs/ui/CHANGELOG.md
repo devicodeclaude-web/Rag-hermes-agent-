@@ -744,3 +744,30 @@ Le contrat typé, les échecs et les frontières d'identité restent isolés du 
 Après ces corrections : 103 tests ciblés, 181 tests Vitest complets, typage et
 build verts en local. La CI du SHA correctif doit être relue séparément avant
 fusion ; la PR reste en brouillon.
+
+### Seconde contre-revue — 2026-12-27 (`afd4ade`)
+
+ChatGPT a signalé cinq risques résiduels par lecture statique. Chacun a été
+reproduit par un test rouge, puis corrigé sans raccordement HTTP ou React :
+
+- Fermeture : une panne de transport, ou un `200` au corps contradictoire,
+  laisse désormais `closure: uncertain`. Aucun tour ni rejeu de fermeture dans
+  ce contexte ; le changement de mode ouvre un nouveau contexte sans prétendre
+  fermer l'ancien. Un refus serveur explicite reste distinct.
+- Sources web : des sources non vides hors mode `websearch` sont une erreur de
+  protocole. Les modes actuellement exposés (`documents`, `auto`) ne produisent
+  pas de sources web ; l'ancienne fixture qui en ajoutait sous `documents` a
+  été remplacée.
+- Rang : vérifier `1` au premier tour, puis `n+1` seulement après un rang
+  effectivement confirmé dans la même conversation. Un tour masqué mais reçu
+  compte ; après un résultat inexploitable ou une issue inconnue, ne pas déduire
+  le rang du nombre de tours locaux. Ce suivi reste privé à chaque contexte.
+- État : `state()` copie les résultats imbriqués (citations comprises), et
+  `ask()` ne renvoie plus une référence interne mutable.
+- `Retry-After` : accepter seulement un nombre de secondes entier, sûr, entre
+  0 et 86 400 ; toute valeur hors domaine est ignorée sans inventer de délai.
+
+Vérifications locales sur cette tranche : 121 tests ciblés, 199 Vitest au total,
+typage/build et 75 tests Playwright (32 + 43 par lots) verts. Ces tests
+n'établissent ni une compatibilité HTTP réelle ni un audit humain d'accessibilité.
+PR #168 maintenue en brouillon ; CI du nouveau SHA à vérifier séparément.
