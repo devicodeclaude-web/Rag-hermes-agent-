@@ -18,11 +18,21 @@ export type DemoSource = {
   title: string;
   excerpt: string;
   label: string;
+  documentId?: string;
+  chunkId?: string;
 };
 
-export type DemoReply =
+type DemoMetadata = {
+  /** Métadonnées de fixture ; absentes = inconnues, jamais déduites. */
+  retrievalQuestion?: string;
+  requestedMode?: 'documents' | 'auto';
+  resolvedMode?: 'documents' | 'general';
+};
+
+export type DemoReply = DemoMetadata & (
   | { kind: 'answer'; text: string; sources: DemoSource[] }
-  | { kind: 'abstention'; text: string; sources: [] };
+  | { kind: 'abstention'; text: string; sources: [] }
+);
 
 export interface ConversationAdapter {
   ask(input: {
@@ -37,7 +47,8 @@ export interface ConversationAdapter {
 const FICTION_LABEL = 'Source fictive · aucune recherche réelle';
 
 function source(id: string, title: string, excerpt: string): DemoSource {
-  return { id, title, excerpt, label: FICTION_LABEL };
+  return { id, title, excerpt, label: FICTION_LABEL,
+    documentId: `document-${id}`, chunkId: `fragment-${id}` };
 }
 
 /**
@@ -46,8 +57,11 @@ function source(id: string, title: string, excerpt: string): DemoSource {
  * réponse longue à plusieurs paragraphes, texte multilingue (accents, tréma,
  * idéogrammes, guillemets), et citations multiples dans une même phrase.
  */
-const ANSWERS: { text: string; sources: DemoSource[] }[] = [
+const ANSWERS: Extract<DemoReply, { kind: 'answer' }>[] = [
   {
+    kind: 'answer',
+    retrievalQuestion: 'Comment rattacher une affirmation à un passage ? (fixture)',
+    requestedMode: 'auto', resolvedMode: 'documents',
     text:
       'Réponse de démonstration : aucun document réel ni moteur RAG n’a été interrogé. ' +
       'Un assistant documentaire rattacherait ici chaque affirmation à un passage précis [1].',
@@ -56,6 +70,7 @@ const ANSWERS: { text: string; sources: DemoSource[] }[] = [
     ],
   },
   {
+    kind: 'answer', requestedMode: 'documents', resolvedMode: 'documents',
     text:
       'Réponse longue de démonstration, en plusieurs paragraphes, pour éprouver la mise en page d’un texte dense.\n\n' +
       'Premier point : la citation s’insère dans la phrase, à l’endroit exact de l’affirmation qu’elle appuie [1], ' +
@@ -72,6 +87,7 @@ const ANSWERS: { text: string; sources: DemoSource[] }[] = [
     ],
   },
   {
+    kind: 'answer', requestedMode: 'auto', resolvedMode: 'documents',
     text:
       'Réponse multilingue de démonstration. En français d’abord, avec œ, ç, ï et « guillemets ».\n\n' +
       'In English: a retrieval assistant must keep the citation attached to the claim it supports [1].\n\n' +
@@ -121,7 +137,9 @@ export function createMockConversationService(delayMs: number = DEMO_LATENCY_MS)
       // Déterministe : le même rang donne toujours la même fixture, pour que
       // les captures et les tests ne dépendent pas d'un tirage aléatoire.
       const fixture = ANSWERS[turn % ANSWERS.length]!;
-      return { kind: 'answer', text: fixture.text, sources: fixture.sources };
+      // Une mutation d'un résultat ne doit modifier ni la fixture ni un autre
+      // tour (même rang ou autre instance du service).
+      return { ...fixture, sources: fixture.sources.map((item) => ({ ...item })) };
     },
   };
 }

@@ -722,6 +722,85 @@ textarea {
   cursor: default;
 }
 
+/* ---------- Niveaux de lecture : même réponse, trois projections ---------- */
+.presentation {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.presentation__legend,
+.presentation__metadata,
+.presentation__details,
+.presentation__provenance {
+  color: var(--hermes-color-muted);
+  font-size: var(--hermes-font-size-md);
+}
+.presentation__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--hermes-space-1);
+}
+.presentation__option {
+  position: relative;
+  display: inline-flex;
+}
+.presentation__option input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.presentation__option label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--hermes-touch-target);
+  min-height: var(--hermes-touch-target);
+  padding: 0 var(--hermes-space-2);
+  border: var(--hermes-border-hairline) solid var(--hermes-color-border);
+  border-radius: var(--hermes-radius-md);
+  background: var(--hermes-color-surface);
+  color: var(--hermes-color-muted);
+  cursor: pointer;
+}
+.presentation__option input:checked + label {
+  border-color: var(--hermes-color-accent);
+  color: var(--hermes-color-accent);
+  background: var(--hermes-color-surface-hover);
+}
+.presentation__option input:focus-visible + label {
+  outline: var(--hermes-border-focus) solid var(--hermes-color-accent);
+  outline-offset: var(--hermes-border-focus);
+}
+.presentation__details summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--hermes-touch-target);
+  color: var(--hermes-color-accent);
+  cursor: pointer;
+}
+.presentation__metadata,
+.presentation__provenance {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--hermes-space-1);
+  overflow-wrap: anywhere;
+}
+.presentation__provenance ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--hermes-space-1);
+}
+
 /* ---------- Abstention et panne : deux états disjoints ---------- */
 
 /*
