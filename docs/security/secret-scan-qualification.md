@@ -243,6 +243,32 @@ sont consignés parce qu'ils se reproduiront :
    une fois le fichier suivi, ses littéraux de fixture ont fait échouer la CI.
    Toute porte de ce type doit être rejouée **après** le staging.
 
+### 5.1 Contre-revue indépendante — réserve P2 (27 décembre 2026)
+
+Le parseur initial acceptait et ignorait les propriétés JSON supplémentaires,
+à la racine comme dans chaque entrée. Cela permettait de déposer une donnée en
+clair dans un champ non reconnu tout en obtenant un chargement réussi : la
+promesse « seulement le sha256, jamais la valeur en clair » n'était donc pas
+imposée par le schéma. L'inventaire actuel a été contrôlé : les dix entrées
+n'emploient que `path`, `sha256` et `reason` ; aucune copie via un champ
+supplémentaire n'y est constatée. La gravité P2 qualifie une **garantie non
+appliquée**, pas un incident d'exposition avéré.
+
+Deux tests ont été exécutés **rouges** sur le SHA `13cb2f7` : entrée et racine
+avec un champ inconnu, sans aucune valeur sensible. Le correctif refuse ces
+clés et conserve les deux champs documentés à la racine (`comment` et
+`entries`). Un troisième test a reproduit la régression intermédiaire où le
+champ `comment` légitime était rejeté, puis sa conservation a été vérifiée.
+Les 19 tests ciblés, la CLI de scan et la suite CPU complète locale
+(2120 tests, 72 ignorés, 2 échecs attendus) passent après correction ; la CI
+et la contre-revue du nouveau SHA restent à confirmer.
+
+**Limite persistante :** `reason` et `comment` sont du texte libre ; le rejet
+des clés inconnues empêche une voie de copie accidentelle, mais ne prouve pas
+qu'un humain n'insérera jamais un secret dans ces champs. Leur revue humaine
+et le contrôle des changements restent nécessaires. Ne pas présenter ce
+correctif comme une preuve absolue d'absence de secrets.
+
 ## 6. Ce que cette tranche ne fait pas
 
 - Elle **ne branche pas** le scanner dans un workflow CI : toucher `.github/`

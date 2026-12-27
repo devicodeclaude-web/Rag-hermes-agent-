@@ -53,6 +53,25 @@ class AllowlistLoadingTests(unittest.TestCase):
         with self.assertRaises(AllowlistError):
             load_allowlist(allowlist_payload(entry, dict(entry)))
 
+    def test_unknown_entry_field_is_refused(self):
+        entry = {
+            "path": "tests/x.py",
+            "sha256": digest("valeur-de-fixture"),
+            "reason": "fixture",
+            "unexpected": "sentinel",
+        }
+        with self.assertRaises(AllowlistError):
+            load_allowlist(allowlist_payload(entry))
+
+    def test_unknown_root_field_is_refused(self):
+        payload = json.dumps({"entries": [], "unexpected": "sentinel"})
+        with self.assertRaises(AllowlistError):
+            load_allowlist(payload)
+
+    def test_documented_root_comment_remains_accepted(self):
+        payload = json.dumps({"comment": "Fixtures de test", "entries": []})
+        self.assertEqual(load_allowlist(payload).entries, ())
+
     def test_allowlist_never_stores_the_literal_value(self):
         # Une liste d'exemption qui recopierait la valeur en clair créerait une
         # SECONDE copie du secret dans le dépôt : on n'enregistre qu'un sha256.

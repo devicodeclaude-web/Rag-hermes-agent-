@@ -8,8 +8,8 @@ Une alerte peut etre QUALIFIEE par une liste d'exemption auditable :
 
 - l'exemption est liee au couple (chemin, sha256 de la valeur), jamais a la
   seule valeur : deplacer un litteral dans un autre fichier releve l'alerte ;
-- la liste n'enregistre JAMAIS la valeur en clair, seulement son sha256 : une
-  liste qui recopierait le litteral creerait une seconde copie du secret ;
+- le schema n'accepte aucun champ supplementaire susceptible de recopier la
+  valeur en clair ; reason/comment restent du texte libre a relire ;
 - chaque entree porte une justification non vide, relue par un humain ;
 - une entree qui ne correspond plus a rien est signalee comme PERIMEE, sinon
   la liste pourrit et masque sa propre derive.
@@ -109,12 +109,16 @@ def load_allowlist(payload: str) -> Allowlist:
         raise AllowlistError(
             "liste d'exemption : objet avec une liste 'entries' attendu"
         )
+    if set(data) - {"entries", "comment"}:
+        raise AllowlistError("liste d'exemption : champ non autorise")
 
     entries: list[AllowlistEntry] = []
     seen: set[tuple[str, str]] = set()
     for raw in data.get("entries", []):
         if not isinstance(raw, dict):
             raise AllowlistError("liste d'exemption : entree non objet")
+        if set(raw) - {"path", "sha256", "reason"}:
+            raise AllowlistError("liste d'exemption : champ d'entree non autorise")
         path = raw.get("path", "")
         sha256 = raw.get("sha256", "")
         reason = raw.get("reason", "")
