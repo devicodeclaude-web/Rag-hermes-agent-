@@ -5,7 +5,7 @@ import { Composer } from '../components/Composer';
 import { HermesMark } from '../components/HermesMark';
 import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
 import type { Turn, TurnStatus } from '../App';
-import type { DemoScenario } from '../services/mockConversation';
+import type { DemoReply, DemoScenario } from '../services/mockConversation';
 import { PRESENTATION_LEVELS, type PresentationLevel } from '../engine/presentation';
 
 const STATUS_LABEL: Record<TurnStatus, string> = {
@@ -48,6 +48,46 @@ const SUGGESTIONS = [
   { label: 'Préparer une synthèse', Icon: IconSynthesis },
   { label: 'Rédiger une note', Icon: IconNote },
 ];
+
+function TurnMetadata({ reply, level, onOpenSources }: {
+  reply: DemoReply;
+  level: PresentationLevel;
+  onOpenSources: (sourceId: string) => void;
+}) {
+  const sources = reply.kind === 'answer' ? reply.sources : [];
+  if (level === 'essentiel') {
+    return (
+      <details className="presentation__details">
+        <summary>Consulter la question recherchée</summary>
+        <p>{reply.retrievalQuestion ?? 'Question recherchée : inconnue dans cette démonstration.'}</p>
+      </details>
+    );
+  }
+  return (
+    <div className="presentation__metadata">
+      <p>Question recherchée fictive : {reply.retrievalQuestion ?? 'inconnue'}</p>
+      <p>Mode résolu fictif : {reply.resolvedMode ?? 'inconnu'}</p>
+      {sources.length > 0 && (
+        <button className="button button--quiet" type="button" onClick={() => onOpenSources(sources[0]!.id)}>
+          Sources documentaires de démonstration
+        </button>
+      )}
+      {level === 'expert' && (
+        <div className="presentation__provenance">
+          <p>Mode demandé fictif : {reply.requestedMode ?? 'inconnu'}</p>
+          <p>Limites : démonstration sur fixtures, sans vérification par un serveur réel. Aucun score ni rang disponible.</p>
+          {sources.length > 0 && (
+            <ul aria-label="Provenance fictive">
+              {sources.map((source) => (
+                <li key={source.id}>{source.title} · document : {source.documentId ?? 'inconnu'} · fragment : {source.chunkId ?? 'inconnu'}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function HomeScreen({
   busy,
@@ -172,42 +212,16 @@ export function HomeScreen({
             )}
 
             {turn.reply?.kind === 'answer' && (
-              <>
-                <AnswerBody
-                  text={turn.reply.text}
-                  sources={turn.reply.sources}
-                  sourcesOpen={openSourcesTurnId === turn.id}
-                  onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
-                />
-                {presentationLevel === 'essentiel' ? (
-                  <details className="presentation__details">
-                    <summary>Consulter la question recherchée</summary>
-                    <p>{turn.reply.retrievalQuestion ?? 'Question recherchée : inconnue dans cette démonstration.'}</p>
-                  </details>
-                ) : (
-                  <div className="presentation__metadata">
-                    <p>Question recherchée fictive : {turn.reply.retrievalQuestion ?? 'inconnue'}</p>
-                    <p>Mode résolu fictif : {turn.reply.resolvedMode ?? 'inconnu'}</p>
-                    {turn.reply.sources.length > 0 && (
-                      <button className="button button--quiet" type="button"
-                        onClick={() => onOpenSources(turn.id, turn.reply!.sources[0]!.id)}>
-                        Sources documentaires de démonstration
-                      </button>
-                    )}
-                    {presentationLevel === 'expert' && (
-                      <div className="presentation__provenance">
-                        <p>Mode demandé fictif : {turn.reply.requestedMode ?? 'inconnu'}</p>
-                        <p>Limites : démonstration sur fixtures, sans vérification par un serveur réel. Aucun score ni rang disponible.</p>
-                        <ul aria-label="Provenance fictive">
-                          {turn.reply.sources.map((source) => (
-                            <li key={source.id}>{source.title} · document : {source.documentId ?? 'inconnu'} · fragment : {source.chunkId ?? 'inconnu'}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
+              <AnswerBody
+                text={turn.reply.text}
+                sources={turn.reply.sources}
+                sourcesOpen={openSourcesTurnId === turn.id}
+                onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
+              />
+            )}
+            {turn.reply && (
+              <TurnMetadata reply={turn.reply} level={presentationLevel}
+                onOpenSources={(sourceId) => onOpenSources(turn.id, sourceId)} />
             )}
           </article>
         ))}

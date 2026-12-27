@@ -798,3 +798,33 @@ deux thèmes et trois niveaux, soit 12 images issues du vrai navigateur) ;
 les variantes mobile/desktop et sombre/clair ont été ouvertes et relues.
 Les essais Android natifs et l'audit humain demeurent dans #165 ; la PR #164
 reste en qualification séparée, sans fusion implicite.
+
+### Contre-revue ciblée de #170 — 2026-12-27
+
+- La duplication `HomeScreen` / `projectTurn` est réelle, mais les deux
+  contrats ne sont pas interchangeables : raccorder directement la fixture
+  UI fabriquerait une session serveur. Une stratégie de convergence **sur
+  fixtures et sans HTTP** est documentée dans `V04B_ADAPTIVE.md` et suivie
+  dans #171. Elle n'est pas implémentée dans cette PR ; #169 reste le prérequis
+  distinct du raccordement réel.
+- L'abstention conserve sa présentation propre et l'action de reformulation ;
+  les métadonnées des trois niveaux sont désormais rendues aussi pour elle.
+  Connues dans une fixture injectée, elles sont affichées ; absentes, elles
+  sont dites inconnues. Aucune source ni citation n'est créée. Tests RED puis
+  verts en unitaires, plus contrôle navigateur à 360 px.
+- Le service de démonstration partageait l'objet et les sources de la fixture
+  entre appels. Un test de mutation du premier résultat a échoué ; chaque
+  réponse et ses sources sont désormais copiées avant exposition, y compris
+  entre instances du service.
+- Les scénarios adaptatifs incluent 320 et 360 px : niveaux, texte et citation
+  stables, cibles tactiles de 44 px, aucun débordement horizontal et contrôle
+  axe. Aucun changement de palette ou de direction artistique.
+- Contrôles sur ce correctif : 204/204 tests Vitest, typage et build verts ;
+  84/84 tests Playwright en trois lots (21 + 28 + 35), dont les nouveaux
+  contrôles d'abstention et des largeurs 320/360 px. La CI du SHA correctif
+  reste à vérifier séparément après publication.
+- Les douze PNG comparatifs existants (390/1280 px) sont archivés et vérifiés
+  dans `/sdcard/Download/Quiet-Intelligence-v0.4.b.zip`. Les captures à 320 et
+  360 px n'ont pas été ajoutées à cette archive ; ces deux largeurs sont
+  vérifiées par les tests navigateur. La note artistique reste une appréciation
+  à renouveler par revue humaine des images.

@@ -22,10 +22,17 @@ export type DemoSource = {
   chunkId?: string;
 };
 
-export type DemoReply =
-  | { kind: 'answer'; text: string; sources: DemoSource[];
-      retrievalQuestion?: string; requestedMode?: 'documents' | 'auto'; resolvedMode?: 'documents' | 'general' }
-  | { kind: 'abstention'; text: string; sources: [] };
+type DemoMetadata = {
+  /** Métadonnées de fixture ; absentes = inconnues, jamais déduites. */
+  retrievalQuestion?: string;
+  requestedMode?: 'documents' | 'auto';
+  resolvedMode?: 'documents' | 'general';
+};
+
+export type DemoReply = DemoMetadata & (
+  | { kind: 'answer'; text: string; sources: DemoSource[] }
+  | { kind: 'abstention'; text: string; sources: [] }
+);
 
 export interface ConversationAdapter {
   ask(input: {
@@ -130,7 +137,9 @@ export function createMockConversationService(delayMs: number = DEMO_LATENCY_MS)
       // Déterministe : le même rang donne toujours la même fixture, pour que
       // les captures et les tests ne dépendent pas d'un tirage aléatoire.
       const fixture = ANSWERS[turn % ANSWERS.length]!;
-      return fixture;
+      // Une mutation d'un résultat ne doit modifier ni la fixture ni un autre
+      // tour (même rang ou autre instance du service).
+      return { ...fixture, sources: fixture.sources.map((item) => ({ ...item })) };
     },
   };
 }

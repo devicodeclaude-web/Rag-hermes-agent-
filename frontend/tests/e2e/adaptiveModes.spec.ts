@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { ask, setScenario, setTheme } from './helpers';
 
-for (const width of [390, 768, 1280]) {
+for (const width of [320, 360, 390, 768, 1280]) {
   test(`niveaux adaptatifs accessibles et sans débordement à ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/');
@@ -58,6 +58,24 @@ test('citations, reformulation et clavier restent fonctionnels au changement de 
   await page.getByRole('button', { name: 'Reformuler cette question' }).click();
   await expect(page.getByRole('textbox', { name: 'Votre question' })).toHaveValue('À reformuler');
   await expect(page.getByRole('textbox', { name: 'Votre question' })).toBeFocused();
+});
+
+test('abstention : niveaux consultables, inconnus explicites et aucune fausse source', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 844 });
+  await page.goto('/');
+  await setScenario(page, 'abstention');
+  await ask(page, 'Question sans passage');
+  await expect(page.locator('.turn .abstention')).toHaveCount(1);
+  await page.getByText('Consulter la question recherchée').click();
+  await expect(page.getByText('Question recherchée : inconnue dans cette démonstration.')).toBeVisible();
+  await page.getByRole('radio', { name: 'Professionnel' }).check();
+  await expect(page.getByText('Mode résolu fictif : inconnu')).toBeVisible();
+  await page.getByRole('radio', { name: 'Expert' }).check();
+  await expect(page.getByText('Mode demandé fictif : inconnu')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sources documentaires de démonstration' })).toHaveCount(0);
+  await expect(page.locator('.turn .citation')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Reformuler cette question' }).click();
+  await expect(page.getByRole('textbox', { name: 'Votre question' })).toHaveValue('Question sans passage');
 });
 
 for (const theme of ['obsidian', 'porcelain'] as const) {
