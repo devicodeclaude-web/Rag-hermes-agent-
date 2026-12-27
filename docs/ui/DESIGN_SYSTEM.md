@@ -7,7 +7,8 @@ fichier porte les valeurs. Les deux changent ensemble, avec une entrée dans
 `docs/ui/CHANGELOG.md`.
 
 Version du système : **0.3.3** (finition après validation artistique v0.3.2 ;
-palette, marque et règles de démonstration conservées).
+palette, marque et règles de démonstration conservées). La v0.4.b ajoute une
+projection de lecture sans changer ces valeurs graphiques.
 
 ## 1. Intention
 
@@ -206,6 +207,16 @@ est vrai — l'oubli est une erreur de compilation, vérifiée par un test
   de sources sur la source correspondante (défilée dans la zone visible), et
   lui rend le focus à la fermeture.
   Un marqueur sans source est rendu en clair, jamais en faux lien.
+- v0.4.b : après le premier tour, un groupe de radios natifs choisit Essentiel,
+  Professionnel ou Expert. La réponse, ses citations et le fil restent les
+  mêmes ; seules les métadonnées visibles changent. Essentiel replie la question
+  recherchée dans un disclosure natif ; Pro affiche question, mode résolu et
+  accès direct aux sources ; Expert ajoute les identifiants fictifs de document
+  et fragment, le mode demandé et les limites. Les valeurs absentes sont
+  marquées « inconnue(s) » ; aucune fiabilité ou provenance réelle n'est
+  inférée de la fixture. La cible de chaque radio reste 44 × 44 px, le contour
+  clavier est porté par son libellé et les options reviennent à la ligne sur
+  les petits écrans. Palette et symbole inchangés.
 - Un seul tour est en vol à la fois. Une seconde question pendant une requête
   est **refusée avec un message**, jamais en silence, et n'annule pas la
   précédente : annuler ferait disparaître une question du fil. Le verrou de

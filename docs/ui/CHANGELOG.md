@@ -771,3 +771,30 @@ Vérifications locales sur cette tranche : 121 tests ciblés, 199 Vitest au tota
 typage/build et 75 tests Playwright (32 + 43 par lots) verts. Ces tests
 n'établissent ni une compatibilité HTTP réelle ni un audit humain d'accessibilité.
 PR #168 maintenue en brouillon ; CI du nouveau SHA à vérifier séparément.
+
+## v0.4.b — 2026-12-27 — Trois lectures adaptatives sur fixtures
+
+Après fusion de #168 (commit de fusion `2c330750aa41f001781c4ba6c5cf4687148cd2b2`,
+SHA candidat `efbb42887c3d9512d3ef6ee171858a29a443ae63`), les deux workflows
+`frontend-ui` et `Lock install x86_64 Python 3.12` sont verts séparément sur le
+commit fusionné. Les réserves pré-raccordement restent ouvertes dans #169.
+
+L'UI v0.4.b ajoute un groupe radio Essentiel / Professionnel / Expert après
+le premier tour. La réponse simulée et ses citations ne changent pas : seul le
+niveau de détails visible varie. Les identifiants, modes et reformulations des
+fixtures sont fictifs ; les informations manquantes sont explicitement
+inconnues. Aucun transport HTTP ni raccordement au moteur isolé v0.4.a.
+La palette Obsidian/Porcelain, le symbole et la présentation éditoriale sont
+inchangés ; seules des règles de placement utilisant les jetons existants sont
+ajoutées. Contrat et réserves : `docs/ui/V04B_ADAPTIVE.md`.
+
+Tests : un test unitaire et un test navigateur ont d'abord échoué sur l'absence
+de radio puis sur la cible tactile de 13 px ; correction puis 201/201 tests
+Vitest, typage et build verts. Playwright : 81/81 tests en trois lots
+(18 + 28 + 35), dont les nouveaux scénarios de changement de niveau,
+conservation du fil, citations, reformulation, clavier, responsive et axe.
+Les captures comparatives sont dans `docs/ui/captures/v04b/` (deux largeurs,
+deux thèmes et trois niveaux, soit 12 images issues du vrai navigateur) ;
+les variantes mobile/desktop et sombre/clair ont été ouvertes et relues.
+Les essais Android natifs et l'audit humain demeurent dans #165 ; la PR #164
+est qualifiée séparément, sans fusion implicite.

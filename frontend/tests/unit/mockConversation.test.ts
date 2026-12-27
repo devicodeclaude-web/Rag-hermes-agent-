@@ -9,7 +9,9 @@ describe('conversation de démonstration', () => {
     expect(reply.kind).toBe('answer');
     if (reply.kind !== 'answer') return;
     expect(reply.text).toContain('démonstration');
-    expect(reply.sources).toEqual([{ id: 'demo-1', title: 'Guide Hermes fictif', excerpt: expect.any(String), label: 'Source fictive · aucune recherche réelle' }]);
+    expect(reply.sources).toEqual([{ id: 'demo-1', title: 'Guide Hermes fictif', excerpt: expect.any(String), label: 'Source fictive · aucune recherche réelle', documentId: 'document-demo-1', chunkId: 'fragment-demo-1' }]);
+    expect(reply.requestedMode).toBe('auto');
+    expect(reply.resolvedMode).toBe('documents');
   });
 
   it('sépare une abstention de toute source fictive', async () => {

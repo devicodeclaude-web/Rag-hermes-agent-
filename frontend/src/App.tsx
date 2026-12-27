@@ -8,6 +8,7 @@ import { SCREENS, type ScreenId } from './screens/screens';
 import { useEscapeKey } from './accessibility/useEscapeKey';
 import { useAppliedTheme, type ThemePreference } from './hooks/useTheme';
 import { tokens } from './design-system/tokens';
+import type { PresentationLevel } from './engine/presentation';
 import {
   createMockConversationService,
   type ConversationAdapter,
@@ -45,6 +46,7 @@ export function App({ service }: Props = {}) {
   const [theme, setTheme] = useState<ThemePreference>('system');
   const [question, setQuestion] = useState('');
   const [scenario, setScenario] = useState<DemoScenario>('answer');
+  const [presentationLevel, setPresentationLevel] = useState<PresentationLevel>('essentiel');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [sourcesTurnId, setSourcesTurnId] = useState<string | null>(null);
   const [focusedSourceId, setFocusedSourceId] = useState<string | null>(null);
@@ -316,6 +318,8 @@ export function App({ service }: Props = {}) {
           {screen === 'home' ? (
             <HomeScreen
               busy={busy}
+              presentationLevel={presentationLevel}
+              onPresentationLevelChange={setPresentationLevel}
               turns={turns}
               hint={hint}
               question={question}

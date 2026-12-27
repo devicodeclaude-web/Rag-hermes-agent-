@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import { useId, type RefObject } from 'react';
 import { AnswerBody } from '../components/AnswerBody';
 import { Button } from '../components/Button';
 import { Composer } from '../components/Composer';
@@ -6,6 +6,7 @@ import { HermesMark } from '../components/HermesMark';
 import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
 import type { Turn, TurnStatus } from '../App';
 import type { DemoScenario } from '../services/mockConversation';
+import { PRESENTATION_LEVELS, type PresentationLevel } from '../engine/presentation';
 
 const STATUS_LABEL: Record<TurnStatus, string> = {
   waiting: 'En attente · simulation',
@@ -24,6 +25,8 @@ type Props = {
    * divergé, et le bouton promettait une action qu'il refusait ensuite.
    */
   busy: boolean;
+  presentationLevel: PresentationLevel;
+  onPresentationLevelChange: (level: PresentationLevel) => void;
   turns: Turn[];
   /** Message d'aide (question vide, envoi pendant une requête) : pas une panne. */
   hint: string;
@@ -48,6 +51,8 @@ const SUGGESTIONS = [
 
 export function HomeScreen({
   busy,
+  presentationLevel,
+  onPresentationLevelChange,
   turns,
   hint,
   question,
@@ -61,6 +66,7 @@ export function HomeScreen({
   onRetry,
   onRephrase,
 }: Props) {
+  const levelGroupId = useId();
   const last = turns[turns.length - 1];
   const active = turns.find((turn) => turn.status === 'waiting' || turn.status === 'loading');
   const started = turns.length > 0;
@@ -93,6 +99,22 @@ export function HomeScreen({
         )}
 
         {started && <h1 className="visually-hidden">Que souhaitez-vous explorer aujourd’hui ?</h1>}
+
+        {started && (
+          <fieldset className="presentation" aria-label="Niveau de présentation">
+            <legend className="presentation__legend">Lecture de démonstration · même réponse</legend>
+            <div className="presentation__options">
+              {PRESENTATION_LEVELS.map((level) => (
+                <span className="presentation__option" key={level}>
+                  <input id={`${levelGroupId}-${level}`} type="radio" name={`${levelGroupId}-level`}
+                    value={level} checked={presentationLevel === level}
+                    onChange={() => onPresentationLevelChange(level)} />
+                  <label htmlFor={`${levelGroupId}-${level}`}>{level[0]!.toUpperCase() + level.slice(1)}</label>
+                </span>
+              ))}
+            </div>
+          </fieldset>
+        )}
 
         <p className="turn__phase" role="status" aria-live="polite">
           {hint || (active ? STATUS_LABEL[active.status] : last ? STATUS_LABEL[last.status] : EMPTY_LABEL)}
@@ -150,12 +172,42 @@ export function HomeScreen({
             )}
 
             {turn.reply?.kind === 'answer' && (
-              <AnswerBody
-                text={turn.reply.text}
-                sources={turn.reply.sources}
-                sourcesOpen={openSourcesTurnId === turn.id}
-                onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
-              />
+              <>
+                <AnswerBody
+                  text={turn.reply.text}
+                  sources={turn.reply.sources}
+                  sourcesOpen={openSourcesTurnId === turn.id}
+                  onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
+                />
+                {presentationLevel === 'essentiel' ? (
+                  <details className="presentation__details">
+                    <summary>Consulter la question recherchée</summary>
+                    <p>{turn.reply.retrievalQuestion ?? 'Question recherchée : inconnue dans cette démonstration.'}</p>
+                  </details>
+                ) : (
+                  <div className="presentation__metadata">
+                    <p>Question recherchée fictive : {turn.reply.retrievalQuestion ?? 'inconnue'}</p>
+                    <p>Mode résolu fictif : {turn.reply.resolvedMode ?? 'inconnu'}</p>
+                    {turn.reply.sources.length > 0 && (
+                      <button className="button button--quiet" type="button"
+                        onClick={() => onOpenSources(turn.id, turn.reply!.sources[0]!.id)}>
+                        Sources documentaires de démonstration
+                      </button>
+                    )}
+                    {presentationLevel === 'expert' && (
+                      <div className="presentation__provenance">
+                        <p>Mode demandé fictif : {turn.reply.requestedMode ?? 'inconnu'}</p>
+                        <p>Limites : démonstration sur fixtures, sans vérification par un serveur réel. Aucun score ni rang disponible.</p>
+                        <ul aria-label="Provenance fictive">
+                          {turn.reply.sources.map((source) => (
+                            <li key={source.id}>{source.title} · document : {source.documentId ?? 'inconnu'} · fragment : {source.chunkId ?? 'inconnu'}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
             )}
           </article>
         ))}
