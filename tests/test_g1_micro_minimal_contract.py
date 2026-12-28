@@ -44,6 +44,23 @@ class MinimalBoundPath(unittest.TestCase):
         # Un lecteur sans le descripteur original ne certifie pas l'origine du journal.
         self.assertEqual(summarize_private_journal(self.journal)["integrity_state"], "unverified")
 
+    def test_statuts_prives_contradictoires_ne_publient_pas_de_rapport(self):
+        def contradictory(selected, bounded):
+            for case in selected:
+                bounded(case["question"], ())
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "answered"}
+                for case in selected], "answer_records": [
+                {"case_id": case["case_id"], "status": "backend_error",
+                 "failure_code": None} for case in selected]}
+        with self.assertRaisesRegex(ValueError, "answer records.*terminal status"):
+            run_micro_to_private(_micro_cases(), contradictory,
+                                 lambda q, e: "réponse [S1]", self.report, 1200,
+                                 journal_path=self.journal)
+        self.assertFalse(self.report.exists())
+        self.assertEqual(summarize_private_journal(self.journal)["execution_state"],
+                         "interrupted")
+
     def test_reponse_sans_appel_ne_publie_pas_un_rapport_verifie(self):
         def fictive_answers(selected, _generator):
             return {"terminal_statuses": [

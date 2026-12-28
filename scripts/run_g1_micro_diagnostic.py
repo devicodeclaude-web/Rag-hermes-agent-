@@ -959,6 +959,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         for case, row, record in zip(selected, terminal, records):
             if type(record) is not dict or record.get("case_id") != case["case_id"]:
                 raise ValueError("micro diagnostic answer records are not aligned")
+            if "status" in record and record["status"] != row["status"]:
+                raise ValueError("micro diagnostic answer records contradict terminal status")
             if (type(record.get("failure_code")) is str
                     and record["failure_code"] in citation_codes
                     and row["status"] != "backend_error"):
