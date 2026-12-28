@@ -899,3 +899,20 @@ refusé — avec recommandation bornée, protocole de validation à autoriser et
 critères de refus. Aucun build, serveur, transport navigateur, ni modification
 de CSP/CORS/hôte/moteur/datasets. Les polices locales relèvent aussi de #165 ;
 169-D demeure NO-GO, le gel à la frontière du transport restant à garantir.
+
+## #169-D (spécification) — 2026-12-28 — Option A retenue, rédaction seule
+
+Le propriétaire a retenu l'option A après examen de l'étude : service statique
+borné en même origine, polices Noto locales, thèmes et identité conservés,
+protections d'hôte/CORS/ACL intactes, séparation des actifs et des opérations
+authentifiées. `docs/ui/169D_SPEC_LIVRAISON_A.md` définit les deux familles de
+réponses, la politique **visée** par famille (ancienne page inchangée, réponses
+React avec `style-src 'self'` et `font-src 'self'` mais **sans** `'unsafe-inline'`),
+la résolution des actifs par liste issue du build, les cinq contraintes de build
+à vérifier et les tests de verrouillage à écrire en RED.
+
+Aucune valeur de politique n'est modifiée, aucun code de livraison n'est écrit,
+aucun build n'est servi, aucun serveur n'est démarré. L'option B reste un repli
+non retenu, C est reportée, D refusée. L'implémentation exige une autorisation
+distincte, la revue v0.4.d et les reçus du banc 169-C ; le raccordement 169-D
+demeure NO-GO tant que le gel n'est pas garanti à la frontière du transport.
