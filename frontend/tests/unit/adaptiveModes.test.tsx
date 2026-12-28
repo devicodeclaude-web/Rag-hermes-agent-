@@ -120,6 +120,8 @@ it('traite un champ retrieval_question absent comme une erreur de protocole, pas
   const { retrieval_question: _missing, ...body } = abstentionBody();
   await act(async () => controlled.settle(0, { status: 200, body }));
   expect(screen.getByRole('alert').textContent).toContain('protocol');
+  expect(screen.queryByRole('button', { name: 'Réessayer cette question' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Envoyer la question' }).getAttribute('aria-disabled')).toBe('true');
   expect(screen.queryByText('Abstention fictive : aucune source.')).toBeNull();
   expect(screen.queryByText(/inconnue dans cette démonstration/)).toBeNull();
   expect(controlled.calls).toHaveLength(1);

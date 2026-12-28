@@ -84,6 +84,21 @@ describe('citations intégrées au texte', () => {
     expect(within(panel).getByText('https://exemple.test/b')).toBeTruthy();
   });
 
+  it('cible uniquement la seconde carte même si document et fragment se répètent', async () => {
+    const body = twoSourcesBody(1);
+    body.response.citations[1]!.document_id = body.response.citations[0]!.document_id;
+    body.response.citations[1]!.chunk_id = body.response.citations[0]!.chunk_id;
+    render(<App transport={async () => ({ status: 200, body })} />);
+    await act(async () => ask('Deux citations du même passage'));
+    const citations = await screen.findAllByRole('button', { name: 'Source 2 : Document fictif A' });
+    expect(citations).toHaveLength(1);
+    fireEvent.click(citations[0]!);
+    const panel = screen.getByRole('complementary', { name: 'Sources de démonstration' });
+    expect(within(panel).getAllByText('Document fictif A')).toHaveLength(2);
+    expect(panel.querySelectorAll('.sources__card--current')).toHaveLength(1);
+    expect(panel.querySelector('.sources__card--current blockquote')?.textContent).toBe('Extrait B.');
+  });
+
   it('ne laisse aucun marqueur brut dans le texte rendu', async () => {
     render(<App transport={immediateTransport()} />);
     await act(async () => ask('Question'));

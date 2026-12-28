@@ -20,12 +20,15 @@ fixture*, distincte d'un champ manquant : un corps sans ce champ est rejeté
 comme erreur de protocole, jamais affiché comme « inconnu confirmé ».
 
 Les réponses courtes, longues et multilingues parcourent ce chemin, tout comme
-les abstentions et les erreurs. Une panne de transport rend l'issue de session
-incertaine ; la démo bloque l'envoi et le rejeu dans cette conversation,
-tout en laissant ouvrir une nouvelle discussion. La
-réconciliation de cette situation avec un **vrai** serveur reste à définir et
-vérifier dans #169. Ni la simulation ni un test navigateur local ne constituent
-une validation du moteur, de sa disponibilité ou de ses données.
+les abstentions et les erreurs. Une panne de transport (y compris un `AbortError`
+non déclenché par l'interface) ou un corps 200 rejeté par le protocole peut
+laisser un tour consommé ou encore actif : la démo bloque l'envoi et le rejeu
+dans cette conversation, tout en laissant ouvrir une nouvelle discussion.
+Deux citations portant les mêmes identifiants de document et de fragment
+gardent des cartes et un ciblage distincts dans le tour, sans déduire un rang
+serveur. La réconciliation de ces situations avec un **vrai** serveur reste à
+définir et vérifier dans #169. Ni la simulation ni un test navigateur local ne
+constituent une validation du moteur, de sa disponibilité ou de ses données.
 
 ## Contrôles et limites
 

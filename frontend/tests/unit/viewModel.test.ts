@@ -51,6 +51,21 @@ describe('modèle de vue unique après validation et projection', () => {
     expect(sources[0]?.id).not.toBe(sources[1]?.id);
   });
 
+  it('garde deux cartes distinctes quand les citations répètent document et fragment', () => {
+    const parsed = parseTurn({ ...fixtureBody('answer'), response: {
+      answer: 'Deux passages [1] [2].', abstained: false,
+      citations: [
+        { document_id: 'doc-1', chunk_id: 'frag-1', source_uri: 'https://exemple.test/1', quote: 'Premier.' },
+        { document_id: 'doc-1', chunk_id: 'frag-1', source_uri: 'https://exemple.test/1', quote: 'Deuxième.' },
+      ],
+    } }, { mode: 'documents' });
+    expect(parsed.kind).toBe('turn');
+    if (parsed.kind !== 'turn') return;
+    const sources = toViewReply(parsed.turn, 'expert').sources;
+    expect(sources.map((source) => source.excerpt)).toEqual(['Premier.', 'Deuxième.']);
+    expect(sources[0]?.id).not.toBe(sources[1]?.id);
+  });
+
   it('n’attribue jamais de source à une abstention mais conserve ses modes', () => {
     const reply = toViewReply(validated('abstention'), 'expert');
     expect(reply).toMatchObject({ kind: 'abstention', sources: [], requestedMode: 'documents', resolvedMode: 'documents' });

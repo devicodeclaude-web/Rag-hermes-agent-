@@ -56,6 +56,18 @@ it('masque aussi le réessai d’un tour ancien lorsque la session devient incer
   expect(controlled.calls).toHaveLength(2);
 });
 
+it('ne propose aucun rejeu après un AbortError inattendu du transport', async () => {
+  const controlled = createControllableTransport();
+  render(<App transport={controlled.transport} />);
+  fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: 'Question interrompue' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
+  await act(async () => controlled.fail(0, new DOMException('Interruption fictive', 'AbortError')));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Réessayer cette question' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Envoyer la question' }).getAttribute('aria-disabled')).toBe('true');
+  expect(controlled.calls).toHaveLength(1);
+});
+
 it('n’affiche jamais le détail d’une exception imprévue du transport fictif', async () => {
   const body = fixtureBody('answer');
   Object.defineProperty(body, 'conversation_id', { get() { throw new Error('détail interne fictif'); } });

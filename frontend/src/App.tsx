@@ -187,10 +187,14 @@ export function App({ transport }: Props = {}) {
         patchTurn(turnId, { result: outcome.turn,
           status: outcome.turn.outcome.kind === 'answer' ? 'complete' : 'abstained', error: '', retryable: false });
       } else if (outcome.kind !== 'stale-identity' && outcome.kind !== 'masked') {
-        const uncertain = outcome.kind === 'transport';
+        // Une réponse 200 invalide peut avoir consommé un tour, comme une perte
+        // de transport (y compris un AbortError non déclenché par l'interface).
+        const uncertain = outcome.kind === 'transport' || outcome.kind === 'aborted' || outcome.kind === 'protocol';
         patchTurn(turnId, { status: 'error', result: null, retryable: !uncertain,
           error: uncertain
-            ? 'Issue de session incertaine (transport simulé). Aucun rejeu possible ici ; ouvrez une nouvelle discussion.'
+            ? outcome.kind === 'protocol'
+              ? 'Réponse de démonstration invalide (protocol). Issue de session incertaine ; ouvrez une nouvelle discussion.'
+              : 'Issue de session incertaine (transport simulé). Aucun rejeu possible ici ; ouvrez une nouvelle discussion.'
             : `Erreur de démonstration : ${outcome.kind}. Aucun moteur réel sollicité.` });
       }
     } catch {

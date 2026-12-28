@@ -32,8 +32,10 @@ export function toViewReply(turn: TurnResult, level: PresentationLevel): ViewRep
   return {
     kind: projection.abstained ? 'abstention' : 'answer',
     text: projection.answer,
-    sources: projection.citations.map((citation) => ({
-      id: JSON.stringify([citation.documentId, citation.chunkId]),
+    sources: projection.citations.map((citation, index) => ({
+      // Une même paire document/fragment peut être citée plusieurs fois :
+      // la position dans ce tour distingue les cartes sans inventer un rang serveur.
+      id: JSON.stringify([index, citation.documentId, citation.chunkId]),
       // Le moteur ne fournit pas de titre : seul l'identifiant confirmé est affiché.
       title: citation.documentId,
       excerpt: citation.quote,
