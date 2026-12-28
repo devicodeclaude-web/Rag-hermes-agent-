@@ -39,14 +39,18 @@ Les contradictions locales entre un échec au seam, son verdict de citation et
 le statut terminal restent refusées. Voir `g1-micro-minimal-contract.md` pour
 la matrice nominative des 14 falsifications historiques de la sixième revue.
 
-Le rapport public sépare `execution_state=finished` (un statut terminal
-admissible par cas du lot), `observations_partial` (les invocations/constats de citation
-ne sont pas tous présents), et `integrity_state=verified` (forme structurelle
-et identité de l'inode écrit vérifiées avant publication). `complete` est un
-alias historique de couverture des appels/observations du lot, **pas** de la fin
-de la campagne. Une fenêtre vide peut donc être `finished`, `complete=false`,
-`observations_partial=true`. Une panne instrumentale n'est ni abstention ni
-rapport final : journal partiel uniquement. Le rapport est préparé en fichier
+Le rapport public sépare `execution_state=finished` (statuts terminaux
+admissibles et verdict `citations` pour chaque cas ayant appelé le générateur),
+`observations_partial` (les invocations/constats du lot ne sont pas tous présents),
+et `integrity_state=verified` (forme structurelle et identité de l'inode écrit
+vérifiées avant publication). Un appel sans verdict de citations interrompt le
+journal et empêche tout rapport final, avec ou sans journal ; son absence n'est
+jamais recodée en abstention. `complete` est un alias historique de couverture
+des appels/observations du lot, **pas** de la fin de la campagne. Une fenêtre
+vide correctement journalisée (`citations:not_applicable`, zéro appel) peut
+donc être `finished`, `complete=false`, `observations_partial=true`. Une panne
+instrumentale n'est ni abstention ni rapport final : journal partiel uniquement.
+Le rapport est préparé en fichier
 temporaire privé fsynché puis lié exclusivement sous son nom final, après les
 contrôles ; un échec de préparation ou de publication ne laisse pas de rapport
 final `complete=true`. La relecture isolée d'un journal

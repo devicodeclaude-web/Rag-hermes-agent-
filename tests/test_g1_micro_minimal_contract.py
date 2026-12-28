@@ -44,6 +44,54 @@ class MinimalBoundPath(unittest.TestCase):
         # Un lecteur sans le descripteur original ne certifie pas l'origine du journal.
         self.assertEqual(summarize_private_journal(self.journal)["integrity_state"], "unverified")
 
+    def test_audited_journal_missing_one_citation_is_interrupted(self):
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        missing = next(row for row in reversed(rows)
+                       if row.get("kind") == "stage" and row.get("stage") == "citations")
+        rows.remove(missing)  # dernier verdict : les autres indices restent contigus
+        self.journal.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        state = read_private_journal(self.journal)
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
+    def test_missing_citation_is_refused_even_if_coverage_loop_is_bypassed(self):
+        import scripts.run_g1_micro_diagnostic as core
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        rows.remove(next(row for row in reversed(rows)
+                         if row.get("kind") == "stage" and row.get("stage") == "citations"))
+        # Sonde de mutation de la boucle de couverture : le lecteur ne doit pas
+        # tomber en KeyError sur un journal pourtant émis par le chemin audité.
+        with patch.object(core, "_REQUIRED_CASE_STAGES", ()):
+            self.assertFalse(core._journal_is_complete(rows, False))
+
+    def test_missing_citation_on_audited_publication_is_explicitly_refused(self):
+        original = PrivateJournal.append
+        def omit_one_citation(journal, record):
+            if (record.get("kind") == "stage" and record.get("stage") == "citations"
+                    and record.get("case_id") == IDS[-1]):
+                return
+            return original(journal, record)
+        with patch.object(PrivateJournal, "append", omit_one_citation):
+            with self.assertRaisesRegex(ValueError, "missing citations stage"):
+                self.run_bound()
+        self.assertFalse(self.report.exists())
+        self.assertEqual(read_private_journal(self.journal)["execution_state"], "interrupted")
+
+    def test_called_case_without_citation_witness_cannot_publish_without_journal(self):
+        def omitted_records(selected, bounded):
+            for case in selected:
+                bounded(case["question"], ())
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "answered"}
+                for case in selected]}
+        with self.assertRaisesRegex(ValueError, "missing citations stage"):
+            run_micro_to_private(_micro_cases(), omitted_records,
+                                 lambda q, e: "réponse [S1]", self.report, 1200)
+        self.assertFalse(self.report.exists())
+
     def test_statuts_prives_contradictoires_ne_publient_pas_de_rapport(self):
         def contradictory(selected, bounded):
             for case in selected:
