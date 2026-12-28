@@ -178,6 +178,19 @@ class ElementaryJournalForm(unittest.TestCase):
         with self.assertRaises(OSError):
             read_private_journal(self.path)
 
+    def test_phase_generation_sans_appel_ne_devient_pas_un_run_termine(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
+                        "stage": "generation", "status": "ok"})
+        journal.append({"kind": "run_complete", "generator_call_count": 0,
+                        "terminal_status_count": len(IDS),
+                        "counts": {"backend_error": len(IDS)}})
+        state = journal.read_written()
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
     def test_marqueur_ne_valide_pas_des_indices_de_phase_discontinus(self):
         journal = PrivateJournal(self.path)
         self.addCleanup(journal.close)

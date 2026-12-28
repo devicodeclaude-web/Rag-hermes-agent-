@@ -511,6 +511,7 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
     marker = records[-1]
     calls = [r for r in records if r.get("kind") == "call"]
     stages = [r for r in records if r.get("kind") == "stage"]
+    called_cases = {r.get("case_id") for r in calls}
     if (marker.get("kind") != "run_complete"
             or any(r.get("kind") == "run_complete" for r in records[:-1])
             or type(marker.get("terminal_status_count")) is not int
@@ -521,6 +522,13 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
             or [r.get("case_id") for r in calls] != list(IDS[:len(calls)])
             or [r.get("call") for r in calls] != list(range(1, len(calls) + 1))
             or [r.get("call") for r in stages] != list(range(1, len(stages) + 1))
+            # No generator seam verdict without its call. A window that never
+            # reached generation may still report citations=not_applicable.
+            or any(r.get("stage") in _SEAM_STAGES
+                   and r.get("case_id") not in called_cases
+                   and (r.get("stage") != "citations"
+                        or r.get("status") != "not_applicable")
+                   for r in stages)
             or any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
                    for r in stages)):
         return False
