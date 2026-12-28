@@ -511,7 +511,12 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
     marker = records[-1]
     calls = [r for r in records if r.get("kind") == "call"]
     stages = [r for r in records if r.get("kind") == "stage"]
-    called_cases = {r.get("case_id") for r in calls}
+    # Validate untrusted identities before building a set or testing membership:
+    # JSON arrays/objects are unhashable, but must be an interrupted journal.
+    if any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
+           for r in calls + stages):
+        return False
+    called_cases = {r["case_id"] for r in calls}
     if (marker.get("kind") != "run_complete"
             or any(r.get("kind") == "run_complete" for r in records[:-1])
             or type(marker.get("terminal_status_count")) is not int
@@ -528,8 +533,6 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
                    and r.get("case_id") not in called_cases
                    and (r.get("stage") != "citations"
                         or r.get("status") != "not_applicable")
-                   for r in stages)
-            or any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
                    for r in stages)):
         return False
     verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}

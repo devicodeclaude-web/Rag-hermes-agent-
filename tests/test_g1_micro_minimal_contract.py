@@ -178,6 +178,25 @@ class ElementaryJournalForm(unittest.TestCase):
         with self.assertRaises(OSError):
             read_private_journal(self.path)
 
+    def test_identite_de_cas_non_textuelle_ne_declenche_pas_typeerror(self):
+        marker = {"kind": "run_complete", "generator_call_count": 0,
+                  "terminal_status_count": len(IDS),
+                  "counts": {"backend_error": len(IDS)}}
+        for entry in (
+            {"kind": "stage", "case_id": [], "call": 1,
+             "stage": "generation", "status": "ok"},
+            {"kind": "stage", "case_id": [], "call": 1,
+             "stage": "citations", "status": "not_applicable"},
+            {"kind": "call", "case_id": [], "call": 1, "failed": False},
+        ):
+            with self.subTest(kind=entry["kind"], stage=entry.get("stage")):
+                self.path.write_text(json.dumps(entry) + "\n" + json.dumps(marker) + "\n")
+                self.path.chmod(0o600)
+                state = read_private_journal(self.path)
+                self.assertFalse(state["complete"])
+                self.assertEqual(state["execution_state"], "interrupted")
+                self.assertEqual(state["integrity_state"], "unverified")
+
     def test_phase_generation_sans_appel_ne_devient_pas_un_run_termine(self):
         journal = PrivateJournal(self.path)
         self.addCleanup(journal.close)
