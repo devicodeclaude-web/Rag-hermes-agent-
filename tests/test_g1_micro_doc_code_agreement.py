@@ -22,16 +22,15 @@ Les commentaires `#` du noyau ne sont donc PAS couverts.
 CE QUI EST TENU, ET CE QUI NE L'EST PAS. La garde de cardinalité du journal
 tient une propriété DE BOUT EN BOUT : un run du chemin audité réel n'atteignant
 qu'une partie du lot figé n'est jamais déclaré complet. Elle ne tient PAS un
-pinçage site par site : seuls DEUX sites sont épinglés isolément par ce fichier
-(le marqueur `terminal_status_count` et la séquence d'indices d'appel), mesuré
-par mutation. La boucle de couverture de `_consistent_stages` ne peut pas
-l'être : elle est redondante avec le sous-contrôle par appel de la même
-fonction, si bien que retirer l'une laisse l'autre refuser. Ce sous-contrôle,
-lui, est épinglé — mais par `tests/test_g1_micro_minimal_contract.py`, qui
-neutralise d'abord la boucle. Une contre-revue a mesuré que huit des onze contrôles
-de cardinalité et de cohérence du noyau peuvent être supprimés un à un sans
-qu'aucun test ne tombe — ces sites restent donc sans garde individuelle, et
-aucune docstring de ce fichier ne doit prétendre le contraire.
+pinçage site par site : deux sites sont épinglés isolément par les tests de
+cardinalité de ce fichier (le marqueur `terminal_status_count` et la séquence
+d'indices d'appel), mesurés par mutation. Pour le témoin privé d'une citation,
+retirer seulement la boucle de couverture de `_consistent_stages` laisse le
+test vert : le sous-contrôle par appel prend le relais. Ce sous-contrôle est
+épinglé séparément par `tests/test_g1_micro_minimal_contract.py`, qui neutralise
+d'abord la boucle. Les autres contrôles de cardinalité et de cohérence ne sont
+pas tous épinglés isolément ; aucune docstring de ce fichier ne doit prétendre
+que ce témoin pince la boucle ou le sous-contrôle.
 
 TÉMOINS CAPTURÉS, NON IMITÉS. Les journaux témoins des gardes de cardinalité
 traversent `_BoundFixture().executor()` — le runtime G1 audité réel câblé à des
@@ -457,12 +456,12 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
     def test_a_case_without_its_citation_verdict_is_incomplete(self):
         """Portée RÉELLE, mesurée : le COMPORTEMENT, aucun site.
 
-        Deux sites de `_consistent_stages` refusent ce témoin et ils sont
-        REDONDANTS : la boucle de couverture (`_REQUIRED_CASE_STAGES`) est
-        atteinte la première, et le sous-contrôle `"citations" not in
-        by_case[case_id]` de la boucle des appels refuse exactement les mêmes
-        journaux. Mesuré par mutation, dans les deux sens : retirer l'une des
-        deux laisse ce test VERT, retirer les deux donne un `KeyError`. Ce test
+        Pour CE témoin, deux gardes de `_consistent_stages` sont redondantes :
+        la boucle de couverture (`_REQUIRED_CASE_STAGES`) est atteinte la
+        première ; si on la retire, le sous-contrôle `"citations" not in
+        by_case[case_id]` de la boucle des appels refuse encore le témoin.
+        Mesuré par mutation dans les deux sens : retirer l'une des deux laisse
+        ce test VERT, retirer les deux donne un `KeyError`. Ce test
         atteste donc qu'un cas privé de son verdict de citations est refusé,
         sans attester aucun site — comme
         `test_permuted_call_case_ids_are_incomplete` plus bas. Le pinçage du
