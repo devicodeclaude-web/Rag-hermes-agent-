@@ -7,9 +7,10 @@ visibilité PUBLIC (vérifié par `gh repo view --json visibility`).**
 > (31 commits intercalés, sans conflit) et trois réserves de revue levées :
 > le décompte 13 alertes / 10 exemptions est réconcilié ligne par ligne
 > (§ 2.1), le scanner est rejoué sur le périmètre élargi sans alerte nouvelle
-> ni exemption périmée (§ 5), et l'exposition historique des 16 artefacts
-> privés de `data/review/` est tranchée sur preuve (§ 4.1 : jamais exposés,
-> aucune rotation requise).
+> ni exemption périmée (§ 5). Dans les objets Git atteignables par les refs
+> examinées, aucun des 16 chemins privés de `data/review/` n'a été retrouvé
+> (§ 4.1). Cela ne démontre ni l'absence d'une copie externe, ni qu'une
+> rotation de clé serait inutile dans tous les scénarios.
 
 ## 1. D'où venaient les « 13 alertes »
 
@@ -32,13 +33,16 @@ seul contrôle ne le lise.
 La trouvaille `gitleaks` sur l'historique public est
 `tests/test_secret_scan.py` au commit `208c951d` : une fixture volontairement
 rédigée pour tester le scanner lui-même, déjà enregistrée comme faux positif
-exact dans `.gitleaksignore`. Aucun identifiant réel n'a été publié.
+exact dans `.gitleaksignore`. Cette trouvaille ne démontre pas la publication
+d'un identifiant réel ; elle ne constitue pas un inventaire exhaustif du dépôt.
 
 ## 2. Qualification des 13 alertes
 
 Les 13 alertes proviennent toutes de la règle `assigned_secret`, qui déclenche
 sur un nom de variable (`secret`, `token`, `api_key`…) affecté à un littéral
-d'au moins douze caractères. **Zéro identifiant réel.** Deux familles :
+d'au moins douze caractères. Les valeurs de ces treize alertes ont été
+qualifiées comme témoins et fixtures ; ce verdict ne couvre pas toute autre
+valeur ni l'historique inaccessible. Deux familles :
 
 **Témoins de non-divulgation (8 alertes).** Les tests de sécurité nomment
 délibérément `secret` une valeur dont ils exigent ensuite l'**absence** d'une
@@ -122,8 +126,11 @@ alerte **nouvelle**.
 - L'exemption porte sur le couple **(chemin, sha256 de la valeur)**. Déplacer
   le même littéral dans un autre fichier relève l'alerte : une exemption n'est
   jamais un blanc-seing.
-- La liste **n'enregistre jamais la valeur en clair**, seulement son sha256 :
-  une liste qui recopierait le littéral créerait une seconde copie du secret.
+- Les champs structurés d'une entrée n'enregistrent pas la valeur détectée,
+  seulement son sha256 ; `reason` et `comment` demeurent des textes libres
+  soumis à revue humaine. Le parseur refuse les clés inconnues ou dupliquées
+  et restreint `comment` à une liste de chaînes, mais ne garantit pas que son
+  texte soit exempt de secrets.
 - Chaque entrée porte une **justification non vide** ; le chargement échoue
   sinon, comme sur un sha mal formé ou une entrée dupliquée.
 - Une entrée qui ne correspond plus à aucune alerte est signalée **PÉRIMÉE**
@@ -176,21 +183,26 @@ Chacun des **16** artefacts privés a ensuite été confronté nommément à la 
 exhaustive issue de la preuve 1 : **aucun n'y figure**, et les 16 sont bien
 ignorés aujourd'hui (`git check-ignore -q`).
 
-**VERDICT : jamais exposés.** Les 16 artefacts privés de `data/review/` — dont
+**VERDICT borné : aucun chemin privé trouvé dans les objets atteignables des
+refs Git examinées.** Les 16 artefacts privés de `data/review/` — dont
 les **trois clés de levée d'aveugle** (`g0-full-blind-review-key.json`,
 `g0-closed-book-blind-review-key.json`, `g0-reviewers-private-key.json`) et les
-grilles nominatives de relecteurs — **n'ont jamais été suivis par git dans un
-commit atteignable**, sur aucune branche, aucun tag, aucune ref distante. Les
-36 chemins jamais sortis de `data/review/` dans l'historique sont **tous** des
-lots d'annotation légitimement publics (`dataset-*`, `deficit2-*`,
-`_v3_review_order.json`) — exactement les 36 fichiers suivis aujourd'hui.
+grilles nominatives de relecteurs — ne figurent pas dans les commits atteignables
+des refs **présentes lors de ce contrôle**. Le nouveau contrôle local compte
+36 chemins de revue distincts et zéro correspondant aux motifs privés ; il ne
+lit ni objets Git devenus inatteignables, ni clones/caches externes, ni
+publications hors Git. Les chemins atteignables de `data/review/` correspondent
+aux lots d'annotation suivis dans ce périmètre, pas à une preuve d'absence
+universelle d'exposition.
 
-**Conséquence : aucune rotation de clé n'est requise.** L'aveuglement de la
-revue G0 n'a jamais été rompu par le dépôt. Le risque qualifié ici était bien
-**prospectif** (un `git add data/review/` distrait suffisait), et non un
-incident déjà survenu. Aucune réécriture d'historique n'est donc nécessaire —
-ce qui est heureux, car elle n'aurait de toute façon pas effacé les copies
-déjà clonées.
+**Conséquence bornée : aucune rotation ne découle de ces seuls chemins Git
+atteignables** ; la décision de rotation reste à prendre par le propriétaire si
+une autre voie d'exposition est suspectée. Le contrôle n'établit pas à lui seul
+que l'aveuglement de G0 n'a jamais été rompu hors de ces refs. Le risque
+qualifié ici est celui d'un futur `git add data/review/` distrait ; aucun
+incident d'exposition n'est établi par les objets Git examinés. Une réécriture
+d'historique n'est pas indiquée sur cette seule preuve ; si une fuite externe
+est découverte, une nouvelle décision de sécurité sera nécessaire.
 
 Cette vérification est une **constatation datée**, pas une garantie permanente :
 c'est `tests/test_private_review_artifacts.py` qui empêche la régression, en
@@ -263,21 +275,43 @@ Les 19 tests ciblés, la CLI de scan et la suite CPU complète locale
 (2120 tests, 72 ignorés, 2 échecs attendus) passent après correction ; la CI
 et la contre-revue du nouveau SHA restent à confirmer.
 
-**Limite persistante :** `reason` et `comment` sont du texte libre ; le rejet
-des clés inconnues empêche une voie de copie accidentelle, mais ne prouve pas
-qu'un humain n'insérera jamais un secret dans ces champs. Leur revue humaine
-et le contrôle des changements restent nécessaires. Ne pas présenter ce
-correctif comme une preuve absolue d'absence de secrets.
+### 5.2 Réserves complémentaires — 28 décembre 2026
+
+Une contre-revue du SHA `4a936ef51c1385b0888406e05ca137b782a24731`
+a relevé quatre limites supplémentaires. Le correctif sur cette branche rejette
+les clés JSON répétées à tous les niveaux, limite `comment` à la liste de textes
+effectivement utilisée, et ne laisse plus une simple mention de `getenv` dans
+un commentaire neutraliser une affectation littérale détectable. La CLI
+n'imprime plus d'aperçu de valeur ni le texte de `reason` ; une erreur de
+chargement de la liste reste générique pour ne pas recopier une valeur
+malveillante depuis un champ libre. Chaque garde de code a été précédé d'un
+test rouge, puis vert ; la suite ciblée a passé 29 tests localement. Un scanner
+interne fondé sur des motifs reste incomplet : aucune conclusion d'absence
+générale de secrets n'en découle.
+
+**Limite persistante :** `reason` et les éléments de `comment` demeurent des
+textes libres ; leur schéma empêche une copie via un champ inconnu ou une
+structure imbriquée, pas une insertion volontaire de secret dans une chaîne.
+Relecture humaine et examen des diffs sont indispensables. Le scanner interne
+parcourt le worktree des fichiers suivis, saute des chemins/extensions définis
+et des erreurs de lecture ; il ne scanne pas l'historique. `gitleaks --redact`
+est un contrôle historique **distinct**. Le test d'intégration du scanner
+est appelé indirectement par la suite Python de `lock-install` ; ce n'est pas
+une étape CLI indépendante du workflow. Ces limites ne qualifient pas une
+absence générale de secrets, et la CI du prochain SHA doit être relue.
 
 ## 6. Ce que cette tranche ne fait pas
 
-- Elle **ne branche pas** le scanner dans un workflow CI : toucher `.github/`
-  demande une décision explicite. Tant que ce branchement n'est pas fait, la
-  porte n'est appliquée que par le test d'intégration de la suite CPU.
+- Elle **n'ajoute pas d'étape CLI dédiée** au workflow CI : toucher `.github/`
+  demande une décision explicite. La porte interne passe indirectement par le
+  test d'intégration de la suite CPU de `lock-install`, tandis que `gitleaks`
+  contrôle l'historique séparément ; aucune de ces portes n'est exhaustive.
 - Elle ne réécrit pas l'historique git et ne touche pas à `.gitleaks.toml` ni
   à `.gitleaksignore`.
 - Elle ne retire pas les artefacts privés déjà présents dans les répertoires de
   travail locaux : elle empêche seulement leur publication accidentelle.
-- Aucun identifiant n'a été vu, copié ou transmis au cours de cette
-  qualification : le scanner ne manipule que des empreintes et des aperçus de
-  huit caractères.
+- Le scan manipule en mémoire des valeurs détectées et des aperçus ; avant le
+  présent correctif, la CLI pouvait afficher huit caractères et le texte de
+  `reason` sur erreur. La nouvelle sortie ne les réimprime plus, mais elle ne
+  prouve pas qu'aucune donnée sensible n'ait jamais été vue, copiée ou transmise
+  par d'autres voies. Aucun historique distant n'est effacé par ce changement.

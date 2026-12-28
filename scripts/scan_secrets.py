@@ -7,8 +7,10 @@ Sortie :
                                 reporter est affiche) ;
 - entree d'exemption perimee -> a retirer, elle ne protege plus rien.
 
-Exit 1 dans les deux cas. La liste d'exemption n'enregistre jamais la valeur
-detectee, seulement son sha256 : voir rag_hermes/secret_scan.py.
+Exit 1 dans les deux cas. Le diagnostic ne recopie ni apercu de valeur ni
+justification libre ; le format de la liste conserve des champs textuels soumis
+a revue humaine : voir rag_hermes/secret_scan.py. Ce scanner lit les fichiers
+suivis du worktree, pas l'historique Git (controle gitleaks distinct).
 """
 from __future__ import annotations
 
@@ -23,18 +25,18 @@ ROOT = Path(__file__).resolve().parents[1]
 def main() -> int:
     try:
         report = scan_repository(ROOT)
-    except AllowlistError as exc:
-        sys.stderr.write(f"ECHEC : {ALLOWLIST_FILENAME} invalide : {exc}\n")
+    except AllowlistError:
+        sys.stderr.write(f"ECHEC : {ALLOWLIST_FILENAME} invalide ; revue manuelle requise.\n")
         return 1
 
     for finding in report.findings:
         sys.stderr.write(
             f"SECRET {finding.rule} {finding.path}:{finding.line} "
-            f"{finding.preview} sha256={finding.sha256}\n"
+            f"sha256={finding.sha256}\n"
         )
     for entry in report.unused_entries:
         sys.stderr.write(
-            f"EXEMPTION PERIMEE {entry.path} sha256={entry.sha256} ({entry.reason})\n"
+            f"EXEMPTION PERIMEE sha256={entry.sha256}\n"
         )
 
     if report.findings:

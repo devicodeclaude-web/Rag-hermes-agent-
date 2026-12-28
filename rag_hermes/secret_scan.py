@@ -1,15 +1,17 @@
 """Scanner de secrets local, sans dependance externe (complete gitleaks).
 
 Detecte : cles privees, secrets assignes a une chaine litterale suffisamment
-longue. Ignore explicitement les references d'environnement (os.environ[...],
-$VAR) et les valeurs courtes/placeholders.
+longue. Les references d'environnement dynamiques ne correspondent pas au motif
+des valeurs litterales ; valeurs courtes/placeholders ignores. Une mention de
+getenv dans un commentaire ne neutralise pas une affectation litterale.
 
 Une alerte peut etre QUALIFIEE par une liste d'exemption auditable :
 
 - l'exemption est liee au couple (chemin, sha256 de la valeur), jamais a la
   seule valeur : deplacer un litteral dans un autre fichier releve l'alerte ;
-- le schema n'accepte aucun champ supplementaire susceptible de recopier la
-  valeur en clair ; reason/comment restent du texte libre a relire ;
+- le schema rejette champs inconnus, cles dupliquees et comment structure en
+  objet ; reason/comment restent du texte libre a relire, sans garantie
+  d'absence de valeur sensible dans ces champs ;
 - chaque entree porte une justification non vide, relue par un humain ;
 - une entree qui ne correspond plus a rien est signalee comme PERIMEE, sinon
   la liste pourrit et masque sa propre derive.
@@ -32,7 +34,6 @@ _ASSIGNED_SECRET = re.compile(
     r"(?i)\b(api[_-]?key|secret|password|passwd|token)\b\s*[=:]\s*"
     r"['\"]([^'\"]{12,})['\"]"
 )
-_ENV_REFERENCE = re.compile(r"os\.environ|getenv|\$\{?[A-Z_]+\}?")
 _PLACEHOLDER = re.compile(
     r"(?i)(your[_-]?key|xxx+|placeholder|example|changeme|<[^>]+>)"
 )
@@ -99,10 +100,19 @@ class Allowlist:
         return tuple(e for e in self.entries if (e.path, e.sha256) not in self._used)
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise AllowlistError("liste d'exemption : cle JSON dupliquee")
+        result[key] = value
+    return result
+
+
 def load_allowlist(payload: str) -> Allowlist:
     """Charge une liste d'exemption JSON, en refusant toute entree douteuse."""
     try:
-        data = json.loads(payload)
+        data = json.loads(payload, object_pairs_hook=_unique_json_object)
     except json.JSONDecodeError as exc:
         raise AllowlistError(f"liste d'exemption illisible : {exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("entries", []), list):
@@ -111,6 +121,11 @@ def load_allowlist(payload: str) -> Allowlist:
         )
     if set(data) - {"entries", "comment"}:
         raise AllowlistError("liste d'exemption : champ non autorise")
+    if "comment" in data and (
+        not isinstance(data["comment"], list)
+        or any(type(item) is not str for item in data["comment"])
+    ):
+        raise AllowlistError("liste d'exemption : 'comment' doit etre une liste de textes")
 
     entries: list[AllowlistEntry] = []
     seen: set[tuple[str, str]] = set()
@@ -158,7 +173,7 @@ def scan_text(
         match = _ASSIGNED_SECRET.search(line)
         if match:
             value = match.group(2)
-            if _ENV_REFERENCE.search(line) or _PLACEHOLDER.search(value):
+            if _PLACEHOLDER.search(value):
                 continue
             if allowlist is not None and allowlist.qualifies(path, value):
                 continue

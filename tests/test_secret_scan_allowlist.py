@@ -6,11 +6,16 @@ par personne » à un scanner dont toute alerte non qualifiée est un échec.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts import scan_secrets
 from rag_hermes.secret_scan import (
+    AllowlistEntry, ScanReport, SecretFinding,
     SKIP_PATHS,
     AllowlistError,
     load_allowlist,
@@ -44,6 +49,17 @@ class AllowlistLoadingTests(unittest.TestCase):
         with self.assertRaises(AllowlistError):
             load_allowlist(payload)
 
+    def test_duplicate_json_object_keys_are_refused(self):
+        payloads = [
+            '{"entries": [], "entries": []}',
+            '{"entries": [{"path": "a", "path": "b"}]}',
+            '{"entries": [], "comment": {"note": "a", "note": "b"}}',
+        ]
+        for payload in payloads:
+            with self.subTest(payload=payload):
+                with self.assertRaises(AllowlistError):
+                    load_allowlist(payload)
+
     def test_duplicate_entries_are_refused(self):
         entry = {
             "path": "tests/x.py",
@@ -68,8 +84,14 @@ class AllowlistLoadingTests(unittest.TestCase):
         with self.assertRaises(AllowlistError):
             load_allowlist(payload)
 
+    def test_root_comment_is_a_list_of_strings_not_an_arbitrary_object(self):
+        for comment in ({"text": "fixture"}, ["fixture", {"text": "fixture"}], "fixture"):
+            with self.subTest(kind=type(comment).__name__):
+                with self.assertRaises(AllowlistError):
+                    load_allowlist(json.dumps({"entries": [], "comment": comment}))
+
     def test_documented_root_comment_remains_accepted(self):
-        payload = json.dumps({"comment": "Fixtures de test", "entries": []})
+        payload = json.dumps({"comment": ["Fixtures de test"], "entries": []})
         self.assertEqual(load_allowlist(payload).entries, ())
 
     def test_allowlist_never_stores_the_literal_value(self):
@@ -108,6 +130,14 @@ class AllowlistMatchingTests(unittest.TestCase):
         )
         self.assertEqual(findings, [])
 
+    def test_environment_reference_in_comment_does_not_hide_literal(self):
+        findings = scan_text(
+            "rag_hermes/service.py",
+            'api_key = "valeur-factice-assez-longue"  # getenv("OTHER")',
+        )
+        self.assertEqual(len(findings), 1)
+        self.assertEqual(findings[0].rule, "assigned_secret")
+
     def test_same_value_in_another_file_is_still_reported(self):
         # L'exemption est liée au CHEMIN : déplacer la valeur ailleurs doit
         # relever l'alerte, sinon une exemption deviendrait un blanc-seing.
@@ -137,6 +167,32 @@ class AllowlistMatchingTests(unittest.TestCase):
             allowlist=self.allowlist,
         )
         self.assertEqual(self.allowlist.unused(), ())
+
+
+class ScannerOutputTests(unittest.TestCase):
+    def test_invalid_allowlist_error_does_not_repeat_untrusted_text(self):
+        output = io.StringIO()
+        with patch.object(scan_secrets, "scan_repository", side_effect=AllowlistError("SENTINEL_PATH")):
+            with redirect_stderr(output):
+                self.assertEqual(scan_secrets.main(), 1)
+        self.assertIn("invalide", output.getvalue())
+        self.assertNotIn("SENTINEL_PATH", output.getvalue())
+
+    def test_cli_diagnostics_do_not_repeat_preview_or_reason(self):
+        finding = SecretFinding("tests/x.py", 3, "assigned_secret", "SENTINEL_PREVIEW", "a" * 64)
+        stale = AllowlistEntry("SENTINEL_STALE_PATH", "b" * 64, "SENTINEL_REASON")
+        report = ScanReport((finding,), (stale,), 2)
+        output = io.StringIO()
+        with patch.object(scan_secrets, "scan_repository", return_value=report):
+            with redirect_stderr(output):
+                self.assertEqual(scan_secrets.main(), 1)
+        message = output.getvalue()
+        self.assertIn("tests/x.py:3", message)
+        self.assertIn("sha256=" + "a" * 64, message)
+        self.assertIn("sha256=" + "b" * 64, message)
+        self.assertNotIn("SENTINEL_PREVIEW", message)
+        self.assertNotIn("SENTINEL_REASON", message)
+        self.assertNotIn("SENTINEL_STALE_PATH", message)
 
 
 class RepositoryGateTests(unittest.TestCase):
