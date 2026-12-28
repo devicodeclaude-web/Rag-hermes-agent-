@@ -440,8 +440,9 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
     answered = 0
     failures = 0
     for call in calls:
-        case_id = call["case_id"]
-        # A partial/corrupt journal is a refusal, never an opaque KeyError.
+        case_id = call.get("case_id")
+        # A partial/corrupt journal is a refusal, never an opaque KeyError —
+        # true without relying on any caller-side identity invariant.
         if (type(case_id) is not str or case_id not in by_case
                 or "generation" not in by_case[case_id]
                 or "citations" not in by_case[case_id]):

@@ -160,12 +160,25 @@ réponse pour un cas dont le générateur avait refusé ses propres citations, l
 **échoue fermé** au lieu de produire un résumé contradictoire. Ce contrôle est
 **indépendant du champ optionnel `answer_records`** : il compare le verdict
 témoigné au seam au statut terminal de chaque cas, qu'un `answer_records` soit
-rendu ou non. Un `answer_records` ABSENT est licite : le run aboutit, mais sans
-témoignage de citations il reste `complete=false`. En revanche un
+rendu ou non. Un `answer_records` ABSENT n'autorise plus un run à aboutir
+lorsqu'un cas a réellement appelé le générateur : faute de verdict `citations`
+pour cet appel, le run **échoue fermé** avant toute publication, avec ou sans
+journal (voir le paragraphe sur `execution_state` plus haut). Il n'est licite
+que pour les cas qui n'ont jamais atteint le générateur. En revanche un
 `answer_records` PRÉSENT et mal formé — qui n'est pas une liste, ou dont la
 longueur diffère de celle du lot — fait échouer le run, au lieu de désarmer
 silencieusement le croisement ci-dessus. Une panne observée au seam reste au dénominateur : elle n'est
 jamais republiée en réponse, ni recodée en abstention.
+
+**Portée exacte de ce verdict de citations — réserve mesurée.** Hors du refus
+du générateur observé au seam, le verdict est DÉRIVÉ du statut terminal déclaré
+par l'exécuteur et de son `answer_records` ; le contrôle n'exige que la
+PRÉSENCE d'un événement `citations` par appel, jamais une observation
+indépendante de la citation. Un exécuteur injecté qui déclare un
+`answer_records` aligné sur des statuts `answered` obtient donc un run accepté
+sans apporter la moindre preuve de citation. Cette réserve est bornée : par
+`bind_audited_executor`, le rapport provient du parcours audité réel, et ce
+module décline explicitement d'attester un exécuteur injecté.
 
 **Le marqueur `run_complete` est une déclaration, pas une preuve.**
 `_journal_is_complete` n'annonce `complete=true` que si tous les `case_id`

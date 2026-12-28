@@ -67,6 +67,21 @@ class MinimalBoundPath(unittest.TestCase):
         with patch.object(core, "_REQUIRED_CASE_STAGES", ()):
             self.assertFalse(core._journal_is_complete(rows, False))
 
+    def test_a_call_record_without_case_id_is_refused_not_a_crash(self):
+        """Le commentaire « never an opaque KeyError » doit valoir sans invariant d'appelant.
+
+        Les deux appelants publics pré-vérifient les identités, donc ce chemin
+        n'est pas atteignable depuis `read_private_journal` ; le prédicat reste
+        néanmoins appelé directement par les tests et les sondes.
+        """
+        import scripts.run_g1_micro_diagnostic as core
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        calls = [r for r in rows if r.get("kind") == "call"]
+        stages = [r for r in rows if r.get("kind") == "stage"]
+        del calls[-1]["case_id"]
+        self.assertFalse(core._consistent_stages(calls, stages, None))
+
     def test_missing_citation_on_audited_publication_is_explicitly_refused(self):
         original = PrivateJournal.append
         def omit_one_citation(journal, record):

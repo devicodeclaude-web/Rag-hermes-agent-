@@ -453,10 +453,12 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
     def test_a_case_without_its_citation_verdict_is_incomplete(self):
         """Pince la boucle de couverture de `_consistent_stages`, et elle seule.
 
-        Réserve de portée : sous ce relâchement le noyau LÈVE `KeyError` au lieu
-        de rendre un verdict de refus. La garde discrimine donc bien le site,
-        mais par un plantage ; `read_private_journal` propagerait la même erreur
-        sur un journal réel privé d'un verdict.
+        Une réserve historique notait que, sous ce relâchement, le noyau levait
+        `KeyError` au lieu de rendre un verdict de refus. Le site de refus de
+        `_consistent_stages` rend désormais `False` pour un appel privé d'un de
+        ses verdicts de seam ; le pinçage de cette réserve est tenu par
+        `tests/test_g1_micro_minimal_contract.py`, qui neutralise
+        `_REQUIRED_CASE_STAGES` et exige un refus, pas un plantage.
         """
         records = self._audited_journal(0)
         citations = [r for r in records
