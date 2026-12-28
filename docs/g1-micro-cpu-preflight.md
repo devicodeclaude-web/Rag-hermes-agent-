@@ -161,10 +161,13 @@ réponse pour un cas dont le générateur avait refusé ses propres citations, l
 **indépendant du champ optionnel `answer_records`** : il compare le verdict
 témoigné au seam au statut terminal de chaque cas, qu'un `answer_records` soit
 rendu ou non. Un `answer_records` ABSENT n'autorise plus un run à aboutir
-lorsqu'un cas a réellement appelé le générateur : faute de verdict `citations`
-pour cet appel, le run **échoue fermé** avant toute publication, avec ou sans
-journal (voir le paragraphe sur `execution_state` plus haut). Il n'est licite
-que pour les cas qui n'ont jamais atteint le générateur. En revanche un
+lorsqu'un appel reste SANS verdict `citations` : le run **échoue fermé** avant
+toute publication, avec ou sans journal (voir le paragraphe sur
+`execution_state` plus haut). Deux cas restent donc licites sans
+`answer_records` : celui qui n'a jamais atteint le générateur, et celui dont le
+générateur a refusé ses propres citations, puisque ce verdict `citations:error`
+est alors déjà journalisé au seam. Un run abouti sans `answer_records`
+n'implique donc PAS qu'aucun cas n'a appelé le générateur. En revanche un
 `answer_records` PRÉSENT et mal formé — qui n'est pas une liste, ou dont la
 longueur diffère de celle du lot — fait échouer le run, au lieu de désarmer
 silencieusement le croisement ci-dessus. Une panne observée au seam reste au dénominateur : elle n'est

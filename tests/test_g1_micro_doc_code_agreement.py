@@ -451,7 +451,14 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
         )
 
     def test_a_case_without_its_citation_verdict_is_incomplete(self):
-        """Pince la boucle de couverture de `_consistent_stages`, et elle seule.
+        """Portée RÉELLE, mesurée : le sous-contrôle par appel, pas la boucle.
+
+        Mesuré par mutation : retirer la seule boucle de couverture de
+        `_consistent_stages` laisse ce test VERT. Le refus vient en fait du
+        sous-contrôle `"citations" not in by_case[case_id]` de la boucle des
+        appels. Ne pas le lire comme la garde de la boucle de couverture, qui
+        reste l'un des contrôles non pincés isolément annoncés en tête de
+        module.
 
         Une réserve historique notait que, sous ce relâchement, le noyau levait
         `KeyError` au lieu de rendre un verdict de refus. Le site de refus de
