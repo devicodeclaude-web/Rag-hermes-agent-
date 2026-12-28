@@ -884,3 +884,18 @@ L'incompatibilité possible entre l'actuelle CSP et les assets React est un
 verrou de sécurité à résoudre en v0.4.d, non un contournement autorisé.
 #164 et #165 restent distincts ; 90/100 concerne les anciennes captures.
 Rapport documentaire à valider avant toute implémentation ou fusion.
+
+## #169-D (étude) — 2026-12-28 — Livraison React sous CSP, sans changement de politique
+
+`docs/ui/169D_LIVRAISON_CSP.md` énonce deux verrous distincts au SHA
+`23c042d8eb696fd5af37dc537400f4a7e8b9f417` : aucune route ne sert les actifs du
+build, et la politique partagée est taillée pour l'ancienne page à style en
+ligne (`style-src 'unsafe-inline'` sans source de feuille externe, pas de
+`font-src`, donc repli sur `default-src 'none'` selon MDN). Le bundle émis n'est
+pas suivi par git : son incompatibilité reste **attendue, non observée**.
+Quatre options sont comparées — service statique borné en même origine,
+build sans feuille ni police externes, frontal loopback, assouplissement
+refusé — avec recommandation bornée, protocole de validation à autoriser et
+critères de refus. Aucun build, serveur, transport navigateur, ni modification
+de CSP/CORS/hôte/moteur/datasets. Les polices locales relèvent aussi de #165 ;
+169-D demeure NO-GO, le gel à la frontière du transport restant à garantir.
