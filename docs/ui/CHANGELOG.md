@@ -867,3 +867,20 @@ modification du moteur RAG, de CORS/CSP/ACL ni des datasets verrouillés. #169
 reste obligatoire avant tout raccordement ; #165 suit les essais Android et
 l'audit humain d'accessibilité. #164 reste une PR de sécurité distincte et
 non fusionnée. Aucune fusion automatique de la présente tranche.
+
+## #169-A/B — 2026-12-28 — Conception et revue statique avant raccordement
+
+Après fusion de #172 en squash sur `main` au SHA
+`4d18537038cb87608c87d09906c739dedfa96dee`, les jobs frontend-ui et
+lock-install post-fusion ont été vérifiés verts et #171 clôturée.
+`docs/ui/169_ARCHITECTURE_SECURITE.md` propose l'abandon conservateur d'un
+contexte client à issue inconnue, sans prétendre le fermer côté serveur, puis
+compare une consultation d'état et un reçu d'opération dans des tranches moteur
+séparées. Le document traite les transitions, la première réponse perdue sans ID,
+les risques d'identité/ACL/journaux/Host/CSP/assets, le protocole d'essais isolés
+169-C et ses critères d'arrêt. Le serveur n'a pas été démarré ; aucun essai réel,
+transport navigateur, modification du moteur ou assouplissement de protection.
+L'incompatibilité possible entre l'actuelle CSP et les assets React est un
+verrou de sécurité à résoudre en v0.4.d, non un contournement autorisé.
+#164 et #165 restent distincts ; 90/100 concerne les anciennes captures.
+Rapport documentaire à valider avant toute implémentation ou fusion.
