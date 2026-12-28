@@ -22,9 +22,13 @@ Les commentaires `#` du noyau ne sont donc PAS couverts.
 CE QUI EST TENU, ET CE QUI NE L'EST PAS. La garde de cardinalité du journal
 tient une propriété DE BOUT EN BOUT : un run du chemin audité réel n'atteignant
 qu'une partie du lot figé n'est jamais déclaré complet. Elle ne tient PAS un
-pinçage site par site : seuls trois sites sont épinglés isolément (le marqueur
-`terminal_status_count`, la séquence d'indices d'appel, la boucle de couverture
-de `_consistent_stages`). Une contre-revue a mesuré que huit des onze contrôles
+pinçage site par site : seuls DEUX sites sont épinglés isolément par ce fichier
+(le marqueur `terminal_status_count` et la séquence d'indices d'appel), mesuré
+par mutation. La boucle de couverture de `_consistent_stages` ne peut pas
+l'être : elle est redondante avec le sous-contrôle par appel de la même
+fonction, si bien que retirer l'une laisse l'autre refuser. Ce sous-contrôle,
+lui, est épinglé — mais par `tests/test_g1_micro_minimal_contract.py`, qui
+neutralise d'abord la boucle. Une contre-revue a mesuré que huit des onze contrôles
 de cardinalité et de cohérence du noyau peuvent être supprimés un à un sans
 qu'aucun test ne tombe — ces sites restent donc sans garde individuelle, et
 aucune docstring de ce fichier ne doit prétendre le contraire.
@@ -451,21 +455,26 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
         )
 
     def test_a_case_without_its_citation_verdict_is_incomplete(self):
-        """Portée RÉELLE, mesurée : le sous-contrôle par appel, pas la boucle.
+        """Portée RÉELLE, mesurée : le COMPORTEMENT, aucun site.
 
-        Mesuré par mutation : retirer la seule boucle de couverture de
-        `_consistent_stages` laisse ce test VERT. Le refus vient en fait du
-        sous-contrôle `"citations" not in by_case[case_id]` de la boucle des
-        appels. Ne pas le lire comme la garde de la boucle de couverture, qui
-        reste l'un des contrôles non pincés isolément annoncés en tête de
-        module.
+        Deux sites de `_consistent_stages` refusent ce témoin et ils sont
+        REDONDANTS : la boucle de couverture (`_REQUIRED_CASE_STAGES`) est
+        atteinte la première, et le sous-contrôle `"citations" not in
+        by_case[case_id]` de la boucle des appels refuse exactement les mêmes
+        journaux. Mesuré par mutation, dans les deux sens : retirer l'une des
+        deux laisse ce test VERT, retirer les deux donne un `KeyError`. Ce test
+        atteste donc qu'un cas privé de son verdict de citations est refusé,
+        sans attester aucun site — comme
+        `test_permuted_call_case_ids_are_incomplete` plus bas. Le pinçage du
+        sous-contrôle par appel est tenu par
+        `tests/test_g1_micro_minimal_contract.py`, qui neutralise la boucle
+        avant de muter le journal.
 
         Une réserve historique notait que, sous ce relâchement, le noyau levait
         `KeyError` au lieu de rendre un verdict de refus. Le site de refus de
         `_consistent_stages` rend désormais `False` pour un appel privé d'un de
-        ses verdicts de seam ; le pinçage de cette réserve est tenu par
-        `tests/test_g1_micro_minimal_contract.py`, qui neutralise
-        `_REQUIRED_CASE_STAGES` et exige un refus, pas un plantage.
+        ses verdicts de seam, et c'est cette absence de plantage que le test du
+        contrat minimal exige.
         """
         records = self._audited_journal(0)
         citations = [r for r in records
