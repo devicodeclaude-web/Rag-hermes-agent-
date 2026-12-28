@@ -13,10 +13,11 @@
 #   bash scripts/runpod_g1.sh stop        # arret du serveur, purge des caches modeles
 #
 # La generation (vLLM) et la campagne G1 ne sont PAS dans ce script : elles
-# exigent une autorisation distincte et leur propre tranche relue. La fraction
-# vLLM par defaut 0.70 ci-dessous ne sert qu'a documenter la repartition VRAM
-# retenue pour une session ulterieure, calculee sur les 44,42 Gio reellement
-# mesures par le recu A40 data/results/bge_m3_human_154_execution_receipt.json.
+# exigent une autorisation distincte et leur propre tranche relue.
+# La fraction vLLM par defaut 0.70 ci-dessous ne sert qu'a documenter la
+# repartition VRAM retenue pour une session ulterieure, calculee sur les
+# 44,42 Gio reellement mesures par le recu A40
+# data/results/bge_m3_human_154_execution_receipt.json.
 set -euo pipefail
 
 : "${RAG_G1_VLLM_MEMORY_FRACTION:=0.70}"

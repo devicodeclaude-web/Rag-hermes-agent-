@@ -53,7 +53,7 @@ class ScriptShape(unittest.TestCase):
         body = SCRIPT.read_text(encoding="utf-8")
         for phase in ("preflight", "qdrant", "deps", "index", "audit", "stop"):
             self.assertRegex(
-                body, rf"^\s*{phase}\)", f"phase {phase!r} annoncée mais non branchée",
+                body, rf"(?m)^\s*{phase}\)", f"phase {phase!r} annoncée mais non branchée",
             )
 
 
