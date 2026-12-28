@@ -44,6 +44,19 @@ class MinimalBoundPath(unittest.TestCase):
         # Un lecteur sans le descripteur original ne certifie pas l'origine du journal.
         self.assertEqual(summarize_private_journal(self.journal)["integrity_state"], "unverified")
 
+    def test_reponse_sans_appel_ne_publie_pas_un_rapport_verifie(self):
+        def fictive_answers(selected, _generator):
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "answered"}
+                for case in selected]}
+        with self.assertRaisesRegex(ValueError, "answer.*generator|journal contradicts"):
+            run_micro_to_private(_micro_cases(), fictive_answers,
+                                 lambda q, e: "réponse [S1]", self.report, 1200,
+                                 journal_path=self.journal)
+        self.assertFalse(self.report.exists())
+        self.assertEqual(summarize_private_journal(self.journal)["execution_state"],
+                         "interrupted")
+
     def test_fenetre_vide_finit_sans_inventer_huit_appels(self):
         self.fixture.query.points = []
         public = self.run_bound()
@@ -205,6 +218,17 @@ class ElementaryJournalForm(unittest.TestCase):
         journal.append({"kind": "run_complete", "generator_call_count": 0,
                         "terminal_status_count": len(IDS),
                         "counts": {"backend_error": len(IDS)}})
+        state = journal.read_written()
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
+    def test_marqueur_answered_sans_appel_n_est_pas_fin_verifiee(self):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "run_complete", "generator_call_count": 0,
+                        "terminal_status_count": len(IDS),
+                        "counts": {"answered": len(IDS)}})
         state = journal.read_written()
         self.assertFalse(state["complete"])
         self.assertEqual(state["execution_state"], "interrupted")

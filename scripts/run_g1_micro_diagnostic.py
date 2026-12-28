@@ -16,7 +16,7 @@ import stat
 import time
 from urllib.error import HTTPError
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 
 from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator, _default_transport
 from scripts.run_g1_structured_window_pilot import write_private_result, _checked_parent_fd
@@ -524,6 +524,8 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
             or type(marker.get("generator_call_count")) is not int
             or not _valid_counts(marker.get("counts"))
             or marker.get("generator_call_count") != len(calls)
+            or cast(dict[str, int], marker["counts"]).get("answered", 0) > sum(
+                call["failed"] is False for call in calls)
             or [r.get("case_id") for r in calls] != list(IDS[:len(calls)])
             or [r.get("call") for r in calls] != list(range(1, len(calls) + 1))
             or [r.get("call") for r in stages] != list(range(1, len(stages) + 1))
@@ -928,6 +930,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     for call in elapsed:
         if call["failed"] and terminal[IDS.index(call["case_id"])]["status"] != "backend_error":
             raise ValueError("micro diagnostic generator failure contradicts the terminal status")
+    successful_cases = {call["case_id"] for call in elapsed if not call["failed"]}
+    if any(row["status"] == "answered" and row["case_id"] not in successful_cases
+           for row in terminal):
+        raise ValueError("micro diagnostic answered status without a successful generator call")
     # The citation stage is observed from the bound report's exact local code;
     # UNKNOWN backend errors are not speculatively assigned to citations.
     records = body.get("answer_records")
