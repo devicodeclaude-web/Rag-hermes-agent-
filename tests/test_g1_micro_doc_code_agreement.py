@@ -27,8 +27,9 @@ cardinalité de ce fichier (le marqueur `terminal_status_count` et la séquence
 d'indices d'appel), mesurés par mutation. Pour le témoin privé d'une citation,
 retirer seulement la boucle de couverture de `_consistent_stages` laisse le
 test vert : le sous-contrôle par appel prend le relais. Ce sous-contrôle est
-épinglé séparément par `tests/test_g1_micro_minimal_contract.py`, qui neutralise
-d'abord la boucle. Les autres contrôles de cardinalité et de cohérence ne sont
+épinglé séparément par `tests/test_g1_micro_minimal_contract.py` : ce test
+retire le verdict du journal, puis neutralise la boucle lors de l'assertion.
+Les autres contrôles de cardinalité et de cohérence ne sont
 pas tous épinglés isolément ; aucune docstring de ce fichier ne doit prétendre
 que ce témoin pince la boucle ou le sous-contrôle.
 
@@ -466,8 +467,8 @@ class JournalCompletenessReallyEnforcesTheFrozenCardinality(unittest.TestCase):
         sans attester aucun site — comme
         `test_permuted_call_case_ids_are_incomplete` plus bas. Le pinçage du
         sous-contrôle par appel est tenu par
-        `tests/test_g1_micro_minimal_contract.py`, qui neutralise la boucle
-        avant de muter le journal.
+        `tests/test_g1_micro_minimal_contract.py`, qui retire le verdict du
+        journal puis neutralise la boucle pendant l'assertion.
 
         Une réserve historique notait que, sous ce relâchement, le noyau levait
         `KeyError` au lieu de rendre un verdict de refus. Le site de refus de
