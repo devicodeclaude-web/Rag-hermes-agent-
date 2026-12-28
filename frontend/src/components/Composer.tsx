@@ -3,7 +3,7 @@ import { IconSend } from './icons';
 import { ScenarioMenu } from './ScenarioMenu';
 import { Button } from './Button';
 import { tokens } from '../design-system/tokens';
-import type { DemoScenario } from '../services/mockConversation';
+import type { DemoScenario } from '../engine/demoTransport';
 
 /**
  * Plafond d'agrandissement : au-delà, la zone de saisie défilerait au lieu de

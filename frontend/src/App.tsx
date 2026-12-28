@@ -9,12 +9,11 @@ import { useEscapeKey } from './accessibility/useEscapeKey';
 import { useAppliedTheme, type ThemePreference } from './hooks/useTheme';
 import { tokens } from './design-system/tokens';
 import type { PresentationLevel } from './engine/presentation';
-import {
-  createMockConversationService,
-  type ConversationAdapter,
-  type DemoReply,
-  type DemoScenario,
-} from './services/mockConversation';
+import type { TurnResult } from './engine/contract';
+import type { EngineTransport } from './engine/fixtures';
+import { createEngineSession } from './engine/session';
+import { createDemoFixtureTransport, type DemoScenario } from './engine/demoTransport';
+import { toViewReply } from './engine/viewModel';
 import './design-system/base.css';
 
 const LOADING_DELAY_MS = tokens.motion.loadingHintMs;
@@ -25,20 +24,19 @@ export type Turn = {
   id: string;
   question: string;
   status: TurnStatus;
-  reply: DemoReply | null;
+  result: TurnResult | null;
   error: string;
+  retryable: boolean;
 };
 
 type Props = {
-  /**
-   * Adaptateur injectable : cette tranche ne parle à aucun backend
-   * (cf. docs/ui/API_CONTRACT.md), et les tests pilotent la temporisation.
-   */
-  service?: ConversationAdapter;
+  /** Transport uniquement simulé dans cette tranche ; jamais un backend. */
+  transport?: EngineTransport;
 };
 
-export function App({ service }: Props = {}) {
-  const adapter = useMemo(() => service ?? createMockConversationService(), [service]);
+export function App({ transport }: Props = {}) {
+  const demo = useMemo(() => createDemoFixtureTransport(), []);
+  const engine = useMemo(() => createEngineSession({ transport: transport ?? demo.transport, mode: 'auto' }), [demo, transport]);
 
   const [screen, setScreen] = useState<ScreenId>('home');
   const [navOpen, setNavOpen] = useState(false);
@@ -74,7 +72,13 @@ export function App({ service }: Props = {}) {
     }
   }, []);
 
-  useEffect(() => clearPending, [clearPending]);
+  useEffect(() => {
+    engine.setIdentity('identite-fictive-locale');
+    return () => {
+      clearPending();
+      engine.setIdentity(null);
+    };
+  }, [clearPending, engine]);
 
   const closeNav = useCallback(() => {
     setNavOpen(false);
@@ -158,7 +162,8 @@ export function App({ service }: Props = {}) {
    * donc, en relançant un tour antérieur, le bouton s'éclairait au survol puis
    * refusait l'action, ce que le design system interdit explicitement.
    */
-  const busy = turns.some((turn) => turn.status === 'waiting' || turn.status === 'loading');
+  const sessionUncertain = turns.some((turn) => turn.status === 'error' && !turn.retryable);
+  const busy = sessionUncertain || turns.some((turn) => turn.status === 'waiting' || turn.status === 'loading');
 
   /** Lance (ou relance) un tour identifié, sans jamais en créer un doublon. */
   async function run(turnId: string, text: string) {
@@ -168,34 +173,30 @@ export function App({ service }: Props = {}) {
     const generationAtStart = generation.current;
     const alive = () => generation.current === generationAtStart && !controller.signal.aborted;
 
-    patchTurn(turnId, { status: 'waiting', reply: null, error: '' });
+    patchTurn(turnId, { status: 'waiting', result: null, error: '', retryable: false });
     const timer = window.setTimeout(() => {
       if (alive()) patchTurn(turnId, { status: 'loading' });
     }, LOADING_DELAY_MS);
     loadingTimer.current = timer;
 
     try {
-      const turnIndex = turns.findIndex((turn) => turn.id === turnId);
-      const result = await adapter.ask({
-        question: text,
-        scenario,
-        turn: turnIndex < 0 ? turns.length : turnIndex,
-        signal: controller.signal,
-      });
+      demo.setScenario(scenario);
+      const outcome = await engine.ask(text);
       if (!alive()) return;
-      patchTurn(turnId, {
-        reply: result,
-        status: result.kind === 'answer' ? 'complete' : 'abstained',
-        error: '',
-      });
-    } catch (reason) {
+      if (outcome.kind === 'turn') {
+        patchTurn(turnId, { result: outcome.turn,
+          status: outcome.turn.outcome.kind === 'answer' ? 'complete' : 'abstained', error: '', retryable: false });
+      } else if (outcome.kind !== 'stale-identity' && outcome.kind !== 'masked') {
+        const uncertain = outcome.kind === 'transport';
+        patchTurn(turnId, { status: 'error', result: null, retryable: !uncertain,
+          error: uncertain
+            ? 'Issue de session incertaine (transport simulé). Aucun rejeu possible ici ; ouvrez une nouvelle discussion.'
+            : `Erreur de démonstration : ${outcome.kind}. Aucun moteur réel sollicité.` });
+      }
+    } catch {
       if (!alive()) return;
-      // Une panne reste une panne : jamais présentée comme une abstention.
-      patchTurn(turnId, {
-        status: 'error',
-        reply: null,
-        error: reason instanceof Error ? reason.message : 'Erreur de démonstration.',
-      });
+      patchTurn(turnId, { status: 'error', result: null, retryable: false,
+        error: 'Erreur de démonstration imprévue. Aucun moteur réel sollicité.' });
     } finally {
       window.clearTimeout(timer);
       if (loadingTimer.current === timer) loadingTimer.current = null;
@@ -205,6 +206,7 @@ export function App({ service }: Props = {}) {
 
   function newDiscussion() {
     clearPending();
+    engine.setIdentity('identite-fictive-locale');
     closeNav();
     setScreen('home');
     setQuestion('');
@@ -225,13 +227,17 @@ export function App({ service }: Props = {}) {
     }
     // React n'a pas encore publié `turns` lors de deux submit dans la même
     // tâche : le ref de la requête est le verrou synchrone de réentrance.
+    if (sessionUncertain) {
+      setHint('Issue incertaine : ouvrez une nouvelle discussion avant d’envoyer.');
+      return;
+    }
     if (busy || pending.current) {
       setHint('Une réponse simulée est en cours : patientez avant d’envoyer.');
       return;
     }
     nextTurnId.current += 1;
     const id = `tour-${nextTurnId.current}`;
-    setTurns((list) => [...list, { id, question: trimmed, status: 'waiting', reply: null, error: '' }]);
+    setTurns((list) => [...list, { id, question: trimmed, status: 'waiting', result: null, error: '', retryable: false }]);
     setQuestion('');
     setHint('');
     setSourcesTurnId(null);
@@ -242,7 +248,11 @@ export function App({ service }: Props = {}) {
   /** Réessai réel : la même question repart, et remplace le tour en échec. */
   function retry(turnId: string) {
     const turn = turns.find((item) => item.id === turnId);
-    if (!turn) return;
+    if (!turn || !turn.retryable) return;
+    if (sessionUncertain) {
+      setHint('Issue incertaine : ouvrez une nouvelle discussion avant de réessayer.');
+      return;
+    }
     if (pending.current) {
       setHint('Une réponse simulée est en cours : patientez avant de réessayer.');
       return;
@@ -272,7 +282,8 @@ export function App({ service }: Props = {}) {
 
   const definition = SCREENS.find((item) => item.id === screen) ?? SCREENS[0]!;
   const sourcesTurn = turns.find((turn) => turn.id === sourcesTurnId) ?? null;
-  const sources = sourcesTurn?.reply?.kind === 'answer' ? sourcesTurn.reply.sources : [];
+  const sourcesReply = sourcesTurn?.result ? toViewReply(sourcesTurn.result, presentationLevel) : null;
+  const sources = sourcesReply?.kind === 'answer' ? sourcesReply.sources : [];
   const sourcesVisible = screen === 'home' && sources.length > 0;
 
   return (
@@ -318,6 +329,7 @@ export function App({ service }: Props = {}) {
           {screen === 'home' ? (
             <HomeScreen
               busy={busy}
+              sessionUncertain={sessionUncertain}
               presentationLevel={presentationLevel}
               onPresentationLevelChange={setPresentationLevel}
               turns={turns}

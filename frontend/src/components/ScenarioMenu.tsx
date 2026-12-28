@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { useEscapeKey } from '../accessibility/useEscapeKey';
 import { IconSliders } from './icons';
 import { Button } from './Button';
-import type { DemoScenario } from '../services/mockConversation';
+import type { DemoScenario } from '../engine/demoTransport';
 
 export const SCENARIO_LABELS: Record<DemoScenario, string> = {
   answer: 'Réponse fictive',
