@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../src/App';
-import { createMockConversationService } from '../../src/services/mockConversation';
+import { createControllableTransport } from '../../src/engine/fixtures';
 
 afterEach(cleanup);
 
@@ -72,27 +72,39 @@ describe('Hermes UI-001', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
     const sourceButton = await screen.findByRole('button', { name: /^Source 1 :/ });
     fireEvent.click(sourceButton);
-    expect(screen.getByRole('complementary', { name: 'Sources de démonstration' }).textContent).toContain('Guide Hermes fictif');
+    expect(screen.getByRole('complementary', { name: 'Sources de démonstration' }).textContent).toContain('document-demo-1');
   });
 
-  it('une nouvelle discussion annule la réponse en cours et efface le tour', async () => {
-    // Latence INJECTÉE à zéro, au lieu d'une attente fixe de 600 ms calée sur
-    // les 480 ms du service réel. Un délai suppose une durée ; ici la réponse
-    // est prête immédiatement, donc si l'annulation ne la retenait pas, elle
-    // s'afficherait. Le CHANGELOG 0.3.0 impute déjà un flottement à ce délai.
-    render(<App service={createMockConversationService(0)} />);
+  it('une nouvelle discussion masque une réponse tardive et efface le tour', async () => {
+    const controlled = createControllableTransport();
+    render(<App transport={controlled.transport} />);
     const poser = (texte: string) => {
       fireEvent.change(screen.getByRole('textbox', { name: 'Votre question' }), { target: { value: texte } });
       fireEvent.click(screen.getByRole('button', { name: 'Envoyer la question' }));
     };
+    const body = (turnIndex: number) => ({
+      conversation_id: 'fixture-annulation', mode: 'auto', turn_index: turnIndex,
+      resolved_mode: 'documents', retrieval_question: null,
+      response: { answer: 'Réponse de démonstration [1].', abstained: false,
+        citations: [{ document_id: 'document-demo-1', chunk_id: 'fragment-demo-1',
+          source_uri: 'https://exemple.test/document-1', quote: 'Extrait fictif.' }] },
+      web_sources: null,
+    });
 
-    // TÉMOIN POSITIF : sans annulation, la réponse arrive bien à l'écran.
+    // TÉMOIN POSITIF : le même transport peut afficher une réponse complète.
     poser('Première question');
+    expect(controlled.calls).toHaveLength(1);
+    controlled.settle(0, { status: 200, body: body(1) });
     await waitFor(() => expect(screen.getByText(/Réponse de démonstration/)).toBeTruthy());
 
     poser('Deuxième question');
+    expect(controlled.calls).toHaveLength(2);
+    expect(controlled.calls[1]!.request.conversationId).toBe('fixture-annulation');
     fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }));
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Conversation vide'));
+    controlled.settle(1, { status: 200, body: body(2) });
+    await waitFor(() => expect(screen.queryByText('Deuxième question')).toBeNull());
     expect(screen.queryByText(/Réponse de démonstration/)).toBeNull();
+    expect(controlled.calls).toHaveLength(2);
   });
 });

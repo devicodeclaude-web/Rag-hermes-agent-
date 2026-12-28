@@ -828,3 +828,42 @@ reste en qualification séparée, sans fusion implicite.
   360 px n'ont pas été ajoutées à cette archive ; ces deux largeurs sont
   vérifiées par les tests navigateur. La note artistique reste une appréciation
   à renouveler par revue humaine des images.
+
+## Convergence frontend #171 — 2026-12-28 — Unification sur fixtures
+
+Depuis le main contenant #170, une unique chaîne fictive produit le rendu :
+corps brut → transport simulé → `createEngineSession` / `parseTurn` →
+`projectTurn` → `toViewReply` → React. L'ancien `mockConversationService`
+et son chemin parallèle ont été retirés après migration des tests de parité.
+Le niveau de lecture reprojette le même tour validé ; il ne demande pas de
+nouvelle réponse. Citations, URI affichée comme texte, abstention sans source,
+reformulation confirmée (y compris `null`), modes et rangs restent distincts.
+Au démontage, l'identité est purgée et le transport en vol invalidé ; aucune
+réponse tardive ne revient dans le fil. Une panne de transport, y compris un
+`AbortError` imprévu, ou un 200 invalide rend la session incertaine et bloque
+l'envoi et le rejeu dans cette conversation. La contre-revue du candidat initial
+a relevé ces deux défauts P2 et des clés de carte en collision pour des
+citations répétant document et fragment : reproduits par tests RED puis corrigés
+sans changement du contrat ni raccordement réel.
+
+Les cas RED ont couvert la projection React, les contenus multisources, le
+nettoyage au démontage, l'URI perdue dans le panneau, l'unicité des identifiants
+de source et l'issue de transport incertaine. Le candidat initial a passé 215
+tests Vitest, génération des jetons, typage et build. Après correction des trois
+réserves de contre-revue, les 19 fichiers de tests unitaires ont passé 218/218
+cas en deux lots (69 + 149), et jetons, typage, build restent verts localement.
+Les nouveaux tests navigateur couvrent un fil de trois tours (dont réponse
+longue multisource), les trois niveaux et les deux thèmes à 320, 360, 390,
+768 et 1280 px : 10/10 verts en local ; la suite navigateur complète a passé
+94/94 scénarios en local. Seize captures locales de la convergence (12 variantes
+du fil et quatre panneaux de sources) ont été produites ; quatre vues du fil et
+les quatre panneaux ont été effectivement ouverts, sans débordement visible sur
+ces images. Le reste n'est pas une revue artistique exhaustive. La CI du SHA
+final doit être vérifiée séparément ; la note artistique 90/100 reste
+circonscrite aux douze captures v0.4.b examinées avant son dernier correctif.
+
+Détails et limites : `docs/ui/CONVERGENCE_171.md`. Aucun HTTP réel, aucune
+modification du moteur RAG, de CORS/CSP/ACL ni des datasets verrouillés. #169
+reste obligatoire avant tout raccordement ; #165 suit les essais Android et
+l'audit humain d'accessibilité. #164 reste une PR de sécurité distincte et
+non fusionnée. Aucune fusion automatique de la présente tranche.

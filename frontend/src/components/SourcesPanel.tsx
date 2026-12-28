@@ -4,10 +4,10 @@ import { useEscapeKey } from '../accessibility/useEscapeKey';
 import { tokens } from '../design-system/tokens';
 import { IconClose } from './icons';
 import { Button } from './Button';
-import type { DemoSource } from '../services/mockConversation';
+import type { ViewSource } from '../engine/viewModel';
 
 type Props = {
-  sources: DemoSource[];
+  sources: ViewSource[];
   /** Source visée par la citation cliquée, mise en évidence à l'ouverture. */
   highlightId: string | null;
   onClose: () => void;
@@ -87,6 +87,7 @@ export function SourcesPanel({ sources, highlightId, onClose }: Props) {
               {item.title}
             </h3>
             <p className="sources__label">{item.label}</p>
+            <p className="sources__label">{item.sourceUri}</p>
             <blockquote>{item.excerpt}</blockquote>
           </article>
         ))}

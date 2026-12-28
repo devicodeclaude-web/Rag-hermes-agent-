@@ -5,7 +5,8 @@ import { Composer } from '../components/Composer';
 import { HermesMark } from '../components/HermesMark';
 import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
 import type { Turn, TurnStatus } from '../App';
-import type { DemoReply, DemoScenario } from '../services/mockConversation';
+import { toViewReply, type ViewReply } from '../engine/viewModel';
+import type { DemoScenario } from '../engine/demoTransport';
 import { PRESENTATION_LEVELS, type PresentationLevel } from '../engine/presentation';
 
 const STATUS_LABEL: Record<TurnStatus, string> = {
@@ -25,6 +26,7 @@ type Props = {
    * divergé, et le bouton promettait une action qu'il refusait ensuite.
    */
   busy: boolean;
+  sessionUncertain: boolean;
   presentationLevel: PresentationLevel;
   onPresentationLevelChange: (level: PresentationLevel) => void;
   turns: Turn[];
@@ -50,22 +52,26 @@ const SUGGESTIONS = [
 ];
 
 function TurnMetadata({ reply, level, onOpenSources }: {
-  reply: DemoReply;
+  reply: ViewReply;
   level: PresentationLevel;
   onOpenSources: (sourceId: string) => void;
 }) {
   const sources = reply.kind === 'answer' ? reply.sources : [];
+  const retrieval = reply.retrieval.kind === 'reformulated' ? reply.retrieval.value
+    : reply.retrieval.kind === 'none' ? 'Aucune reformulation confirmée (fixture).'
+      : 'inconnue';
   if (level === 'essentiel') {
     return (
       <details className="presentation__details">
         <summary>Consulter la question recherchée</summary>
-        <p>{reply.retrievalQuestion ?? 'Question recherchée : inconnue dans cette démonstration.'}</p>
+        <p>{reply.retrieval.kind === 'unknown'
+          ? 'Question recherchée : inconnue dans cette démonstration.' : retrieval}</p>
       </details>
     );
   }
   return (
     <div className="presentation__metadata">
-      <p>Question recherchée fictive : {reply.retrievalQuestion ?? 'inconnue'}</p>
+      <p>Question recherchée fictive : {retrieval}</p>
       <p>Mode résolu fictif : {reply.resolvedMode ?? 'inconnu'}</p>
       {sources.length > 0 && (
         <button className="button button--quiet" type="button" onClick={() => onOpenSources(sources[0]!.id)}>
@@ -79,7 +85,7 @@ function TurnMetadata({ reply, level, onOpenSources }: {
           {sources.length > 0 && (
             <ul aria-label="Provenance fictive">
               {sources.map((source) => (
-                <li key={source.id}>{source.title} · document : {source.documentId ?? 'inconnu'} · fragment : {source.chunkId ?? 'inconnu'}</li>
+                <li key={source.id}>Document : {source.documentId} · fragment : {source.chunkId} · origine : {source.sourceUri}</li>
               ))}
             </ul>
           )}
@@ -91,6 +97,7 @@ function TurnMetadata({ reply, level, onOpenSources }: {
 
 export function HomeScreen({
   busy,
+  sessionUncertain,
   presentationLevel,
   onPresentationLevelChange,
   turns,
@@ -160,7 +167,9 @@ export function HomeScreen({
           {hint || (active ? STATUS_LABEL[active.status] : last ? STATUS_LABEL[last.status] : EMPTY_LABEL)}
         </p>
 
-        {turns.map((turn, index) => (
+        {turns.map((turn, index) => {
+          const reply = turn.result ? toViewReply(turn.result, presentationLevel) : null;
+          return (
           <article
             key={turn.id}
             className="turn"
@@ -179,17 +188,15 @@ export function HomeScreen({
               <div className="failure" role="alert">
                 <p className="failure__tag">Erreur</p>
                 <p className="failure__text">{turn.error}</p>
-                {/*
-                  Deux actions, toutes deux RÉELLEMENT effectives en simulation :
-                  « Réessayer » relance la même question sur le même tour,
-                  « Reformuler » la remet dans le champ et lui rend le focus.
-                  Aucun bouton décoratif : une action qui ne fait rien ment.
-                */}
+                {/* Réessayer n'est offert que si la session n'a pas d'issue incertaine.
+                    Reformuler remet la question dans le champ sans nouvelle requête. */}
                 <p className="failure__actions">
-                  <Button aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
-                    <IconRetry />
-                    <span>Réessayer</span>
-                  </Button>
+                  {turn.retryable && !sessionUncertain && (
+                    <Button aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
+                      <IconRetry />
+                      <span>Réessayer</span>
+                    </Button>
+                  )}
                   <Button variant="quiet" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
                     <IconEdit />
                     <span>Reformuler</span>
@@ -198,10 +205,10 @@ export function HomeScreen({
               </div>
             )}
 
-            {turn.reply?.kind === 'abstention' && (
+            {reply?.kind === 'abstention' && (
               <div className="abstention">
                 <p className="abstention__tag">Abstention</p>
-                <p className="abstention__text">{turn.reply.text}</p>
+                <p className="abstention__text">{reply.text}</p>
                 <p className="abstention__actions">
                   <Button aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
                     <IconEdit />
@@ -211,20 +218,21 @@ export function HomeScreen({
               </div>
             )}
 
-            {turn.reply?.kind === 'answer' && (
+            {reply?.kind === 'answer' && (
               <AnswerBody
-                text={turn.reply.text}
-                sources={turn.reply.sources}
+                text={reply.text}
+                sources={reply.sources}
                 sourcesOpen={openSourcesTurnId === turn.id}
                 onOpenSource={(sourceId) => onOpenSources(turn.id, sourceId)}
               />
             )}
-            {turn.reply && (
-              <TurnMetadata reply={turn.reply} level={presentationLevel}
+            {reply && (
+              <TurnMetadata reply={reply} level={presentationLevel}
                 onOpenSources={(sourceId) => onOpenSources(turn.id, sourceId)} />
             )}
           </article>
-        ))}
+          );
+        })}
       </div>
 
       <Composer

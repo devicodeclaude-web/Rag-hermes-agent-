@@ -76,7 +76,7 @@ export type CloseOutcome =
 
 export type EngineSession = {
   state(): SessionState;
-  setIdentity(handle: string): void;
+  setIdentity(handle: string | null): void;
   setRequestedMode(mode: RequestableMode): void;
   ask(question: string): Promise<AskOutcome>;
   maskTurn(turnId: string): void;
@@ -145,7 +145,7 @@ export function createEngineSession(options: {
     };
   }
 
-  function setIdentity(handle: string): void {
+  function setIdentity(handle: string | null): void {
     // L'ordre compte : invalider AVANT de purger, pour qu'aucune opération ne
     // survive à l'ancienne identité.
     inFlight.forEach((controller) => controller.abort());

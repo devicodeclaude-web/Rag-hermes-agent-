@@ -10,7 +10,7 @@
  * `projectTurn` est une fonction pure : pas de transport, pas d'état, pas
  * d'effet. Aucune nouvelle requête n'est structurellement possible.
  */
-import type { Citation, EngineMode, TurnResult, WebSource } from './contract';
+import type { Citation, EngineMode, RequestableMode, TurnResult, WebSource } from './contract';
 
 export const PRESENTATION_LEVELS = ['essentiel', 'professionnel', 'expert'] as const;
 export type PresentationLevel = (typeof PRESENTATION_LEVELS)[number];
@@ -29,6 +29,8 @@ export type TurnProjection = {
   readonly webSources: readonly WebSource[];
   /** Révélé à partir du niveau Professionnel. */
   readonly resolvedMode: EngineMode | null;
+  /** Révélé au niveau Expert seulement. */
+  readonly requestedMode: RequestableMode | null;
   /** Révélé au niveau Expert seulement. */
   readonly chunkIds: readonly string[];
 };
@@ -53,6 +55,7 @@ export function projectTurn(turn: TurnResult, level: PresentationLevel): TurnPro
     citations,
     webSources,
     resolvedMode: level === 'essentiel' ? null : turn.resolvedMode,
+    requestedMode: level === 'expert' ? turn.requestedMode : null,
     chunkIds: level === 'expert' ? citations.map((citation) => citation.chunkId) : [],
   };
 }

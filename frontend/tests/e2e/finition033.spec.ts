@@ -22,7 +22,8 @@ test('la réponse multilingue emploie les polices locales et isole les passages 
   await expect(arabic).toHaveAttribute('dir', 'rtl');
   await expect(arabic.getByRole('button', { name: /^Source 2 :/ })).toBeVisible();
   await arabic.getByRole('button', { name: /^Source 2 :/ }).click();
-  await expect(page.locator('.sources__card--current')).toContainText('Fixture fictive · césure');
+  await expect(page.locator('.sources__card--current')).toContainText('document-demo-ml-2');
+  await expect(page.locator('.sources__card--current')).toContainText('https://exemple.test/demo/ml/2');
   await page.getByRole('button', { name: 'Fermer les sources' }).click();
   await expect(arabic.getByRole('button', { name: /^Source 2 :/ })).toBeFocused();
   const faces = await page.evaluate(async () => {

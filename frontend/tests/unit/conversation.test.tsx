@@ -1,29 +1,33 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { App } from '../../src/App';
-import type { ConversationAdapter, DemoReply } from '../../src/services/mockConversation';
+import { createControllableTransport, type EngineTransport } from '../../src/engine/fixtures';
 
 afterEach(cleanup);
 
-const TWO_SOURCES: DemoReply = {
-  kind: 'answer',
-  text: 'Premier élément fictif [1], second élément fictif [2].',
-  sources: [
-    { id: 's1', title: 'Document fictif A', excerpt: 'Extrait A.', label: 'Source fictive · aucune recherche réelle' },
-    { id: 's2', title: 'Document fictif B', excerpt: 'Extrait B.', label: 'Source fictive · aucune recherche réelle' },
-  ],
-};
-
-/** Adaptateur immédiat : la temporisation n'est pas le sujet de ces tests. */
-function immediateAdapter(replies: DemoReply[]): ConversationAdapter {
-  let call = 0;
+function twoSourcesBody(turnIndex: number, conversationId = 'fixture-conversation-citations') {
   return {
-    async ask() {
-      const reply = replies[Math.min(call, replies.length - 1)]!;
-      call += 1;
-      return reply;
+    conversation_id: conversationId,
+    mode: 'auto',
+    turn_index: turnIndex,
+    resolved_mode: 'documents',
+    retrieval_question: null,
+    response: {
+      answer: 'Premier élément fictif [1], second élément fictif [2].',
+      abstained: false,
+      citations: [
+        { document_id: 'Document fictif A', chunk_id: 'fragment-A', source_uri: 'https://exemple.test/a', quote: 'Extrait A.' },
+        { document_id: 'Document fictif B', chunk_id: 'fragment-B', source_uri: 'https://exemple.test/b', quote: 'Extrait B.' },
+      ],
     },
+    web_sources: null,
   };
+}
+
+/** Transport local : les corps sont ceux du protocole, pas des DemoReply. */
+function immediateTransport(): EngineTransport {
+  let turnIndex = 0;
+  return async () => ({ status: 200, body: twoSourcesBody(++turnIndex) });
 }
 
 function ask(question: string) {
@@ -33,7 +37,7 @@ function ask(question: string) {
 
 describe('conversation à plusieurs tours', () => {
   it('empile les tours au lieu de remplacer le précédent', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Première question'));
     await waitFor(() => expect(screen.getByText('Première question')).toBeTruthy());
     await act(async () => ask('Deuxième question'));
@@ -42,10 +46,11 @@ describe('conversation à plusieurs tours', () => {
     expect(screen.getByText('Première question')).toBeTruthy();
     expect(document.querySelectorAll('.turn')).toHaveLength(2);
     expect(screen.getAllByRole('article')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Source 1 : Document fictif A' })).toHaveLength(2);
   });
 
   it('numérote les tours pour un lecteur d’écran', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Première question'));
     await act(async () => ask('Deuxième question'));
     await waitFor(() => expect(screen.getByRole('article', { name: 'Échange 2 sur 2' })).toBeTruthy());
@@ -53,7 +58,7 @@ describe('conversation à plusieurs tours', () => {
   });
 
   it('« Nouvelle discussion » vide réellement le fil', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Première question'));
     await waitFor(() => expect(document.querySelectorAll('.turn')).toHaveLength(1));
     fireEvent.click(screen.getByRole('button', { name: /Nouvelle discussion/ }));
@@ -64,7 +69,7 @@ describe('conversation à plusieurs tours', () => {
 
 describe('citations intégrées au texte', () => {
   it('rend chaque marqueur [n] comme un bouton qui ouvre la source correspondante', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Question'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Source 1 : Document fictif A' })).toBeTruthy());
 
@@ -75,10 +80,27 @@ describe('citations intégrées au texte', () => {
     const panel = screen.getByRole('complementary', { name: 'Sources de démonstration' });
     expect(within(panel).getByText('Document fictif B')).toBeTruthy();
     expect(within(panel).getByText('Document fictif A')).toBeTruthy();
+    expect(within(panel).getByText('Extrait B.')).toBeTruthy();
+    expect(within(panel).getByText('https://exemple.test/b')).toBeTruthy();
+  });
+
+  it('cible uniquement la seconde carte même si document et fragment se répètent', async () => {
+    const body = twoSourcesBody(1);
+    body.response.citations[1]!.document_id = body.response.citations[0]!.document_id;
+    body.response.citations[1]!.chunk_id = body.response.citations[0]!.chunk_id;
+    render(<App transport={async () => ({ status: 200, body })} />);
+    await act(async () => ask('Deux citations du même passage'));
+    const citations = await screen.findAllByRole('button', { name: 'Source 2 : Document fictif A' });
+    expect(citations).toHaveLength(1);
+    fireEvent.click(citations[0]!);
+    const panel = screen.getByRole('complementary', { name: 'Sources de démonstration' });
+    expect(within(panel).getAllByText('Document fictif A')).toHaveLength(2);
+    expect(panel.querySelectorAll('.sources__card--current')).toHaveLength(1);
+    expect(panel.querySelector('.sources__card--current blockquote')?.textContent).toBe('Extrait B.');
   });
 
   it('ne laisse aucun marqueur brut dans le texte rendu', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Question'));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Source 1 : Document fictif A' })).toBeTruthy());
     const answer = document.querySelector('.answer__body')!;
@@ -87,7 +109,7 @@ describe('citations intégrées au texte', () => {
   });
 
   it('rend le focus à la citation qui a ouvert le panneau', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Question'));
     const citation = await screen.findByRole('button', { name: 'Source 1 : Document fictif A' });
     citation.focus();
@@ -99,38 +121,32 @@ describe('citations intégrées au texte', () => {
 });
 
 describe('états de récupération honnêtes', () => {
-  it('propose de réessayer après une erreur, et le réessai fonctionne vraiment', async () => {
-    let fail = true;
-    const adapter: ConversationAdapter = {
-      async ask() {
-        if (fail) {
-          fail = false;
-          throw new Error('Erreur de démonstration : service injoignable.');
-        }
-        return TWO_SOURCES;
-      },
-    };
-    render(<App service={adapter} />);
-    await act(async () => ask('Question en panne'));
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+  it('distingue la panne de génération de l’abstention et relance sur le même tour', async () => {
+    const controlled = createControllableTransport();
+    render(<App transport={controlled.transport} />);
+    ask('Question en panne');
+    expect(controlled.calls).toHaveLength(1);
+    await act(async () => controlled.settle(0, { status: 502, body: { error: 'generation_failed' } }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.queryByText(/Abstention de démonstration/)).toBeNull();
 
-    const retry = screen.getByRole('button', { name: 'Réessayer cette question' });
-    await act(async () => {
-      fireEvent.click(retry);
-    });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' })));
+    expect(controlled.calls).toHaveLength(2);
+    expect(controlled.calls[1]!.request.question).toBe('Question en panne');
+    await act(async () => controlled.settle(1, { status: 200, body: twoSourcesBody(1) }));
     await waitFor(() => expect(screen.getByText(/Premier élément fictif/)).toBeTruthy());
     expect(screen.queryByRole('alert')).toBeNull();
-    // Le réessai remplace le tour en échec : il n'en crée pas un second.
     expect(document.querySelectorAll('.turn')).toHaveLength(1);
   });
 
   it('propose de reformuler après une abstention, et le champ reprend le focus', async () => {
-    const abstention: DemoReply = {
-      kind: 'abstention',
-      text: 'Abstention de démonstration : aucune source réelle n’a été consultée.',
-      sources: [],
-    };
-    render(<App service={immediateAdapter([abstention])} />);
+    const transport: EngineTransport = async () => ({ status: 200, body: {
+      conversation_id: 'fixture-abstention', mode: 'auto', turn_index: 1,
+      resolved_mode: 'documents', retrieval_question: null,
+      response: { answer: 'Abstention de démonstration : aucune source réelle n’a été consultée.', abstained: true, citations: [] },
+      web_sources: null,
+    } });
+    render(<App transport={transport} />);
     await act(async () => ask('Question sans preuve'));
     await waitFor(() => expect(screen.getByText(/Abstention de démonstration/)).toBeTruthy());
 
@@ -144,7 +160,7 @@ describe('états de récupération honnêtes', () => {
   });
 
   it('n’offre aucune action décorative sur une réponse aboutie', async () => {
-    render(<App service={immediateAdapter([TWO_SOURCES])} />);
+    render(<App transport={immediateTransport()} />);
     await act(async () => ask('Question'));
     await waitFor(() => expect(screen.getByText(/Premier élément fictif/)).toBeTruthy());
     expect(screen.queryByRole('button', { name: 'Réessayer cette question' })).toBeNull();

@@ -60,18 +60,18 @@ test('citations, reformulation et clavier restent fonctionnels au changement de 
   await expect(page.getByRole('textbox', { name: 'Votre question' })).toBeFocused();
 });
 
-test('abstention : niveaux consultables, inconnus explicites et aucune fausse source', async ({ page }) => {
+test('abstention : niveaux consultables, modes confirmés et aucune fausse source', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 844 });
   await page.goto('/');
   await setScenario(page, 'abstention');
   await ask(page, 'Question sans passage');
   await expect(page.locator('.turn .abstention')).toHaveCount(1);
   await page.getByText('Consulter la question recherchée').click();
-  await expect(page.getByText('Question recherchée : inconnue dans cette démonstration.')).toBeVisible();
+  await expect(page.getByText('Aucune reformulation confirmée (fixture).')).toBeVisible();
   await page.getByRole('radio', { name: 'Professionnel' }).check();
-  await expect(page.getByText('Mode résolu fictif : inconnu')).toBeVisible();
+  await expect(page.getByText('Mode résolu fictif : documents')).toBeVisible();
   await page.getByRole('radio', { name: 'Expert' }).check();
-  await expect(page.getByText('Mode demandé fictif : inconnu')).toBeVisible();
+  await expect(page.getByText('Mode demandé fictif : auto')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sources documentaires de démonstration' })).toHaveCount(0);
   await expect(page.locator('.turn .citation')).toHaveCount(0);
   await page.getByRole('button', { name: 'Reformuler cette question' }).click();

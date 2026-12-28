@@ -1,5 +1,5 @@
 import { HermesMark } from './HermesMark';
-import type { DemoSource } from '../services/mockConversation';
+import type { ViewSource } from '../engine/viewModel';
 
 /**
  * Découpe un texte de fixture en segments de texte et en marqueurs de citation.
@@ -29,7 +29,7 @@ export function parseAnswer(text: string): AnswerSegment[] {
 
 type Props = {
   text: string;
-  sources: DemoSource[];
+  sources: ViewSource[];
   onOpenSource: (sourceId: string) => void;
   sourcesOpen: boolean;
 };

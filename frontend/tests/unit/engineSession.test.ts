@@ -64,6 +64,19 @@ describe('identité', () => {
     expect(transport.calls[0]!.signal.aborted).toBe(true);
   });
 
+  it('efface toute identité et invalide le transport au démontage', async () => {
+    const { transport, session } = sessionDeFixture();
+    const enVol = session.ask('Question 1');
+    session.setIdentity(null);
+    expect(transport.calls[0]!.signal.aborted).toBe(true);
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    expect(await enVol).toEqual({ kind: 'stale-identity' });
+    expect(session.state().hasIdentity).toBe(false);
+    expect(session.state().contexts[0]!.turns).toHaveLength(0);
+    expect(await session.ask('Autre question')).toEqual({ kind: 'no-identity' });
+    expect(transport.calls).toHaveLength(1);
+  });
+
   it('ne laisse pas un lecteur modifier les résultats imbriqués dans state()', async () => {
     const { transport, session } = sessionDeFixture();
     const enVol = session.ask('Question 1');
@@ -404,6 +417,17 @@ describe('niveaux de présentation — ADR-05', () => {
     projections.forEach((projection) => {
       expect(projection.answer).toBe(tour.outcome.kind === 'answer' ? tour.outcome.text : '');
     });
+  });
+
+  it('révèle le mode demandé seulement à Expert, depuis le tour validé', async () => {
+    const { transport, session } = sessionDeFixture();
+    const pending = session.ask('Question de fixture');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await pending;
+    const turn = session.state().contexts[0]!.turns[0]!.result!;
+    expect(projectTurn(turn, 'essentiel').requestedMode).toBeNull();
+    expect(projectTurn(turn, 'professionnel').requestedMode).toBeNull();
+    expect(projectTurn(turn, 'expert').requestedMode).toBe('documents');
   });
 
   it('rend la reformulation consultable dans les trois niveaux', async () => {
