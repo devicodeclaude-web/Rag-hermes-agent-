@@ -884,3 +884,15 @@ L'incompatibilité possible entre l'actuelle CSP et les assets React est un
 verrou de sécurité à résoudre en v0.4.d, non un contournement autorisé.
 #164 et #165 restent distincts ; 90/100 concerne les anciennes captures.
 Rapport documentaire à valider avant toute implémentation ou fusion.
+
+## #169-C — 2026-12-28 — Prévol documentaire, sans exécution
+
+Après fusion contrôlée de #173 sur `main` (`23c042d8eb696fd5af37dc537400f4a7e8b9f417`),
+`docs/ui/169C_PREVOL.md` propose les conditions de banc CPU isolé : corpus
+synthétique, dépendances non activées, frontières inter/intra-tenant, injections
+de perte et de réponse altérée, preuves serveur/client séparées, reçus expurgés,
+arrêt et nettoyage. Un reçu d'essai ne devient pas un reçu d'opération serveur.
+Ce document n'exécute aucun scénario et n'autorise ni serveur réel, ni HTTP
+navigateur, ni modification du moteur, CORS/CSP/ACL, GPU ou campagne G1.
+La livraison React/CSP fait l'objet d'une étude séparée ; #164 n'est pas fusionnée.
+Toute création du banc et toute exécution demandent un accord ultérieur distinct.
