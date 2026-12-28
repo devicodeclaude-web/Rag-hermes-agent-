@@ -145,7 +145,9 @@ class PrivateReportCompletenessTests(_PrivateDir):
 
     @staticmethod
     def _never_calls_generator(selected, _bounded):
-        return {"terminal_statuses": [{"case_id": case["case_id"], "status": "answered"}
+        # Exhausted windows can finish with backend_error and no generator call;
+        # an answered status without a call is now rejected before publication.
+        return {"terminal_statuses": [{"case_id": case["case_id"], "status": "backend_error"}
                                       for case in selected]}
 
     def test_private_report_does_not_claim_completeness_without_any_call(self):

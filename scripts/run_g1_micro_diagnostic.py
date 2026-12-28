@@ -16,7 +16,7 @@ import stat
 import time
 from urllib.error import HTTPError
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence, cast
 
 from rag_hermes.generator import GenerationError, OpenAICompatibleGenerator, _default_transport
 from scripts.run_g1_structured_window_pilot import write_private_result, _checked_parent_fd
@@ -511,6 +511,12 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
     marker = records[-1]
     calls = [r for r in records if r.get("kind") == "call"]
     stages = [r for r in records if r.get("kind") == "stage"]
+    # Validate untrusted identities before building a set or testing membership:
+    # JSON arrays/objects are unhashable, but must be an interrupted journal.
+    if any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
+           for r in calls + stages):
+        return False
+    called_cases = {r["case_id"] for r in calls}
     if (marker.get("kind") != "run_complete"
             or any(r.get("kind") == "run_complete" for r in records[:-1])
             or type(marker.get("terminal_status_count")) is not int
@@ -518,10 +524,17 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
             or type(marker.get("generator_call_count")) is not int
             or not _valid_counts(marker.get("counts"))
             or marker.get("generator_call_count") != len(calls)
+            or cast(dict[str, int], marker["counts"]).get("answered", 0) > sum(
+                call["failed"] is False for call in calls)
             or [r.get("case_id") for r in calls] != list(IDS[:len(calls)])
             or [r.get("call") for r in calls] != list(range(1, len(calls) + 1))
             or [r.get("call") for r in stages] != list(range(1, len(stages) + 1))
-            or any(type(r.get("case_id")) is not str or r["case_id"] not in IDS
+            # No generator seam verdict without its call. A window that never
+            # reached generation may still report citations=not_applicable.
+            or any(r.get("stage") in _SEAM_STAGES
+                   and r.get("case_id") not in called_cases
+                   and (r.get("stage") != "citations"
+                        or r.get("status") != "not_applicable")
                    for r in stages)):
         return False
     verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}
@@ -917,6 +930,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
     for call in elapsed:
         if call["failed"] and terminal[IDS.index(call["case_id"])]["status"] != "backend_error":
             raise ValueError("micro diagnostic generator failure contradicts the terminal status")
+    successful_cases = {call["case_id"] for call in elapsed if not call["failed"]}
+    if any(row["status"] == "answered" and row["case_id"] not in successful_cases
+           for row in terminal):
+        raise ValueError("micro diagnostic answered status without a successful generator call")
     # The citation stage is observed from the bound report's exact local code;
     # UNKNOWN backend errors are not speculatively assigned to citations.
     records = body.get("answer_records")
@@ -942,6 +959,8 @@ def run_micro(cases: Sequence[Mapping[str, object]],
         for case, row, record in zip(selected, terminal, records):
             if type(record) is not dict or record.get("case_id") != case["case_id"]:
                 raise ValueError("micro diagnostic answer records are not aligned")
+            if "status" in record and record["status"] != row["status"]:
+                raise ValueError("micro diagnostic answer records contradict terminal status")
             if (type(record.get("failure_code")) is str
                     and record["failure_code"] in citation_codes
                     and row["status"] != "backend_error"):

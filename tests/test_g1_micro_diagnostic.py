@@ -212,12 +212,13 @@ class BoundAuditedMicroPathTests(unittest.TestCase):
             return {"terminal_statuses": [{"case_id": case["case_id"],
                                            "status": "answered"} for case in selected]}
 
-        result = run_micro(cases, execute, lambda question, evidence: "ok [S1]", 1200,
-                           journal=journal)
-        self.assertEqual(result["public"]["generator_call_count"], 0)
+        with self.assertRaisesRegex(ValueError, "answered status without a successful generator call"):
+            run_micro(cases, execute, lambda question, evidence: "ok [S1]", 1200,
+                      journal=journal)
         state = read_private_journal(path)
         self.assertEqual(state["call_case_ids"], [])
         self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
         self.assertFalse(summarize_private_journal(path)["complete"])
 
     def private_journal(self):
