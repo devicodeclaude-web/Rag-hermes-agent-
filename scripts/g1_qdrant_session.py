@@ -319,14 +319,34 @@ def start_server(workdir: Path, name: str, binary: Path, *,
                  "binary": str(binary), "ports": list(chosen)}
         fd = os.open(state_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         created_state = True
-        with os.fdopen(fd, "w", encoding="utf-8") as target:
-            json.dump(state, target, sort_keys=True)
-            # Dès que l'identité est écrite, elle fait foi : un échec ultérieur
-            # (fsync EIO, erreur de fermeture) ne doit plus tuer le serveur
-            # qu'elle décrit, sinon l'état survit en MENTANT sur un PID mort.
-            state_committed = True
-            target.flush()
-            os.fsync(target.fileno())
+        # `json.dump` n'ecrit QUE dans le tampon Python : un flush ou un close
+        # en echec, ou une ecriture courte, laissent un fichier vide ou tronque.
+        # On capture l'echec SANS conclure, puis on RELIT le disque : une
+        # identite en memoire tampon n'est pas une identite enregistree.
+        write_error: BaseException | None = None
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as target:
+                json.dump(state, target, sort_keys=True)
+                target.flush()
+                os.fsync(target.fileno())
+        except (OSError, ValueError) as exc:
+            write_error = exc
+        # SEULE AUTORITÉ : ce qui est relisible sur disque.
+        state_committed = _valid_state(root, name)
+        if state_committed and _load_state(root, name) != state:
+            state_committed = False  # relu mais different de ce qu'on a voulu écrire
+        if not state_committed:
+            raise ValueError(
+                f"identité non relisible sur disque après écriture ({state_path}) : "
+                "le serveur ne sera pas laissé sans enregistrement exploitable"
+            ) from write_error
+        if write_error is not None:
+            # Identité durable MAIS écriture signalée en échec : le serveur
+            # tourne et reste pilotable par `stop` ; ne jamais le tuer ici.
+            raise ValueError(
+                f"identité enregistrée et relisible, mais l'écriture a signalé "
+                f"une erreur ({write_error!r}) : vérifier le stockage du pod"
+            ) from write_error
         return state
     except BaseException:
         # 1) Le diagnostic D'ABORD : un raise secondaire (PID increvable) ne doit

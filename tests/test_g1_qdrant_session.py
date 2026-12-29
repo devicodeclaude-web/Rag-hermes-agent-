@@ -215,6 +215,52 @@ class QdrantSessionSafety(unittest.TestCase):
             "http.server.HTTPServer(('127.0.0.1',port),H).serve_forever()\n"
         )
 
+    @staticmethod
+    def _breaking_state_write(kind: str):
+        """Casse UNIQUEMENT l'écriture de l'état (mode 'w'), pas le journal."""
+        from unittest.mock import patch
+        real = os.fdopen
+
+        def only_state(fd, *a, **kw):
+            handle = real(fd, *a, **kw)
+            if a and a[0] == "w":
+                if kind == "partial":
+                    original = handle.write
+                    handle.write = lambda text: original(text[:20])
+                elif kind == "flush":
+                    def boom():
+                        raise OSError(5, "I/O error on flush")
+                    handle.flush = boom
+            return handle
+        return patch.object(session.os, "fdopen", only_state)
+
+    def test_a_buffered_write_is_never_taken_for_a_durable_identity(self):
+        """`json.dump` n'écrit que dans le tampon : le disque fait seul foi.
+
+        Sans relecture, un `flush` en échec ou une écriture courte laissaient
+        `start_server` RETOURNER UN SUCCÈS avec un état illisible : le serveur
+        tournait et `stop` ne pouvait plus jamais l'arrêter.
+        """
+        from unittest.mock import patch
+        for kind in ("partial", "flush"):
+            with self.subTest(kind=kind), \
+                 tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+                root = Path(tmp)
+                code = root / "server.py"
+                code.write_text(self._listening_server_source(), encoding="utf-8")
+                with self._proc_readable(), \
+                     patch.object(session, "_owns_listener", return_value=True), \
+                     self._breaking_state_write(kind):
+                    with self.assertRaisesRegex(ValueError, "non relisible sur disque"):
+                        session.start_server(root, "main", Path(sys.executable),
+                                             args=(str(code),),
+                                             ports=self._free_ports(), timeout=15)
+                sess = root / "rag-g1-session"
+                # Aucun état trompeur, aucun répertoire bloquant : reprise possible.
+                self.assertFalse((sess / "main.json").exists())
+                self.assertFalse((sess / "main").exists())
+                self.assertFalse((sess / "main.log").exists())
+
     def test_a_partial_state_write_does_not_wedge_the_session(self):
         """P1 : un état de 0 octet écrit par CE run doit être nettoyé par lui."""
         from unittest.mock import patch
@@ -226,7 +272,7 @@ class QdrantSessionSafety(unittest.TestCase):
                  patch.object(session, "_owns_listener", return_value=True), \
                  patch.object(session.json, "dump",
                               side_effect=OSError(28, "No space left on device")):
-                with self.assertRaises(OSError):
+                with self.assertRaisesRegex(ValueError, "non relisible sur disque"):
                     session.start_server(root, "main", Path(sys.executable),
                                          args=(str(code),),
                                          ports=self._free_ports(), timeout=15)
@@ -247,7 +293,7 @@ class QdrantSessionSafety(unittest.TestCase):
                  patch.object(session, "_owns_listener", return_value=True), \
                  patch.object(session.os, "fsync",
                               side_effect=OSError(5, "I/O error")):
-                with self.assertRaises(OSError):
+                with self.assertRaisesRegex(ValueError, "enregistrée et relisible"):
                     session.start_server(root, "main", Path(sys.executable),
                                          args=(str(code),),
                                          ports=self._free_ports(), timeout=15)
