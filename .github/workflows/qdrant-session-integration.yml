@@ -1,0 +1,106 @@
+name: Qdrant session integration (CPU, x86_64)
+
+# Banc d'INTEGRATION REELLE du gestionnaire de session Qdrant.
+#
+# Pourquoi un job SEPARE du job `lock-install` :
+#   * les services d'un job GitHub Actions ne sont PAS disponibles dans un
+#     autre job (machines distinctes) : ce banc demarre donc son PROPRE Qdrant
+#     et ne presume rien des instances 6333/6336 du job de verrous ;
+#   * il exerce `scripts/g1_qdrant_session.py` SANS AUCUN DOUBLE, ce qui exige
+#     un /proc complet (liaison socket<->PID) — impossible sur l'hote de
+#     developpement ARM/PRoot ou /proc/net/tcp est EACCES.
+#
+# BLOQUANT des le premier tour : aucun `continue-on-error`. Un FAIL, un
+# BLOCKED, un test non execute ou une preuve manquante font echouer le job,
+# donc empechent l'approbation de fusion de #178.
+#
+# Ce banc valide l'INFRASTRUCTURE, pas la qualite semantique d'un modele :
+# 154 points synthetiques deterministes de dimension 1024, metrique Cosine,
+# aucun chargement BGE-M3, aucun GPU, aucune donnee G1 reelle.
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  qdrant-session-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # Meme version et meme empreinte que le job de verrous : une integration
+      # contre un autre binaire ne prouverait rien sur la cible.
+      QDRANT_VERSION: "1.19.0"
+      QDRANT_ARCHIVE_SHA256: 9ec667456443463eee390e43cd36988af6b730c6db807b4e39f57c303d0264a3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install hash-verified Qdrant 1.19.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://github.com/qdrant/qdrant/releases/download/v${QDRANT_VERSION}/qdrant-x86_64-unknown-linux-musl.tar.gz"
+          curl -fL "$url" -o /tmp/qdrant-integration.tar.gz
+          printf '%s  %s\n' "$QDRANT_ARCHIVE_SHA256" /tmp/qdrant-integration.tar.gz | sha256sum -c -
+          mkdir -p /tmp/qdrant-integration-bin
+          tar -xzf /tmp/qdrant-integration.tar.gz -C /tmp/qdrant-integration-bin
+          /tmp/qdrant-integration-bin/qdrant --version
+
+      - name: Record /proc preconditions
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Trace explicite : sur l'hote de developpement ces deux lectures
+          # echouent, et le banc rend alors BLOCKED au lieu de PASS.
+          echo "/proc/net/tcp lisible : $(head -c 1 /proc/net/tcp >/dev/null 2>&1 && echo oui || echo NON)"
+          echo "/proc/self/stat      : $(test -f /proc/self/stat && echo present || echo ABSENT)"
+          echo "hidepid              : $(mount | grep -c 'hidepid' || true)"
+
+      - name: Real Qdrant session integration (no doubles)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python scripts/integration_g1_qdrant_session.py \
+            --qdrant-binary /tmp/qdrant-integration-bin/qdrant \
+            2>&1 | tee /tmp/integration-evidence.txt
+          # `set -o pipefail` fait echouer l'etape si le banc sort non nul,
+          # y compris sur BLOCKED : un verdict non prononcable est un echec.
+
+      - name: Assert the verdict is a real PASS
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Garde anti-faux-vert : le job ne peut pas passer sans la preuve
+          # textuelle des dix proprietes observees.
+          grep -q "VERDICT : PASS" /tmp/integration-evidence.txt
+          for required in \
+            "1. démarrage réel" \
+            "2. identité PID/starttime" \
+            "3. liaison socket/PID" \
+            "4. ports HTTP/gRPC" \
+            "5. contrats healthz" \
+            "6. refus collection ET alias préexistants" \
+            "7. coexistence main+audit" \
+            "8. arrêt contrôlé" \
+            "9. 154 points" \
+            "10. aucune interférence"; do
+            grep -q "$required" /tmp/integration-evidence.txt \
+              || { echo "preuve manquante : $required"; exit 1; }
+          done
+          echo "dix proprietes observees et tracees."
+
+      - name: Upload integration evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qdrant-session-integration-evidence
+          path: /tmp/integration-evidence.txt
+          if-no-files-found: warn
