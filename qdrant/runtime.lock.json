@@ -4,6 +4,17 @@
     "server_commit": "74f3e85b9473c62560006c043e13737ce6b48412",
     "architecture": "aarch64-unknown-linux-musl",
     "download_url": "https://github.com/qdrant/qdrant/releases/download/v1.19.0/qdrant-aarch64-unknown-linux-musl.tar.gz",
-    "archive_sha256": "8986afbbff9ac32d6e2dbe5cabec80565f613f777126096a461ba066573d3245"
+    "archive_sha256": "8986afbbff9ac32d6e2dbe5cabec80565f613f777126096a461ba066573d3245",
+    "archives": {
+      "aarch64-unknown-linux-musl": {
+        "url": "https://github.com/qdrant/qdrant/releases/download/v1.19.0/qdrant-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "8986afbbff9ac32d6e2dbe5cabec80565f613f777126096a461ba066573d3245"
+      },
+      "x86_64-unknown-linux-musl": {
+        "url": "https://github.com/qdrant/qdrant/releases/download/v1.19.0/qdrant-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "9ec667456443463eee390e43cd36988af6b730c6db807b4e39f57c303d0264a3"
+      }
+    },
+    "note": "Les clés à plat décrivent l'architecture de cet hôte d'audit (aarch64) et restent lues telles quelles par scripts/capture_evidence.py. Le bloc archives épingle chaque archive publiée de la même version ; l'empreinte x86_64 est celle déclarée par l'API GitHub pour l'asset de la release v1.19.0 et doit être revérifiée sur le pod avant extraction."
   }
 }
