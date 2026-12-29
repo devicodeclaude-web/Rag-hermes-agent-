@@ -7,7 +7,9 @@ compte ou une modification concurrente après contrôle reste hors du contrat.
 
 POLITIQUE D'ENVIRONNEMENT : toute variable héritée `QDRANT_*` est ÉCARTÉE, afin
 qu'un stockage ou un mode cluster hérité ne puisse pas détourner l'isolation.
-Cela inclut délibérément `QDRANT__SERVICE__API_KEY` et `READ_ONLY_API_KEY` : le
+Cela inclut délibérément `QDRANT__SERVICE__API_KEY` et
+`QDRANT__SERVICE__READ_ONLY_API_KEY` (le filtre porte sur le préfixe `QDRANT_` :
+une variable nommée `READ_ONLY_API_KEY` sans ce préfixe N'EST PAS écartée) : le
 serveur de session est donc SANS authentification, borné au loopback. Sur un pod
 dont le loopback est partagé par tous les processus, ce n'est pas une barrière
 d'isolation. Les noms des clés écartées sont journalisés sur stderr (jamais leur
@@ -266,6 +268,8 @@ def start_server(workdir: Path, name: str, binary: Path, *,
     child = None
     created_dir = False
     created_log = False
+    created_state = False
+    state_committed = False
     try:
         # mkdir et journal DANS le try : sinon un SIGKILL entre les deux laisse
         # des artefacts qui bloquent toute tentative suivante par [Errno 17].
@@ -277,8 +281,9 @@ def start_server(workdir: Path, name: str, binary: Path, *,
             raise ValueError(
                 f"{server_dir} existe deja : un run precedent a laisse un storage "
                 "ou des artefacts. Il est CONSERVÉ intact. Inspecter son contenu, "
-                "puis soit le transférer, soit le supprimer explicitement à la main "
-                "avant de relancer cette phase."
+                f"puis soit le transférer, soit supprimer explicitement à la main "
+                f"CE répertoire ET son journal voisin ({log_path}) avant de "
+                "relancer cette phase."
             ) from exc
         created_dir = True
         log_fd = os.open(log_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -313,15 +318,20 @@ def start_server(workdir: Path, name: str, binary: Path, *,
         state = {"pid": child.pid, "start_ticks": ticks,
                  "binary": str(binary), "ports": list(chosen)}
         fd = os.open(state_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        created_state = True
         with os.fdopen(fd, "w", encoding="utf-8") as target:
             json.dump(state, target, sort_keys=True)
+            # Dès que l'identité est écrite, elle fait foi : un échec ultérieur
+            # (fsync EIO, erreur de fermeture) ne doit plus tuer le serveur
+            # qu'elle décrit, sinon l'état survit en MENTANT sur un PID mort.
+            state_committed = True
             target.flush()
             os.fsync(target.fileno())
         return state
     except BaseException:
         # 1) Le diagnostic D'ABORD : un raise secondaire (PID increvable) ne doit
         #    jamais priver l'opérateur du journal, c'est son seul indice sur pod.
-        if created_log and not _valid_state(root, name):
+        if created_log and not state_committed:
             if child is not None:
                 # Récolter l'enfant avant de lire : tant qu'il n'est pas attendu,
                 # ses dernières écritures peuvent ne pas être visibles.
@@ -332,8 +342,11 @@ def start_server(workdir: Path, name: str, binary: Path, *,
             for line in _log_tail(log_path):
                 print(f"!! qdrant[{name}] {line}", file=sys.stderr)
         # 2) L'arrêt de l'enfant ensuite, avec son éventuel refus terminal.
+        #    SAUF si son identité est déjà enregistrée : le serveur tourne et
+        #    `stop` saura l'arrêter proprement ; le tuer ici laisserait un état
+        #    valide désignant un PID mort, donc une session bloquée à jamais.
         kill_failure = None
-        if child is not None and child.poll() is None:
+        if child is not None and child.poll() is None and not state_committed:
             # Un enfant non récolté ne peut pas avoir réutilisé son PID. Même si
             # /proc/stat échoue, l'objet Popen référence cet enfant précis.
             child.terminate()
@@ -345,10 +358,19 @@ def start_server(workdir: Path, name: str, binary: Path, *,
                     child.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     kill_failure = child.pid
+        if state_committed:
+            print(f"!! qdrant[{name}] le serveur tourne et son identité est "
+                  f"ENREGISTRÉE ({state_path}) malgré l'erreur ci-dessous : "
+                  f"l'arrêter avec `g1_qdrant_session.py stop`, ne pas le tuer "
+                  f"à la main.", file=sys.stderr)
         # 3) Nettoyage borné à CE QUE CE RUN A CRÉÉ. Jamais un storage
         #    préexistant : ce serait détruire l'index G1. Et jamais tant qu'un
         #    processus survit avec ces fichiers ouverts.
-        if not _valid_state(root, name) and kill_failure is None:
+        if not state_committed and kill_failure is None:
+            # L'état partiel vient de CE run : le laisser bloquerait toute
+            # reprise avec « état illisible » sur un enfant déjà récolté.
+            if created_state:
+                state_path.unlink(missing_ok=True)
             if created_dir:
                 shutil.rmtree(server_dir, ignore_errors=True)
             if created_log:
@@ -365,6 +387,15 @@ def verify_server(workdir: Path, name: str, *, ports: Ports | None = None) -> di
     root = _session_root(workdir, create=False)
     state = _identity(root, name, ports)
     chosen = ports or PORTS[name]
+    # Même précondition que `start` : sans /proc/net/tcp, la détention des
+    # sockets est INDÉCIDABLE. L'omettre ici faisait accuser un serveur sain de
+    # « ports non détenus » juste avant l'ingestion irréversible.
+    if not _proc_net_tcp_readable():
+        raise ValueError(
+            "/proc/net/tcp illisible : la détention des ports par le processus "
+            "de session ne peut pas être prouvée sur cet hôte. Ce n'est PAS un "
+            "vol de port ; c'est une vérification impossible ici."
+        )
     if (not _owns_listener(state["pid"], chosen.http)
             or not _owns_listener(state["pid"], chosen.grpc)):
         raise ValueError("ports Qdrant non détenus par le processus de session")
@@ -474,7 +505,9 @@ def main(argv: list[str]) -> int:
                     else:
                         print(f">> Qdrant {name} arrêté (PID de cette session seulement)")
             except BaseException:
-                # Ctrl-C ne doit pas sortir en laissant « main » jamais tenté.
+                # Ctrl-C est SIGNALÉ puis relancé : « main » n'est pas tenté
+                # ensuite. L'avertissement nomme donc ce qui reste à faire.
+
                 print("!! arrêt interrompu : vérifier les deux instances à la main",
                       file=sys.stderr)
                 raise

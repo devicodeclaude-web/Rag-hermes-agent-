@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import signal
 import socket
 import subprocess
 import sys
@@ -45,9 +46,19 @@ class QdrantSessionSafety(unittest.TestCase):
         body = SCRIPT.read_text(encoding="utf-8")
         stop = body[body.index("phase_stop()"):body.index("\nmain()")]
         reminder = stop.index("continue de facturer")
-        call = stop.index("g1_qdrant_session.py stop")
+        # Chercher le NOM du module, pas une syntaxe d'appel exacte : le chemin
+        # est absolu depuis le correctif d'indépendance au répertoire courant.
+        call = stop.index("g1_qdrant_session.py")
         self.assertLess(reminder, call,
                         "le rappel de facturation doit précéder l'appel qui peut échouer")
+        self.assertIn("stop", stop[call:call + 120])
+
+    def test_stop_does_not_depend_on_the_current_working_directory(self):
+        """`phase_stop` saute `require_clone`, donc son `cd` : chemins absolus."""
+        body = SCRIPT.read_text(encoding="utf-8")
+        stop = body[body.index("phase_stop()"):body.index("\nmain()")]
+        self.assertIn("rev-parse --show-toplevel", stop)
+        self.assertNotIn("PYTHONPATH=. ", stop)
 
     def test_main_and_audit_have_separate_http_grpc_and_p2p_ports(self):
         all_ports = (*session.PORTS["main"], *session.PORTS["audit"])
@@ -183,8 +194,81 @@ class QdrantSessionSafety(unittest.TestCase):
                 if child.poll() is None: child.kill()
                 child.wait(timeout=5)
 
+    @staticmethod
+    def _listening_server_source() -> str:
+        """Faux Qdrant qui LIE réellement ses ports et répond `/healthz`.
+
+        Nécessaire pour atteindre l'écriture de l'état : un enfant qui n'écoute
+        pas échoue dans la boucle de disponibilité bien avant.
+        """
+        return (
+            "import http.server, json, os, socket\n"
+            "port=int(os.environ['QDRANT__SERVICE__HTTP_PORT'])\n"
+            "grpc=int(os.environ['QDRANT__SERVICE__GRPC_PORT'])\n"
+            "g=socket.socket();g.bind(('127.0.0.1',grpc));g.listen()\n"
+            "class H(http.server.BaseHTTPRequestHandler):\n"
+            " def log_message(self,*a): pass\n"
+            " def do_GET(self):\n"
+            "  body=(b'healthz check passed' if self.path=='/healthz' else "
+            "json.dumps({'result':{'collections':[]}}).encode())\n"
+            "  self.send_response(200);self.end_headers();self.wfile.write(body)\n"
+            "http.server.HTTPServer(('127.0.0.1',port),H).serve_forever()\n"
+        )
+
+    def test_a_partial_state_write_does_not_wedge_the_session(self):
+        """P1 : un état de 0 octet écrit par CE run doit être nettoyé par lui."""
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+            root = Path(tmp)
+            code = root / "server.py"
+            code.write_text(self._listening_server_source(), encoding="utf-8")
+            with self._proc_readable(), \
+                 patch.object(session, "_owns_listener", return_value=True), \
+                 patch.object(session.json, "dump",
+                              side_effect=OSError(28, "No space left on device")):
+                with self.assertRaises(OSError):
+                    session.start_server(root, "main", Path(sys.executable),
+                                         args=(str(code),),
+                                         ports=self._free_ports(), timeout=15)
+            sess = root / "rag-g1-session"
+            self.assertFalse((sess / "main.json").exists(),
+                             "l'état partiel de ce run bloque toute reprise")
+            self.assertFalse((sess / "main").exists())
+            self.assertFalse((sess / "main.log").exists())
+
+    def test_a_committed_identity_is_never_killed_behind_its_own_state(self):
+        """P1 : après écriture de l'état, l'enfant décrit ne doit pas être tué."""
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
+            root = Path(tmp)
+            code = root / "server.py"
+            code.write_text(self._listening_server_source(), encoding="utf-8")
+            with self._proc_readable(), \
+                 patch.object(session, "_owns_listener", return_value=True), \
+                 patch.object(session.os, "fsync",
+                              side_effect=OSError(5, "I/O error")):
+                with self.assertRaises(OSError):
+                    session.start_server(root, "main", Path(sys.executable),
+                                         args=(str(code),),
+                                         ports=self._free_ports(), timeout=15)
+            state_path = root / "rag-g1-session" / "main.json"
+            self.assertTrue(state_path.exists(), "l'identité écrite a disparu")
+            state = json.loads(state_path.read_text(encoding="utf-8"))
+            try:
+                # L'état ne doit pas MENTIR : le PID décrit doit être vivant.
+                self.assertTrue(
+                    session._same_process(state["pid"], state["start_ticks"],
+                                          Path(state["binary"])),
+                    "l'état survit en désignant un PID que ce run a tué")
+            finally:
+                try:
+                    os.kill(state["pid"], signal.SIGKILL)
+                    os.waitpid(state["pid"], 0)
+                except (ProcessLookupError, ChildProcessError, OSError):
+                    pass
+
     def test_a_refusal_never_deletes_a_storage_this_run_did_not_create(self):
-        """P0 : `index → stop → qdrant` ne doit JAMAIS effacer l'index G1."""
+        """P0 : `index -> stop -> qdrant` ne doit JAMAIS effacer l'index G1."""
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
             root = Path(tmp)
             sess = root / "rag-g1-session"

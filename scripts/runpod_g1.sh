@@ -187,9 +187,11 @@ phase_stop() {
   echo ">> Il reste A FAIRE DANS LA CONSOLE : arreter puis supprimer le pod."
   echo ">> Un pod seulement arrete continue de facturer son volume."
   # `stop` doit rester utilisable en TOUTES circonstances : pas de porte 3.12
-  # (le module ne depend que de la bibliotheque standard >= 3.9), pas de GPU.
+  # (le module ne depend que de la bibliotheque standard >= 3.9), pas de GPU,
+  # et pas de dependance au repertoire courant.
+  local repo_root; repo_root="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
   local interpreter; interpreter="$(command -v python3.12 || command -v python3)"
-  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py stop "$WORKDIR"
+  PYTHONPATH="$repo_root" "$interpreter" "$repo_root/scripts/g1_qdrant_session.py" stop "$WORKDIR"
 }
 
 main() {
