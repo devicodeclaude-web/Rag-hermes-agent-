@@ -173,13 +173,17 @@ def start_witness(binary: Path, root: Path) -> subprocess.Popen:
     return child
 
 
-def write_synthetic_manifest(workdir: Path, collection: str) -> Path:
+def write_synthetic_manifest(workdir: Path, collection: str, stem: str) -> Path:
     """Manifeste JETABLE pointant une collection synthétique.
 
     `check_collection` lit la collection cible dans un manifeste. On n'utilise
-    JAMAIS `manifests/gpu/g1-human-154.json` ici : aucune donnée G1 réelle.
+    JAMAIS le manifeste G1 réel ici : aucune donnée G1 n'entre dans ce banc.
+    Le `stem` est obligatoire : deux manifestes écrits sous le même nom se
+    détruiraient l'un l'autre.
     """
-    path = workdir / "synthetic-manifest.json"
+    path = workdir / f"{stem}.json"
+    if path.exists():
+        fail(f"manifeste synthétique déjà présent : {path}")
     path.write_text(json.dumps({
         "job_id": "integration-cpu-synthetic",
         "qdrant": {"collection": collection, "distance": "Cosine", "size": DIM},
@@ -204,9 +208,9 @@ def main() -> int:
     witness: subprocess.Popen | None = None
     started: list[str] = []
     verdicts: list[str] = []
-    manifest = write_synthetic_manifest(workdir, COLLECTION)
-    alias_manifest = write_synthetic_manifest(workdir, ALIAS)
-    alias_manifest = alias_manifest.rename(workdir / "synthetic-manifest-alias.json")
+    manifest = write_synthetic_manifest(workdir, COLLECTION, "synthetic-manifest")
+    alias_manifest = write_synthetic_manifest(workdir, ALIAS,
+                                              "synthetic-manifest-alias")
 
     # Les ports de PRODUCTION (6333/16333) ne sont pas utilisables sur un
     # runner partage : on substitue les NUMEROS, rien d'autre. Tous les
