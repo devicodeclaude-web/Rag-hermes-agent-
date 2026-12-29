@@ -363,18 +363,31 @@ def main() -> int:
         started.remove("audit")
         session.stop_server(workdir, "main", ports=MAIN)
         started.remove("main")
-        for label, spec, dead_pid in (("main", MAIN, state["pid"]),
-                                      ("audit", AUDIT, audit_state["pid"])):
-            if session._same_process(dead_pid, "0", binary):
-                fail(f"{label} : le PID {dead_pid} existe encore après stop")
+        for label, dead_pid, dead_ticks in (
+                ("main", state["pid"], state["start_ticks"]),
+                ("audit", audit_state["pid"], audit_state["start_ticks"])):
+            # Qdrant est un ENFANT de ce banc : une fois mort il reste ZOMBIE
+            # jusqu'à récolte, et `os.kill(pid, 0)` réussit encore sur un
+            # zombie. On récolte donc avant de conclure, et on accepte l'état
+            # zombie comme une mort effective — c'est exactement ce que
+            # `_same_process` fait en rejetant `Z`.
+            with contextlib.suppress(ChildProcessError, OSError):
+                os.waitpid(dead_pid, os.WNOHANG)
+            if session._same_process(dead_pid, dead_ticks, binary):
+                fail(f"{label} : le PID {dead_pid} est encore le serveur après stop")
+            alive_state = ""
             try:
-                os.kill(dead_pid, 0)
-            except ProcessLookupError:
-                pass
-            else:
-                fail(f"{label} : PID {dead_pid} toujours vivant après stop")
+                raw = Path(f"/proc/{dead_pid}/stat").read_text(encoding="utf-8")
+                alive_state = raw.rsplit(")", 1)[1].split()[0]
+            except OSError:
+                alive_state = "(disparu)"
+            if alive_state not in ("Z", "(disparu)"):
+                fail(f"{label} : PID {dead_pid} toujours vivant après stop "
+                     f"(état /proc = {alive_state!r})")
             if (workdir / "rag-g1-session" / f"{label}.json").exists():
                 fail(f"{label} : état non retiré après un arrêt confirmé")
+            log(f"   {label}", f"PID {dead_pid} éteint (état /proc {alive_state!r}), "
+                               f"état retiré")
         log("   OK", "les deux PID ont disparu, états retirés")
         verdicts.append("8. arrêt contrôlé, PID disparus : OK")
 
