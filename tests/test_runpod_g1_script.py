@@ -95,14 +95,11 @@ class ConstantsAgreeWithTrackedArtifacts(unittest.TestCase):
         self.assertIn("manifests/gpu/g1-human-154.json", self.body)
         self.assertNotIn(self.manifest["qdrant"]["collection"], self.body)
 
-    def test_the_declared_vram_split_matches_the_measured_receipt(self):
-        """La fraction vLLM annoncée dans la prose du script est celle appliquée."""
-        declared = re.findall(r"RAG_G1_VLLM_MEMORY_FRACTION:=([0-9.]+)", self.body)
-        self.assertEqual(len(declared), 1, "fraction vLLM absente ou dupliquée")
-        quoted = re.findall(r"fraction vLLM par defaut ([0-9.]+)", self.body)
-        self.assertEqual(quoted, declared,
-                         "la prose du script et la valeur appliquée divergent")
-        self.assertLessEqual(float(declared[0]), 0.75)
+    def test_the_vram_fraction_is_only_a_documentary_hypothesis(self):
+        """0.70 n'est ni appliqué ni mesuré par cette PR sans vLLM."""
+        quoted = re.findall(r"fraction vLLM (?:par defaut|hypothese) ([0-9.]+)", self.body)
+        self.assertEqual(quoted, ["0.70"])
+        self.assertNotIn("RAG_G1_VLLM_MEMORY_FRACTION", self.body)
 
 
 class HardwarePreflight(unittest.TestCase):

@@ -10,17 +10,13 @@
 #   bash scripts/runpod_g1.sh deps        # venv retrieval, installation hash-verifiee
 #   bash scripts/runpod_g1.sh audit       # essai d'integration Qdrant reel, collection jetable
 #   bash scripts/runpod_g1.sh index       # MUTE Qdrant : exige RAG_G1_CONFIRM_INDEX=oui
-#   bash scripts/runpod_g1.sh stop        # arret du serveur, purge des caches modeles
+#   bash scripts/runpod_g1.sh stop        # arret des seuls processus de session
 #
 # La generation (vLLM) et la campagne G1 ne sont PAS dans ce script : elles
 # exigent une autorisation distincte et leur propre tranche relue.
-# La fraction vLLM par defaut 0.70 ci-dessous ne sert qu'a documenter la
-# repartition VRAM retenue pour une session ulterieure, calculee sur les
-# 44,42 Gio reellement mesures par le recu A40
-# data/results/bge_m3_human_154_execution_receipt.json.
+# La fraction vLLM hypothese 0.70 n'est ni appliquee ni mesuree ici :
+# vLLM requiert une tranche distincte, ses propres tests et un budget VRAM reel.
 set -euo pipefail
-
-: "${RAG_G1_VLLM_MEMORY_FRACTION:=0.70}"
 MANIFEST_PATH="manifests/gpu/g1-human-154.json"
 QDRANT_URL="https://github.com/qdrant/qdrant/releases/download/v1.19.0/qdrant-x86_64-unknown-linux-musl.tar.gz"
 QDRANT_SHA256="9ec667456443463eee390e43cd36988af6b730c6db807b4e39f57c303d0264a3"
@@ -35,7 +31,7 @@ usage() {
   echo "  deps       cree le venv retrieval et installe le lock hash-verifie" >&2
   echo "  audit      essai d'integration sur Qdrant reel, collection jetable" >&2
   echo "  index      ingestion de l'index G1 — MUTE Qdrant, confirmation exigee" >&2
-  echo "  stop       arrete le serveur local et purge les caches de modeles" >&2
+  echo "  stop       arrete uniquement les processus Qdrant de cette session" >&2
 }
 
 fail() { echo "!! $*" >&2; exit 1; }
@@ -123,22 +119,11 @@ phase_qdrant() {
   mkdir -p "$WORKDIR/qdrant-bin"
   tar -xzf "$archive" -C "$WORKDIR/qdrant-bin"
   "$WORKDIR/qdrant-bin/qdrant" --version
-  # Hors du depot : jamais de storage/ ni de log dans l'arbre git.
-  ( cd "$WORKDIR" && QDRANT__SERVICE__HOST=127.0.0.1 \
-      nohup ./qdrant-bin/qdrant > "$WORKDIR/qdrant.log" 2>&1 & )
-  local ready=""
-  for _ in $(seq 1 60); do
-    if curl --noproxy '*' -fsS http://127.0.0.1:6333/healthz >/dev/null 2>&1; then
-      ready=1; break
-    fi
-    sleep 2
-  done
-  [ -n "$ready" ] || { tail -n 20 "$WORKDIR/qdrant.log" >&2; fail "Qdrant non pret"; }
-  echo ">> healthz : $(curl --noproxy '*' -fsS http://127.0.0.1:6333/healthz)"
-  echo ">> collections presentes AVANT toute mutation :"
-  curl --noproxy '*' -fsS http://127.0.0.1:6333/collections
-  echo
-  echo ">> La collection cible du manifeste doit etre ABSENTE ci-dessus."
+  # Démarrage avec PID/starttime et sockets HTTP + gRPC liés au même processus.
+  # Aucun healthz d'une instance préexistante ne peut valider cette phase.
+  local interpreter; interpreter="$(python_for_locks)"
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py start "$WORKDIR" main "$WORKDIR/qdrant-bin/qdrant"
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py check-absent "$WORKDIR" main "$MANIFEST_PATH"
   echo ">> Phase suivante : bash scripts/runpod_g1.sh deps"
 }
 
@@ -162,19 +147,10 @@ phase_audit() {
   require_online
   [ -x .venv/bin/python ] || fail "venv absent : lance d'abord la phase deps"
   echo ">> essai d'integration sur Qdrant reel (collection jetable, port 16333)."
-  echo ">> demarrage d'une seconde instance isolee…"
-  mkdir -p "$WORKDIR/qdrant-audit"
-  ( cd "$WORKDIR/qdrant-audit" && QDRANT__SERVICE__HOST=127.0.0.1 \
-      QDRANT__SERVICE__HTTP_PORT=16333 \
-      nohup "$WORKDIR/qdrant-bin/qdrant" > "$WORKDIR/qdrant-audit.log" 2>&1 & )
-  local ready=""
-  for _ in $(seq 1 60); do
-    if curl --noproxy '*' -fsS http://127.0.0.1:16333/healthz >/dev/null 2>&1; then
-      ready=1; break
-    fi
-    sleep 2
-  done
-  [ -n "$ready" ] || { tail -n 20 "$WORKDIR/qdrant-audit.log" >&2; fail "instance d'audit non prete"; }
+  local interpreter; interpreter="$(python_for_locks)"
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py verify "$WORKDIR" main
+  echo ">> demarrage d'une seconde instance isolee (HTTP 16333, gRPC 16334)."
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py start "$WORKDIR" audit "$WORKDIR/qdrant-bin/qdrant"
   PYTHONPATH=. .venv/bin/python scripts/smoke_g1_qdrant.py
   echo ">> audit d'ouverture/cloture et ACL falsifiee : OK sur Qdrant reel."
   echo ">> Phase suivante (MUTE l'index) : RAG_G1_CONFIRM_INDEX=oui bash scripts/runpod_g1.sh index"
@@ -190,6 +166,9 @@ phase_index() {
   require_clean_tree
   require_online
   [ -x .venv/bin/python ] || fail "venv absent : lance d'abord la phase deps"
+  local interpreter; interpreter="$(python_for_locks)"
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py verify "$WORKDIR" main
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py check-absent "$WORKDIR" main "$MANIFEST_PATH"
   export RAG_CODE_REVISION="$(git rev-parse HEAD)"
   export RAG_G1_MANIFEST_SHA256="$(sha256sum "$MANIFEST_PATH" | cut -d' ' -f1)"
   echo ">> revision    : $RAG_CODE_REVISION"
@@ -202,12 +181,15 @@ phase_index() {
 }
 
 phase_stop() {
-  pkill -f 'qdrant-bin/qdrant' 2>/dev/null || true
-  echo ">> serveur(s) Qdrant local arretes (le cas echeant)."
-  rm -rf "${HOME}/.cache/rag-hermes/g1-models/g1-"* 2>/dev/null || true
-  echo ">> caches de modeles par run purges."
+  # Le rappel de facturation vient AVANT l'appel qui peut echouer : sous
+  # `set -e` un refus de session l'aurait sinon supprime, alors que c'est
+  # l'instruction la plus couteuse du script.
   echo ">> Il reste A FAIRE DANS LA CONSOLE : arreter puis supprimer le pod."
   echo ">> Un pod seulement arrete continue de facturer son volume."
+  # `stop` doit rester utilisable en TOUTES circonstances : pas de porte 3.12
+  # (le module ne depend que de la bibliotheque standard >= 3.9), pas de GPU.
+  local interpreter; interpreter="$(command -v python3.12 || command -v python3)"
+  PYTHONPATH=. "$interpreter" scripts/g1_qdrant_session.py stop "$WORKDIR"
 }
 
 main() {
