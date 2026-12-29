@@ -105,6 +105,78 @@ class ConstantsAgreeWithTrackedArtifacts(unittest.TestCase):
         self.assertLessEqual(float(declared[0]), 0.75)
 
 
+class HardwarePreflight(unittest.TestCase):
+    """Le prévol ne doit pas annoncer OK sans GPU conforme au manifeste."""
+
+    def test_requires_an_observed_gpu_instead_of_printing_a_warning(self):
+        from scripts.check_g1_preflight_hardware import check_hardware
+        from unittest.mock import patch
+
+        with patch("scripts.check_g1_preflight_hardware.subprocess.run") as probe:
+            probe.side_effect = FileNotFoundError("nvidia-smi")
+            with self.assertRaisesRegex(ValueError, "nvidia-smi"):
+                check_hardware(MANIFEST)
+        self.assertIn("scripts/check_g1_preflight_hardware.py", SCRIPT.read_text())
+
+    def test_rejects_wrong_model_low_memory_and_extra_gpu(self):
+        from scripts.check_g1_preflight_hardware import check_hardware
+        from unittest.mock import patch
+
+        for observation in (
+            "NVIDIA L40, 45400\n", "NVIDIA A40, 39000\n",
+            "NVIDIA A40, 45400\nNVIDIA A40, 45400\n",
+            "NVIDIA A40, not-a-number\n", "",
+        ):
+            with self.subTest(observation=observation):
+                with patch("scripts.check_g1_preflight_hardware.subprocess.run") as probe:
+                    probe.return_value.stdout = observation
+                    with self.assertRaises(ValueError):
+                        check_hardware(MANIFEST)
+
+    def test_accepts_a_single_a40_over_the_manifest_minimum(self):
+        from scripts.check_g1_preflight_hardware import check_hardware
+        from unittest.mock import patch
+
+        with patch("scripts.check_g1_preflight_hardware.subprocess.run") as probe:
+            probe.return_value.stdout = "NVIDIA A40, 45400\n"
+            observed = check_hardware(MANIFEST)
+        self.assertEqual(observed["gpu_model"], "NVIDIA A40")
+        self.assertEqual(observed["gpu_count"], 1)
+
+    def test_no_network_phase_bypasses_the_hardware_gate(self):
+        """Simule x86_64/Python 3.12 : la sonde GPU précède le réseau."""
+        import shlex
+        import sys
+        import tempfile
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as directory:
+            bin_dir = Path(directory)
+            scripts = {
+                "uname": "#!/bin/sh\nprintf 'x86_64\\n'\n",
+                "python3.12": (
+                    "#!/bin/sh\n"
+                    "if [ \"$1\" = '-V' ]; then printf 'Python 3.12.3\\n'; "
+                    f"else exec {shlex.quote(sys.executable)} \"$@\"; fi\n"
+                ),
+                "nvidia-smi": "#!/bin/sh\nexit 1\n",
+            }
+            for name, body in scripts.items():
+                path = bin_dir / name
+                path.write_text(body, encoding="utf-8")
+                path.chmod(0o755)
+            env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                   "RAG_G1_SESSION_NO_NETWORK": "1", "RAG_G1_CONFIRM_INDEX": "oui"}
+            for phase in ("qdrant", "deps", "audit", "index"):
+                with self.subTest(phase=phase):
+                    result = subprocess.run(
+                        ["bash", str(SCRIPT), phase], cwd=ROOT, env=env,
+                        capture_output=True, text=True,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("nvidia-smi", result.stderr)
+                    self.assertNotIn("phase reseau desactivee", result.stderr)
+
+
 class NoDangerousPath(unittest.TestCase):
     def setUp(self):
         self.body = SCRIPT.read_text(encoding="utf-8")

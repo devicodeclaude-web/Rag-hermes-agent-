@@ -70,6 +70,13 @@ python_for_locks() {
   echo "$interpreter"
 }
 
+require_hardware() {
+  [ "$(uname -m)" = x86_64 ] \
+    || fail "architecture $(uname -m) : les wheels CUDA du lock sont x86_64 uniquement"
+  local interpreter; interpreter="$(python_for_locks)"
+  PYTHONPATH=. "$interpreter" scripts/check_g1_preflight_hardware.py "$MANIFEST_PATH"
+}
+
 phase_preflight() {
   require_clone
   echo ">> depot      : $(pwd)"
@@ -90,12 +97,9 @@ hardware = json.load(open(sys.argv[1]))["hardware"]
 print(f"   gpu_model={hardware['gpu_model']} gpu_count={hardware['gpu_count']} "
       f"minimum_vram_gib={hardware['minimum_vram_gib']}")
 PY
-  if command -v nvidia-smi >/dev/null 2>&1; then
-    nvidia-smi --query-gpu=name,memory.total --format=csv,noheader \
-      | sed 's/^/>> GPU observe : /'
-  else
-    echo ">> nvidia-smi absent : materiel NON verifie sur cet hote"
-  fi
+  # Un simple affichage n'est pas un prévol : absence, mauvais modèle, nombre
+  # ou VRAM insuffisante doivent bloquer avant l'étape Qdrant.
+  require_hardware
   echo ">> prevol local (aucun appel reseau, aucun modele) :"
   PYTHONPATH=. "$interpreter" scripts/preflight_g1_inputs.py
   echo ">> prevol OK. Phase suivante : bash scripts/runpod_g1.sh qdrant"
@@ -103,6 +107,8 @@ PY
 
 phase_qdrant() {
   require_clone
+  require_hardware
+  require_clean_tree
   require_online
   mkdir -p "$WORKDIR"
   local archive="$WORKDIR/qdrant.tar.gz"
@@ -138,8 +144,9 @@ phase_qdrant() {
 
 phase_deps() {
   require_clone
-  require_online
+  require_hardware
   require_clean_tree
+  require_online
   local interpreter; interpreter="$(python_for_locks)"
   "$interpreter" -m venv .venv
   .venv/bin/python -m pip install --upgrade pip wheel >/dev/null
@@ -150,8 +157,9 @@ phase_deps() {
 
 phase_audit() {
   require_clone
-  require_online
+  require_hardware
   require_clean_tree
+  require_online
   [ -x .venv/bin/python ] || fail "venv absent : lance d'abord la phase deps"
   echo ">> essai d'integration sur Qdrant reel (collection jetable, port 16333)."
   echo ">> demarrage d'une seconde instance isolee…"
@@ -178,8 +186,9 @@ phase_index() {
   [ "${RAG_G1_CONFIRM_INDEX:-}" = "oui" ] \
     || fail "phase index : relance avec RAG_G1_CONFIRM_INDEX=oui (mutation sans rollback)"
   require_clone
-  require_online
+  require_hardware
   require_clean_tree
+  require_online
   [ -x .venv/bin/python ] || fail "venv absent : lance d'abord la phase deps"
   export RAG_CODE_REVISION="$(git rev-parse HEAD)"
   export RAG_G1_MANIFEST_SHA256="$(sha256sum "$MANIFEST_PATH" | cut -d' ' -f1)"
