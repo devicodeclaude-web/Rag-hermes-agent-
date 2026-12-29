@@ -24,10 +24,10 @@ _G1_GENERATOR = {
 def _require_exact_keys(section: Mapping[str, Any], expected: set[str], label: str) -> None:
     """Nomme les clés fautives : « unexpected keys » seul force un diff manuel.
 
-    L'exactitude est volontaire sur un artefact que ce script ne possède pas :
-    une clé non émise dans l'argv produirait un plan contredisant le manifeste.
-    Épingler un nouveau champ (`checkpoint_sha256`, `measured_vram_gib`…) exige
-    donc d'étendre ET ce jeu de clés ET l'argv, dans la même tranche relue.
+    Une clé nouvelle est refusée tant que son sens n'est pas pris en charge.
+    Une option de lancement exige une extension d'argv ; une clé de preuve
+    (`checkpoint_sha256` ou mémoire mesurée) exige au contraire des contrôles
+    indépendants. Déclarer une valeur ne vérifie ni des octets ni une mesure.
     """
     extra = sorted(set(section) - expected)
     missing = sorted(expected - set(section))
@@ -87,6 +87,9 @@ def build_plan(
         "argv": [
             "vllm", "serve", generator["repo_id"],
             "--revision", generator["revision"],
+            # Le tokenizer vient du même dépôt Qwen au même commit ;
+            # --revision seul laisse vLLM choisir la révision du tokenizer.
+            "--tokenizer-revision", generator["revision"],
             "--served-model-name", generator["served_model_name"],
             "--host", "127.0.0.1", "--port", "8000",
             "--gpu-memory-utilization", gpu_memory_utilization,

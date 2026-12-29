@@ -24,6 +24,7 @@ class G1VllmPreflightTests(unittest.TestCase):
         self.assertEqual(plan["argv"], [
             "vllm", "serve", "Qwen/Qwen2.5-7B-Instruct",
             "--revision", "a09a35458c702b33eeacc393d103063234e8bc28",
+            "--tokenizer-revision", manifest["generator"]["revision"],
             "--served-model-name", "qwen2.5-7b-instruct",
             "--host", "127.0.0.1", "--port", "8000",
             "--gpu-memory-utilization", self.ARBITRARY,
