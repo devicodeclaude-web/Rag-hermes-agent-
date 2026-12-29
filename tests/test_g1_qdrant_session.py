@@ -302,34 +302,38 @@ class QdrantSessionSafety(unittest.TestCase):
 
     def test_stop_refuses_while_a_session_port_is_still_held(self):
         """Un serveur démarré sans état persisté ne doit pas passer inaperçu."""
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
             root = Path(tmp) / "rag-g1-session"
             root.mkdir(mode=0o700)
             # Scénario de l'orphelin : le répertoire d'instance existe (ce run
             # l'a créé) mais aucun état n'a été persisté avant le SIGKILL.
             (root / "main").mkdir(mode=0o700)
-            ports = session.PORTS["main"]
+            # Ports ÉPHÉMÈRES : la CI fait tourner un vrai Qdrant sur 6333, et un
+            # test qui se déroberait par skipTest est un ÉCHEC DUR
+            # (`rag_hermes/integration_gate.py`). Aucune dépendance au port réel.
+            spec = self._free_ports()
             with socket.socket() as held:
-                try:
-                    held.bind(("127.0.0.1", ports.http))
-                except OSError:
-                    self.skipTest("port 6333 déjà pris par un tiers sur cet hôte")
+                held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                held.bind(("127.0.0.1", spec.http))
                 held.listen()
-                self.assertEqual(session.main(["session", "stop", tmp]), 1)
+                with patch.dict(session.PORTS, {"main": spec}):
+                    self.assertEqual(session.main(["session", "stop", tmp]), 1)
 
     def test_stop_ignores_a_foreign_listener_on_an_instance_never_started(self):
         """Un tiers sur le loopback partagé ne doit pas bloquer l'arrêt."""
+        from unittest.mock import patch
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as tmp:
             root = Path(tmp) / "rag-g1-session"
             root.mkdir(mode=0o700)
             # Aucune instance « audit » lancée : ses ports ne nous regardent pas.
+            spec = self._free_ports()
             with socket.socket() as foreign:
-                try:
-                    foreign.bind(("127.0.0.1", session.PORTS["audit"].p2p))
-                except OSError:
-                    self.skipTest("port 16335 déjà pris sur cet hôte")
+                foreign.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                foreign.bind(("127.0.0.1", spec.p2p))
                 foreign.listen()
-                self.assertEqual(session.main(["session", "stop", tmp]), 0)
+                with patch.dict(session.PORTS, {"audit": spec}):
+                    self.assertEqual(session.main(["session", "stop", tmp]), 0)
 
     def test_a_failed_start_does_not_wedge_the_session_directory(self):
         """Errno 17 opaque : une seconde tentative doit rester possible."""
