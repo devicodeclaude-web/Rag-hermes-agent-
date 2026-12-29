@@ -459,8 +459,21 @@ def main() -> int:
         witness_after = http(
             "POST", f"http://127.0.0.1:{WITNESS.http}/collections/witness_keep/points/scroll",
             {"limit": 10, "with_payload": True, "with_vector": True})
-        if witness_after != witness_before:
-            fail("le contenu de l'instance témoin a changé")
+        # Comparer le CONTENU, pas l'enveloppe : Qdrant renvoie un champ `time`
+        # qui varie a chaque appel et ferait echouer une egalite stricte.
+        if witness_after["result"] != witness_before["result"]:
+            fail(f"le contenu de l'instance témoin a changé :\n"
+                 f"  avant = {json.dumps(witness_before['result'], sort_keys=True)}\n"
+                 f"  après = {json.dumps(witness_after['result'], sort_keys=True)}")
+        witness_count = http(
+            "POST", f"http://127.0.0.1:{WITNESS.http}/collections/witness_keep/points/count",
+            {"exact": True})
+        if witness_count["result"]["count"] != 1:
+            fail(f"le témoin ne contient plus 1 point : {witness_count['result']}")
+        witness_collections = http("GET", f"http://127.0.0.1:{WITNESS.http}/collections")
+        names = sorted(c["name"] for c in witness_collections["result"]["collections"])
+        if names != ["witness_keep"]:
+            fail(f"les collections du témoin ont changé : {names}")
         log("   OK", f"témoin PID {witness.pid} vivant, witness_keep inchangée")
         verdicts.append("10. aucune interférence avec le témoin : OK")
 
