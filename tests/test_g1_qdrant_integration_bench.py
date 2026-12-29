@@ -15,8 +15,6 @@ import tempfile
 from pathlib import Path
 import unittest
 
-import yaml
-
 REPO = Path(__file__).resolve().parent.parent
 BENCH = REPO / "scripts" / "integration_g1_qdrant_session.py"
 WORKFLOW = REPO / ".github" / "workflows" / "qdrant-session-integration.yml"
@@ -27,6 +25,11 @@ class IntegrationBenchContract(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # Import PARESSEUX : PyYAML n'est dans aucun `.in`, seulement dans les
+        # verrous GPU/serverless. Un import module n'est pas tolerable ici, il
+        # ferait echouer le CHARGEMENT et les 13 autres invariants ne
+        # tourneraient plus du tout (convention : tests/test_ci_strict.py).
+        import yaml
         cls.source = BENCH.read_text(encoding="utf-8")
         cls.tree = ast.parse(cls.source)
         cls.workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
@@ -111,18 +114,64 @@ class IntegrationBenchContract(unittest.TestCase):
 
     # ---- BLOCKED, jamais PASS ---------------------------------------------
     def test_an_unreadable_proc_yields_blocked_and_a_nonzero_exit(self):
-        """Sur cet hôte `/proc/net/tcp` est EACCES : le banc DOIT refuser."""
+        """L'illisibilité est SIMULÉE : ce test doit valoir sur tout hôte.
+
+        Version précédente : elle supposait `/proc/net/tcp` EACCES, vrai sur
+        l'hôte ARM/PRoot et FAUX sur un runner Linux normal. En CI le banc
+        franchissait donc la précondition et brûlait 60 s dans la suite
+        unitaire avant d'échouer — `lock-install` est resté rouge quatre
+        commits durant à cause de cette inversion.
+        """
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("bench_blocked", BENCH)
+        bench = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(bench)
         fake = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))) / "qdrant"
         fake.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         fake.chmod(0o755)
+        session_module = sys.modules["scripts.g1_qdrant_session"]
+        with patch.object(session_module, "_proc_net_tcp_readable", return_value=False):
+            with self.assertRaises(SystemExit) as caught:
+                bench.check_preconditions(fake)
+        self.assertIn("BLOCKED", str(caught.exception))
+        self.assertIn("/proc/net/tcp", str(caught.exception))
+        # Un SystemExit porteur d'un message sort avec un code NON NUL.
+        self.assertNotEqual(caught.exception.code, 0)
+
+    def test_a_missing_binary_is_blocked_on_every_host(self):
+        """Précondition indépendante de l'hôte : exécutable en CI comme ici."""
         result = subprocess.run(
-            [sys.executable, str(BENCH), "--qdrant-binary", str(fake)],
+            [sys.executable, str(BENCH), "--qdrant-binary", "/nonexistent/qdrant"],
             cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO)},
-            capture_output=True, text=True, timeout=120)
-        self.assertNotEqual(result.returncode, 0, "un verdict non prononçable doit échouer")
+            capture_output=True, text=True, timeout=60)
+        self.assertNotEqual(result.returncode, 0)
         combined = result.stdout + result.stderr
         self.assertIn("BLOCKED", combined)
         self.assertNotIn("VERDICT : PASS", combined)
+
+    def test_the_bench_never_reaches_the_nominal_path_from_a_unit_test(self):
+        """Aucun test unitaire ne doit lancer un vrai serveur : en CI, le
+        parcours nominal appartient au job d'intégration, pas à la suite.
+
+        C'est exactement la faute qui a laissé `lock-install` rouge : le banc
+        franchissait la précondition sur un runner Linux et brûlait 60 s dans
+        la suite unitaire.
+        """
+        # Compter par l'AST les appels qui lancent REELLEMENT le banc : une
+        # recherche textuelle dans son propre fichier se compte elle-meme.
+        own_tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+        launches = []
+        for node in ast.walk(own_tree):
+            if not isinstance(node, ast.Call):
+                continue
+            rendered = ast.unparse(node)
+            if "subprocess.run" in ast.unparse(node.func) and "BENCH" in rendered:
+                launches.append(rendered)
+        self.assertEqual(len(launches), 1,
+                         f"un seul appel au banc est toléré depuis la suite : {launches}")
+        self.assertIn("/nonexistent/qdrant", launches[0],
+                      "le seul appel toléré est celui qui refuse un binaire absent")
 
     def test_blocked_and_fail_are_distinct_and_both_nonzero(self):
         self.assertIn('raise SystemExit(f"\\nFAIL', self.source)
@@ -133,11 +182,19 @@ class IntegrationBenchContract(unittest.TestCase):
         functions = {n.name: n for n in ast.walk(self.tree)
                      if isinstance(n, ast.FunctionDef)}
         main = functions["main"]
-        tries = [n for n in ast.walk(main) if isinstance(n, ast.Try) and n.finalbody]
-        self.assertTrue(tries, "aucun `finally` : le nettoyage sauterait en cas d'échec")
+        # Le `finally` qui compte est celui du try EXTERNE : un try interne
+        # (celui du relecteur hors module) satisfaisait l'assertion précédente
+        # alors même que le nettoyage global aurait pu sauter.
+        outer = [node for node in main.body if isinstance(node, ast.Try)]
+        self.assertEqual(len(outer), 1, "un seul try externe attendu dans main")
+        self.assertTrue(outer[0].finalbody,
+                        "le try EXTERNE n'a pas de `finally` : le nettoyage sauterait")
+        final = ast.unparse(ast.Module(body=outer[0].finalbody, type_ignores=[]))
+        self.assertIn("shutil.rmtree(workdir", final,
+                      "le workdir n'est pas supprimé dans le finally externe")
+        self.assertIn("stop_server", final, "les instances ne sont pas arrêtées")
+        self.assertIn("witness", final, "le témoin n'est pas arrêté")
         rendered = ast.unparse(main)
-        # Jamais de suppression large : seulement le workdir que le banc a créé.
-        self.assertIn("shutil.rmtree(workdir", rendered)
         self.assertNotIn("pkill", rendered)
         self.assertEqual(rendered.count("shutil.rmtree"), 1)
 
@@ -153,6 +210,7 @@ class IntegrationBenchContract(unittest.TestCase):
         self.assertIn("pull_request", triggers)
 
     def test_the_ci_job_pins_the_same_qdrant_hash_as_the_lock_job(self):
+        import yaml
         lock = yaml.safe_load(
             (REPO / ".github/workflows/lock-install-x86_64-py312.yml").read_text(
                 encoding="utf-8"))

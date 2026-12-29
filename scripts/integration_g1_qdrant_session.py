@@ -292,6 +292,10 @@ def main() -> int:
         try:
             session.check_collection(workdir, "main", manifest)
         except ValueError as exc:
+            # Exiger la BONNE raison : un `check_collection` cassé qui lèverait
+            # pour un motif sans rapport scorerait « OK » autrement.
+            if "préexistante" not in str(exc) and "préexistant" not in str(exc):
+                fail(f"refus de collection pour un motif inattendu : {exc}")
             log("   refus collection", str(exc)[:110])
         else:
             fail("une collection préexistante n'a PAS été refusée")
@@ -305,11 +309,14 @@ def main() -> int:
         try:
             session.check_collection(workdir, "main", alias_manifest)
         except ValueError as exc:
+            if "alias" not in str(exc):
+                fail(f"refus d'alias pour un motif inattendu : {exc}")
             log("   refus alias", str(exc)[:110])
-            verdicts.append("6. refus collection ET alias préexistants : OK")
         else:
-            verdicts.append("6. refus collection : OK — ALIAS NON REFUSÉ (réserve)")
-            log("   RÉSERVE", f"l'alias {ALIAS} n'est pas refusé par check_collection")
+            # Pas de dégradation silencieuse : un alias non refusé laisserait
+            # l'indexeur écrire dans une collection existante par un autre nom.
+            fail("un ALIAS préexistant n'a PAS été refusé")
+        verdicts.append("6. refus collection ET alias préexistants : OK")
 
         # ---------------------------------------------------------------
         # Ingestion des 154 points synthétiques
@@ -449,6 +456,12 @@ def main() -> int:
             reread.terminate()
             with contextlib.suppress(subprocess.TimeoutExpired):
                 reread.wait(timeout=15)
+            if reread.poll() is None:
+                # Sans ce repli, un Qdrant bloqué survivrait en détenant
+                # MAIN.http — fuite réelle, notamment sous --keep-workdir.
+                reread.kill()
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    reread.wait(timeout=15)
 
         # ---------------------------------------------------------------
         # 10. Aucune interférence avec l'instance témoin

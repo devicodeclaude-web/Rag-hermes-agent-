@@ -217,8 +217,13 @@ class QdrantSessionSafety(unittest.TestCase):
         )
 
     @staticmethod
-    def _breaking_state_write(kind: str):
-        """Casse UNIQUEMENT l'écriture de l'état (mode 'w'), pas le journal."""
+    def _breaking_state_write(kind: str, damaged: dict | None = None):
+        """Casse UNIQUEMENT l'écriture de l'état (mode 'w'), pas le journal.
+
+        `damaged` est renseigné par la sonde : un test d'écriture partielle qui
+        ne vérifie pas que l'écriture a RÉELLEMENT été abîmée peut passer sur
+        une mutation sans effet (chaîne plus courte que la troncature).
+        """
         from unittest.mock import patch
         real = os.fdopen
 
@@ -227,7 +232,12 @@ class QdrantSessionSafety(unittest.TestCase):
             if a and a[0] == "w":
                 if kind == "partial":
                     original = handle.write
-                    handle.write = lambda text: original(text[:20])
+
+                    def short_write(text):
+                        if damaged is not None and len(text) > 1:
+                            damaged["truncated"] = True
+                        return original(text[:1])
+                    handle.write = short_write
                 elif kind == "flush":
                     def boom():
                         raise OSError(5, "I/O error on flush")
@@ -289,13 +299,19 @@ class QdrantSessionSafety(unittest.TestCase):
                 code = root / "server.py"
                 code.write_text(self._listening_server_source(), encoding="utf-8")
                 spy, seen = self._spy_on_spawn()
+                damaged: dict = {}
                 with self._proc_readable(), spy, \
                      patch.object(session, "_owns_listener", return_value=True), \
-                     self._breaking_state_write(kind):
+                     self._breaking_state_write(kind, damaged):
                     with self.assertRaisesRegex(ValueError, "non relisible sur disque"):
                         session.start_server(root, "main", Path(sys.executable),
                                              args=(str(code),),
                                              ports=self._free_ports(), timeout=15)
+                if kind == "partial":
+                    # Sans cette garde, une mutation SANS EFFET passerait pour
+                    # une écriture abîmée et le test serait vide de sens.
+                    self.assertTrue(damaged.get("truncated"),
+                                    "l'écriture n'a pas réellement été tronquée")
                 sess = root / "rag-g1-session"
                 # Aucun état trompeur, aucun répertoire bloquant : reprise possible.
                 self.assertFalse((sess / "main.json").exists())

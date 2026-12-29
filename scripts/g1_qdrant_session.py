@@ -16,8 +16,15 @@ d'isolation. Les noms des clés écartées sont journalisés sur stderr (jamais 
 valeur). Un serveur Qdrant protégé par clé relève d'une autre procédure, cf.
 `docs/g1-campaign-runbook-fr.md`.
 
-PREUVES : la liaison socket↔PID et chaque contrat HTTP de Qdrant ne sont
-vérifiés QUE par doubles sur cet hôte — aucun serveur réel n'a été exercé.
+PREUVES : sur l'hôte de développement (ARM/PRoot, `/proc/net/tcp` EACCES) ce
+module n'est exerçable QUE par doubles. Le parcours réel est prouvé ailleurs,
+par `scripts/integration_g1_qdrant_session.py` dans le job CI bloquant
+`qdrant-session-integration` : démarrage d'un vrai Qdrant 1.19.0, identité
+PID/starttime confrontée à `/proc`, détention réelle des sockets, contrats HTTP,
+refus d'une collection et d'un alias préexistants, coexistence des deux
+instances, arrêt contrôlé, et préservation vérifiée de 154 points synthétiques.
+Restent non prouvés sur serveur réel : les injections de panne d'écriture
+d'état (doubles uniquement) et toute exécution sur un vrai pod RunPod.
 """
 from __future__ import annotations
 
@@ -317,26 +324,39 @@ def start_server(workdir: Path, name: str, binary: Path, *,
             raise ValueError("Qdrant n'est pas prêt sur ses ports propres")
         state = {"pid": child.pid, "start_ticks": ticks,
                  "binary": str(binary), "ports": list(chosen)}
-        fd = os.open(state_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        created_state = True
         # TROIS NIVEAUX À NE JAMAIS CONFONDRE :
         #  1. ÉCRIT EN TAMPON   — `json.dump` a rendu la main. Ne prouve RIEN :
         #     un flush en échec ou une écriture courte laissent un fichier vide
         #     ou tronqué, et l'appelant croirait tenir une identité.
         #  2. RELISIBLE         — relu depuis le disque et identique à l'objet
         #     voulu. Suffit pour piloter `stop` dans CE processus et le suivant.
-        #  3. DURABLEMENT SYNC. — `fsync` a réussi. SEUL ce niveau survit à une
-        #     coupure d'alimentation ou à un crash noyau.
+        #  3. DURABLEMENT SYNC. — `fsync` a réussi sur le FICHIER **et** sur le
+        #     répertoire qui le contient. Synchroniser le seul fichier ne suffit
+        #     pas : son entrée de répertoire, créée par `O_CREAT|O_EXCL`, peut
+        #     être perdue à la coupure, et le fichier serait alors ABSENT.
         # Un `fsync` en échec interdit toute affirmation de durabilité : on peut
         # alors seulement dire « relisible », et on le dit.
         write_error: BaseException | None = None
         fsync_ok = False
+        fd = os.open(state_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        created_state = True
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as target:
+            target = os.fdopen(fd, "w", encoding="utf-8")
+        except BaseException:
+            os.close(fd)  # sinon le descripteur brut n'a plus de propriétaire
+            raise
+        try:
+            with target:
                 json.dump(state, target, sort_keys=True)   # niveau 1
                 target.flush()
                 os.fsync(target.fileno())
-                fsync_ok = True                            # niveau 3
+            # L'entrée de répertoire aussi, sinon le niveau 3 est un mensonge.
+            dir_fd = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+            fsync_ok = True                                # niveau 3
         except (OSError, ValueError) as exc:
             write_error = exc
         # SEULE AUTORITÉ pour le niveau 2 : ce qui est relisible sur disque.

@@ -87,7 +87,7 @@ jobs:
             "3. liaison socket/PID" \
             "4. ports HTTP/gRPC" \
             "5. contrats healthz" \
-            "6. refus collection" \
+            "6. refus collection ET alias préexistants" \
             "7. coexistence main+audit" \
             "8. arrêt contrôlé" \
             "9. 154 points" \
