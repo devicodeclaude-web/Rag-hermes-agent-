@@ -9,6 +9,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from scripts import g1_qdrant_session as session
@@ -234,6 +235,45 @@ class QdrantSessionSafety(unittest.TestCase):
             return handle
         return patch.object(session.os, "fdopen", only_state)
 
+    @staticmethod
+    def _spy_on_spawn():
+        """Capture le PID réellement engendré, pour prouver sa disparition."""
+        from unittest.mock import patch
+        seen = {}
+        real = session.subprocess.Popen
+
+        def spy(*a, **kw):
+            child = real(*a, **kw)
+            seen["pid"] = child.pid
+            return child
+        return patch.object(session.subprocess, "Popen", spy), seen
+
+    def _assert_child_is_gone(self, pid: int) -> None:
+        """Le nettoyage doit faire disparaître le PROCESSUS, pas que les fichiers.
+
+        Un fichier effacé pendant qu'un serveur survit est le pire des deux
+        mondes : plus aucune trace de ce qu'il faut arrêter.
+        """
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                os.waitpid(pid, os.WNOHANG)
+            except ChildProcessError:
+                pass
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            except PermissionError:
+                return
+            time.sleep(0.2)
+        # Diagnostic utile avant d'échouer : /proc/<pid>/stat s'il existe.
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")[:120]
+        except OSError:
+            stat = "(illisible)"
+        self.fail(f"le processus enfant {pid} survit au nettoyage : {stat}")
+
     def test_a_buffered_write_is_never_taken_for_a_durable_identity(self):
         """`json.dump` n'écrit que dans le tampon : le disque fait seul foi.
 
@@ -248,7 +288,8 @@ class QdrantSessionSafety(unittest.TestCase):
                 root = Path(tmp)
                 code = root / "server.py"
                 code.write_text(self._listening_server_source(), encoding="utf-8")
-                with self._proc_readable(), \
+                spy, seen = self._spy_on_spawn()
+                with self._proc_readable(), spy, \
                      patch.object(session, "_owns_listener", return_value=True), \
                      self._breaking_state_write(kind):
                     with self.assertRaisesRegex(ValueError, "non relisible sur disque"):
@@ -260,6 +301,9 @@ class QdrantSessionSafety(unittest.TestCase):
                 self.assertFalse((sess / "main.json").exists())
                 self.assertFalse((sess / "main").exists())
                 self.assertFalse((sess / "main.log").exists())
+                # Et surtout : le serveur engendré doit avoir DISPARU.
+                self.assertIn("pid", seen, "aucun processus engendré : test vide")
+                self._assert_child_is_gone(seen["pid"])
 
     def test_a_partial_state_write_does_not_wedge_the_session(self):
         """P1 : un état de 0 octet écrit par CE run doit être nettoyé par lui."""
@@ -293,7 +337,7 @@ class QdrantSessionSafety(unittest.TestCase):
                  patch.object(session, "_owns_listener", return_value=True), \
                  patch.object(session.os, "fsync",
                               side_effect=OSError(5, "I/O error")):
-                with self.assertRaisesRegex(ValueError, "enregistrée et relisible"):
+                with self.assertRaisesRegex(ValueError, "NON DURABLEMENT SYNCHRONIS"):
                     session.start_server(root, "main", Path(sys.executable),
                                          args=(str(code),),
                                          ports=self._free_ports(), timeout=15)

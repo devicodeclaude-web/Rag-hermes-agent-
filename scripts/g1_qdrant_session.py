@@ -319,33 +319,41 @@ def start_server(workdir: Path, name: str, binary: Path, *,
                  "binary": str(binary), "ports": list(chosen)}
         fd = os.open(state_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         created_state = True
-        # `json.dump` n'ecrit QUE dans le tampon Python : un flush ou un close
-        # en echec, ou une ecriture courte, laissent un fichier vide ou tronque.
-        # On capture l'echec SANS conclure, puis on RELIT le disque : une
-        # identite en memoire tampon n'est pas une identite enregistree.
+        # TROIS NIVEAUX À NE JAMAIS CONFONDRE :
+        #  1. ÉCRIT EN TAMPON   — `json.dump` a rendu la main. Ne prouve RIEN :
+        #     un flush en échec ou une écriture courte laissent un fichier vide
+        #     ou tronqué, et l'appelant croirait tenir une identité.
+        #  2. RELISIBLE         — relu depuis le disque et identique à l'objet
+        #     voulu. Suffit pour piloter `stop` dans CE processus et le suivant.
+        #  3. DURABLEMENT SYNC. — `fsync` a réussi. SEUL ce niveau survit à une
+        #     coupure d'alimentation ou à un crash noyau.
+        # Un `fsync` en échec interdit toute affirmation de durabilité : on peut
+        # alors seulement dire « relisible », et on le dit.
         write_error: BaseException | None = None
+        fsync_ok = False
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as target:
-                json.dump(state, target, sort_keys=True)
+                json.dump(state, target, sort_keys=True)   # niveau 1
                 target.flush()
                 os.fsync(target.fileno())
+                fsync_ok = True                            # niveau 3
         except (OSError, ValueError) as exc:
             write_error = exc
-        # SEULE AUTORITÉ : ce qui est relisible sur disque.
-        state_committed = _valid_state(root, name)
-        if state_committed and _load_state(root, name) != state:
-            state_committed = False  # relu mais different de ce qu'on a voulu écrire
-        if not state_committed:
+        # SEULE AUTORITÉ pour le niveau 2 : ce qui est relisible sur disque.
+        readable = _valid_state(root, name) and _load_state(root, name) == state
+        state_committed = readable
+        if not readable:
             raise ValueError(
                 f"identité non relisible sur disque après écriture ({state_path}) : "
                 "le serveur ne sera pas laissé sans enregistrement exploitable"
             ) from write_error
-        if write_error is not None:
-            # Identité durable MAIS écriture signalée en échec : le serveur
-            # tourne et reste pilotable par `stop` ; ne jamais le tuer ici.
+        if not fsync_ok:
+            # Relisible, mais AUCUNE durabilité affirmable.
             raise ValueError(
-                f"identité enregistrée et relisible, mais l'écriture a signalé "
-                f"une erreur ({write_error!r}) : vérifier le stockage du pod"
+                f"identité RELISIBLE mais NON DURABLEMENT SYNCHRONISÉE "
+                f"({state_path}) : fsync a échoué ({write_error!r}). Le serveur "
+                f"tourne et reste pilotable par `stop`, mais un crash noyau "
+                f"pourrait perdre cet enregistrement — vérifier le stockage du pod."
             ) from write_error
         return state
     except BaseException:
