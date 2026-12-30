@@ -14,6 +14,38 @@ from rag_hermes.qdrant_store import chunk_to_point
 from scripts import g1_qdrant_restore as restore
 
 
+def require_supported_filter(query_filter):
+    """Fail closed when the test oracle cannot model a Qdrant condition."""
+    if type(query_filter) is not dict or not ({"must", "min_should"} & query_filter.keys()):
+        raise ValueError("unsupported test filter")
+    if query_filter.keys() - {"must", "min_should", "comment"}:
+        raise ValueError("unsupported test filter operator")
+    must = query_filter.get("must", [])
+    if type(must) is not list:
+        raise ValueError("unsupported must")
+    minimum = query_filter.get("min_should")
+    if minimum is not None:
+        if (type(minimum) is not dict or set(minimum) != {"conditions", "min_count"}
+                or type(minimum["conditions"]) is not list
+                or type(minimum["min_count"]) is not int or minimum["min_count"] < 1):
+            raise ValueError("unsupported min_should")
+    for condition in must + (minimum["conditions"] if minimum is not None else []):
+        if type(condition) is not dict:
+            raise ValueError("unsupported condition")
+        if "must" in condition or "min_should" in condition:
+            require_supported_filter(condition)
+        elif (set(condition) == {"key", "match"} and type(condition["key"]) is str
+              and type(condition["match"]) is dict
+              and set(condition["match"]) in ({"value"}, {"any"})):
+            continue
+        elif (set(condition) == {"key", "range"} and type(condition["key"]) is str
+              and type(condition["range"]) is dict
+              and set(condition["range"]) == {"lte"}):
+            continue
+        else:
+            raise ValueError("unsupported test filter condition")
+
+
 class FakeQdrant:
     def __init__(self, chunks):
         self.points = [chunk_to_point(c, [1.0] * 1024, sparse_weights={"42": 1.0})
@@ -71,6 +103,7 @@ class FakeQdrant:
 
     def query_route(self, name, route, vector, query_filter):
         self.calls.append(("query", route, query_filter))
+        require_supported_filter(query_filter)
         if self.query_hits is not None:
             return self.query_hits(route, query_filter)
         return [{"id": p["id"], "payload": p["payload"]} for p in self.points
@@ -236,6 +269,18 @@ class RestoreTests(unittest.TestCase):
             "must": [{"key": "tenant_id", "match": {"value": ctx.tenant_id}}],
             "comment": ctx.user_id,
         }):
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
+                self.run_restore(forged=intruder)
+
+    def test_operateur_de_filtre_non_pris_en_charge_ne_simule_pas_un_refus_acl(self):
+        intruder = AuthorizationContext("tenant-a", "intruder", (), 0)
+        original = restore.build_qdrant_filter
+        def filter_with_unsupported_should(ctx):
+            if ctx.user_id == "intruder":
+                return {"must": [{"should": [{"key": "tenant_id",
+                                              "match": {"value": ctx.tenant_id}}]}]}
+            return original(ctx)
+        with patch.object(restore, "build_qdrant_filter", side_effect=filter_with_unsupported_should):
             with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
                 self.run_restore(forged=intruder)
 
