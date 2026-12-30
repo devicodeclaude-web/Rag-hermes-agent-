@@ -1,0 +1,222 @@
+"""CPU restore gates: deliberately small synthetic producer, never the locked corpus."""
+import copy
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from rag_hermes.acl import AuthorizationContext, Chunk
+from rag_hermes.index_integrity import verify_index_snapshot
+from rag_hermes.qdrant_store import chunk_to_point
+from scripts import g1_qdrant_restore as restore
+
+
+class FakeQdrant:
+    def __init__(self, chunks):
+        self.points = [chunk_to_point(c, [1.0] * 1024, sparse_weights={"42": 1.0})
+                       for c in chunks]
+        self.pages = None
+        self.calls = []
+        self.names = ()
+        self.alias = False
+        self.version = "1.19.0"
+        self.metadata = {
+            "status": "green", "optimizer_status": "ok",
+            "config": {"params": {"vectors": {"dense": {"size": 1024, "distance": "Cosine"}},
+                                  "sparse_vectors": {"sparse": {}}}},
+            "payload_schema": {entry["field_name"]: {
+                "data_type": entry["field_schema"] if isinstance(entry["field_schema"], str)
+                else entry["field_schema"]["type"],
+                "params": {"is_tenant": True} if entry["field_name"] == "tenant_id" else {},
+            } for entry in json.loads((Path(__file__).parents[1] / "qdrant/payload-indexes.json").read_text())["payload_indexes"]},
+        }
+        self.count = len(self.points)
+        self.upload_error = None
+        self.query_hits = None
+
+    def list_collections(self):
+        self.calls.append("list")
+        return self.names
+
+    def collection_exists(self, name):
+        self.calls.append("exists")
+        return self.alias
+
+    def upload_snapshot(self, name, snapshot, *, checksum, priority):
+        self.calls.append(("upload", name, checksum, priority))
+        if self.upload_error:
+            raise self.upload_error
+
+    def count_exact(self, name):
+        self.calls.append("count_exact")
+        return self.count
+
+    def scroll_page(self, name, *, limit=100, offset=None):
+        self.calls.append(("scroll", offset))
+        if self.pages is not None:
+            return self.pages[offset]
+        start = offset or 0
+        data = [{"id": p["id"], "payload": p["payload"]} for p in self.points]
+        return data[start:start + limit], (start + limit if start + limit < len(data) else None)
+
+    def get_collection(self, name):
+        self.calls.append("metadata")
+        return self.metadata
+
+    def read_vectors(self, name, ids):
+        return [p for p in self.points if p["id"] in ids]
+
+    def query_route(self, name, route, vector, query_filter):
+        self.calls.append(("query", route, query_filter))
+        if self.query_hits is not None:
+            return self.query_hits(route, query_filter)
+        if "forged" in json.dumps(query_filter):
+            return []
+        return [{"id": self.points[0]["id"], "payload": self.points[0]["payload"]}]
+
+
+def producer():
+    return [Chunk(f"chunk-{i}", f"doc-{i // 2}", f"text-{i}", "tenant-a", "private", (), (),
+                  "owner", 0, 1, "a" * 64) for i in range(4)]
+
+
+class RestoreTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.snapshot = Path(self.tmp.name) / "synthetic.snapshot"
+        self.snapshot.write_bytes(b"not a real snapshot: fake-client tests only")
+        self.sha = hashlib.sha256(self.snapshot.read_bytes()).hexdigest()
+        self.chunks = producer()
+        self.client = FakeQdrant(self.chunks)
+        self.digest = verify_index_snapshot(self.chunks,
+            [{"id": p["id"], "payload": p["payload"]} for p in self.client.points]).payload_sha256
+        self.options = dict(client=self.client, snapshot=self.snapshot, checksum=self.sha,
+            target="synthetic_restored", original="synthetic_source", chunks=self.chunks,
+            expected_digest=self.digest, expected_count=4, expected_documents=2,
+            probe={"dense": [1.0] * 1024, "sparse": {"indices": [42], "values": [1.0]}},
+            context=AuthorizationContext("tenant-a", "owner", (), 0),
+            forged=AuthorizationContext("forged", "intruder", (), 0))
+
+    def run_restore(self, **overrides):
+        return restore.restore_snapshot(**(self.options | overrides))
+
+    def test_refuse_empreinte_absente_ou_divergente(self):
+        for digest in ("", "0" * 64, "not-a-hash"):
+            with self.subTest(digest=digest), self.assertRaisesRegex(restore.RestoreBlocked, "G-R1"):
+                self.run_restore(checksum=digest)
+            self.assertEqual(self.client.calls, [])
+
+    def test_refuse_collection_ou_alias_existant(self):
+        for names, alias in ((("synthetic_restored",), False), ((), True)):
+            self.client.calls.clear()
+            self.client.names, self.client.alias = names, alias
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R4"):
+                self.run_restore()
+            self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls))
+        self.client.names, self.client.alias = (), False
+
+    def test_refuse_priorite_par_defaut(self):
+        with self.assertRaisesRegex(restore.RestoreBlocked, "G-R5"):
+            self.run_restore(priority="replica")
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls))
+        self.client.calls.clear()
+        self.run_restore()
+        self.assertIn(("upload", "synthetic_restored", self.sha, "snapshot"), self.client.calls)
+
+    def test_refuse_version_de_serveur_non_epinglee(self):
+        self.client.version = "1.20.0"
+        with self.assertRaisesRegex(restore.RestoreBlocked, "G-R2"):
+            self.run_restore()
+        self.assertEqual(self.client.calls, [])
+
+    def test_refuse_environnement_qdrant_herite(self):
+        with patch.dict("os.environ", {"QDRANT__CLUSTER__ENABLED": "true", "QDRANT__STORAGE__STORAGE_PATH": "/bad"}):
+            env = restore.isolated_environment(Path(self.tmp.name) / "storage", (6333, 6334, 6335))
+        self.assertEqual(env["QDRANT__CLUSTER__ENABLED"], "false")
+        self.assertEqual(env["QDRANT__STORAGE__STORAGE_PATH"], str(Path(self.tmp.name) / "storage"))
+        self.assertEqual(env["QDRANT__SERVICE__ENABLE_SNAPSHOT_URL_RECOVERY"], "false")
+
+    def test_compte_exact_divergent_fait_echouer(self):
+        for number in (0, 3, 5):
+            self.client.calls.clear()
+            self.client.count = number
+            with self.subTest(count=number), self.assertRaisesRegex(restore.RestoreBlocked, "G-R6"):
+                self.run_restore()
+        self.client.count = 4
+
+    def test_inventaire_incomplet_fait_echouer(self):
+        for points in (self.client.points[:2], self.client.points[:-1]):
+            self.client.pages = {None: ([{"id": p["id"], "payload": p["payload"]} for p in points], None)}
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R7"):
+                self.run_restore()
+        self.client.pages = None
+
+    def test_pagination_suivie_jusqu_a_la_fin(self):
+        data = [{"id": p["id"], "payload": p["payload"]} for p in self.client.points]
+        self.client.pages = {None: (data[:1], 17), 17: (data[1:3], 18), 18: (data[3:], None)}
+        self.run_restore()
+        self.assertEqual([x for x in self.client.calls if isinstance(x, tuple) and x[0] == "scroll"],
+                         [("scroll", None), ("scroll", 17), ("scroll", 18),
+                          ("scroll", None), ("scroll", 17), ("scroll", 18)])
+
+    def test_schema_divergent_fait_echouer(self):
+        for keys, value in ((["config", "params", "vectors", "dense", "size"], 512),
+                            (["config", "params", "vectors", "dense", "distance"], "Dot"),
+                            (["config", "params", "sparse_vectors"], {})):
+            self.client.metadata = copy.deepcopy(FakeQdrant(self.chunks).metadata)
+            obj = self.client.metadata
+            for key in keys[:-1]:
+                obj = obj[key]
+            obj[keys[-1]] = value
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R8"):
+                self.run_restore()
+
+    def test_index_de_payload_manquant_fait_echouer(self):
+        for alteration in ("missing", "tenant"):
+            self.client.metadata = copy.deepcopy(FakeQdrant(self.chunks).metadata)
+            schema = self.client.metadata["payload_schema"]
+            if alteration == "missing":
+                schema.pop("classification")
+            else:
+                schema["tenant_id"]["params"] = {}
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R9"):
+                self.run_restore()
+
+    def test_metadonnees_acl_manquantes_font_echouer(self):
+        for field in ("owner_id", "allowed_user_ids", "source_sha"):
+            self.client.points = copy.deepcopy(FakeQdrant(self.chunks).points)
+            self.client.points[0]["payload"].pop(field)
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R10"):
+                self.run_restore()
+
+    def test_points_dense_only_sont_comptes_et_declares(self):
+        self.client.points[0]["vector"].pop("sparse")
+        result = self.run_restore()
+        self.assertEqual(result["dense_only"], 1)
+
+    def test_empreinte_logique_inconnue_rend_unknown_pas_pass(self):
+        with self.assertRaisesRegex(restore.RestoreBlocked, "G-R11.*UNKNOWN"):
+            self.run_restore(expected_digest=None)
+        with self.assertRaisesRegex(restore.RestoreBlocked, "G-R11"):
+            self.run_restore(expected_digest="f" * 64)
+
+    def test_restauration_partielle_n_est_jamais_rejouee(self):
+        self.client.upload_error = RuntimeError("network lost after creation")
+        with self.assertRaisesRegex(restore.RestoreBlocked, "G-R5.*pendant"):
+            self.run_restore()
+        self.assertEqual(len([c for c in self.client.calls if isinstance(c, tuple) and c[0] == "upload"]), 1)
+        self.assertFalse(any(c in ("delete", "remove") for c in self.client.calls))
+
+    def test_arret_de_session_reste_possible_sans_gpu_et_nomme_les_instances_incertaines(self):
+        from scripts import g1_qdrant_session as session
+        with patch.object(session, "main", return_value=1) as stop:
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R3.*arrêt incertain.*main.*audit"):
+                restore.stop_session(Path(self.tmp.name))
+            stop.assert_called_once_with(["g1_qdrant_session.py", "stop", self.tmp.name])
+
+
+if __name__ == "__main__":
+    unittest.main()

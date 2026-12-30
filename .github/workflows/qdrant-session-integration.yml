@@ -97,10 +97,37 @@ jobs:
           done
           echo "dix proprietes observees et tracees."
 
+      - name: Real synthetic snapshot restore (CPU, x86_64, no doubles)
+        shell: bash
+        run: |
+          set -euo pipefail
+          PYTHONPATH=. python scripts/integration_g1_qdrant_restore.py \
+            --qdrant-binary /tmp/qdrant-integration-bin/qdrant \
+            --archive /tmp/qdrant-integration.tar.gz \
+            2>&1 | tee /tmp/restore-integration-evidence.txt
+
+      - name: Assert synthetic restore verdict and explicit refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q '^SYNTHETIC RESTORE VERDICT : PASS ' /tmp/restore-integration-evidence.txt
+          for gate in G-R1 G-R4 G-R5; do
+            grep -q "^EXPECTED $gate:" /tmp/restore-integration-evidence.txt \
+              || { echo "preuve de refus manquante : $gate"; exit 1; }
+          done
+
       - name: Upload integration evidence even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qdrant-session-integration-evidence
           path: /tmp/integration-evidence.txt
+          if-no-files-found: warn
+
+      - name: Upload synthetic restore evidence even on failure
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qdrant-restore-integration-evidence
+          path: /tmp/restore-integration-evidence.txt
           if-no-files-found: warn
