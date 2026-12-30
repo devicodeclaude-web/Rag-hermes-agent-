@@ -251,6 +251,31 @@ class ElementaryJournalForm(unittest.TestCase):
         self.assertEqual(state["execution_state"], "interrupted")
         self.assertEqual(state["integrity_state"], "unverified")
 
+    def _partial_cited_journal(self, counts):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
+                        "stage": "generation", "status": "ok"})
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                        "failed": False, "failure_code": None})
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 2,
+                        "stage": "citations", "status": "ok"})
+        journal.append({"kind": "run_complete", "generator_call_count": 1,
+                        "terminal_status_count": len(IDS), "counts": counts})
+        return journal.read_written()
+
+    def test_journal_partiel_refuse_un_compte_qui_nie_une_citation_reussie(self):
+        state = self._partial_cited_journal({"backend_error": len(IDS)})
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
+    def test_journal_partiel_coherent_ne_devient_pas_complet(self):
+        state = self._partial_cited_journal({"answered": 1, "backend_error": len(IDS) - 1})
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "finished")
+        self.assertEqual(state["integrity_state"], "verified")
+
     def test_marqueur_ne_valide_pas_des_indices_de_phase_discontinus(self):
         journal = PrivateJournal(self.path)
         self.addCleanup(journal.close)

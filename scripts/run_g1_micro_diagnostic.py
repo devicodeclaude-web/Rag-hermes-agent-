@@ -538,6 +538,13 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
                    for r in stages)):
         return False
     verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}
+    # Refuse a count that erases an observed success, including in an
+    # incomplete run. Missing citation witnesses are handled by a separate
+    # guard; this check does not claim their counts are proven.
+    witnessed_answers = sum(verdicts.get((call["case_id"], "citations")) == "ok"
+                            for call in calls)
+    if cast(dict[str, int], marker["counts"]).get("answered", 0) < witnessed_answers:
+        return False
     for call in calls:
         case_id = call["case_id"]
         if ((case_id, "generation") not in verdicts
