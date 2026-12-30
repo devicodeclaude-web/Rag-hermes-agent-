@@ -137,7 +137,9 @@ copie divergente laisserait un prévol accepter ce que l'autre refuse.
 
 Le plan recopie les trois chiffres du reçu avec leur chemin exact. Un chiffre
 non fini (`NaN`/infini), négatif, ou une capacité nulle est refusé avant la
-publication du plan ; la forme `float` seule ne suffit pas à valider une mesure :
+publication du plan ; chaque pic de phase doit aussi rester inférieur ou égal
+à la capacité de la carte déclarée dans le même reçu. La forme `float` seule ne
+suffit pas à valider une mesure :
 
 | champ du plan | source |
 | --- | --- |

@@ -507,6 +507,23 @@ class G1MeasuredVramTests(unittest.TestCase):
         json.dumps(measured_vram(_receipt()), allow_nan=False)
 
 
+    def test_stage_peak_cannot_exceed_reported_card_capacity(self):
+        for stage in ("reranker", "embedding"):
+            with self.subTest(stage=stage):
+                receipt = _receipt()
+                receipt["report"][stage]["peak_allocated_vram_gib"] = 1000.0
+                with self.assertRaisesRegex(ValueError, "peak_allocated_vram_gib.*vram_gib"):
+                    measured_vram(receipt)
+        receipt = _receipt()
+        receipt["report"]["hardware"]["vram_gib"] = 0.5
+        with self.assertRaisesRegex(ValueError, "peak_allocated_vram_gib.*vram_gib"):
+            measured_vram(receipt)
+        receipt = _receipt()
+        receipt["report"]["hardware"]["vram_gib"] = max(
+            receipt["report"][stage]["peak_allocated_vram_gib"]
+            for stage in ("reranker", "embedding"))
+        measured_vram(receipt)  # boundary equality is physically possible
+
 class G1MeasuredRunCrossCheckTests(unittest.TestCase):
     def test_the_measured_run_agrees_with_the_pinned_contract(self):
         manifest = _manifest()

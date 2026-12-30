@@ -415,6 +415,11 @@ def measured_vram(receipt: Mapping[str, Any] | None) -> dict[str, Any]:
         raise ValueError(
             "receipt report.hardware.vram_gib must be a finite positive float"
         )
+    for stage, peak in stages.items():
+        if peak > capacity:
+            raise ValueError(
+                f"receipt report.{stage}.peak_allocated_vram_gib exceeds report.hardware.vram_gib"
+            )
     return {
         "receipt_present": True,
         "receipt_path": _RECEIPT_RELPATH,
