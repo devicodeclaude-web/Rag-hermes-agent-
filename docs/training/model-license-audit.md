@@ -1,0 +1,61 @@
+# Audit documentaire des licences de modèles — axe C (brouillon)
+
+**État vérifié le 30 décembre 2026.** Périmètre : fichiers de licence et fiches publiés par les titulaires sur leurs dépôts de poids Hugging Face, texte Apache-2.0, et conditions officielles des services lorsqu'elles sont pertinentes.[1][7][8] Les révisions ci-dessous figent les *fiches/licences consultées*, pas une preuve d'audit cryptographique des poids eux-mêmes. Aucun poids téléchargé, aucune inférence ni formation exécutée. Ce document n'est **pas un avis juridique** ni un feu vert à la distillation ou à la commercialisation.
+
+## Identité précise et couche « poids »
+
+| Rôle envisagé | Dépôt officiel / révision consultée | Texte vérifié et réserve |
+|---|---|---|
+| Enseignant Qwen | `Qwen/Qwen3-32B` — `9216db5781bf21249d130ec9da846c4624c16137` | Fiche `license: apache-2.0` et fichier `LICENSE` Apache-2.0.[1][2] |
+| Enseignant Mistral | `mistralai/Mistral-Small-3.2-24B-Instruct-2506` — `95a6d26c4bfb886c58daf9d3f7332c857cb27b43` | Fiche `license: apache-2.0` ; **pas de fichier `LICENSE` dans l'inventaire de 19 fichiers renvoyé par l'API du dépôt consulté**.[20] Tension entre la FAQ licence des modèles et la page tarifaire commerciale : voir ci-dessous.[7][14][21] |
+| Enseignant OpenAI | `openai/gpt-oss-120b` — `b5c939de8f754692c1647ca79fbf85e8c1e70f8a` | Fiche et fichier `LICENSE` Apache-2.0 ; fichier distinct `USAGE_POLICY`.[8][9][10] |
+| Élève Qwen 8B | `Qwen/Qwen3-8B` — `b968826d9c46dd6066d109eabc6255188de91218` | Fiche et `LICENSE` Apache-2.0.[3][4] |
+| Élève Qwen 7B | `Qwen/Qwen2.5-7B-Instruct` — `a09a35458c702b33eeacc393d103063234e8bc28` | Fiche et `LICENSE` Apache-2.0 ; **ce n'est pas Qwen3**. « Qwen 7B » seul ne désigne pas un artefact univoque : confirmer famille, variante, révision et éventuel fine-tune avant d'étendre cette analyse.[5][6] |
+| Élève OpenAI | `openai/gpt-oss-20b` — `6cee5e81ee83917806bbde320786a8fb61efebee` | Fiche et `LICENSE` Apache-2.0 ; fichier distinct `USAGE_POLICY`.[11][12][13] |
+
+**Portée du texte Apache-2.0.** La licence donne notamment les droits sur l'œuvre licenciée de reproduction, création d'œuvres dérivées, sous-licence et distribution, sous conditions ; les redistributions exigent copie de la licence, indication des modifications et conservation des avis pertinents, y compris `NOTICE` s'il existe.[17] Elle ne confère pas un droit aux marques.[17] Ces clauses s'appliquent aux œuvres effectivement couvertes, pas automatiquement à toute donnée d'entraînement, tout output, tout service distant, ni à un autre checkpoint portant un nom voisin.[17]
+
+## Matrice des questions à trancher avant un pipeline
+
+| Question | Poids auto-hébergés | API / service hébergé |
+|---|---|---|
+| **Distillation enseignant → élève** | Pour les checkpoints précisément listés, la licence des poids permet l'adaptation d'une œuvre licenciée, mais **ne dit pas explicitement que tout corpus de sorties synthétiques est libre de tout autre droit**. Une distillation par sorties n'est pas nécessairement une œuvre dérivée des poids ; ne pas transformer cette absence de clause en autorisation universelle. Vérifier provenance des prompts/données, éventuelles sorties protégées et conditions d'accès réellement acceptées.[2][4][6][9][12][17] | Ne pas transposer Apache-2.0 à des appels API. Les conditions commerciales OpenAI limitent l'utilisation d'outputs de **ses services** pour développer des modèles concurrents sauf « Permitted Exception » définie étroitement ; elles ne régissent pas par défaut les poids gpt-oss auto-hébergés, et gpt-oss n'est **pas servi par l'API OpenAI**. Les conditions commerciales Mistral interdisent notamment l'extraction/rétro-ingénierie par outputs et restreignent l'entraînement d'un **produit concurrent de génération d'images** à partir d'outputs images, sans clause générale positive de distillation textuelle.[19][22][16] |
+| **Outputs** | Les fichiers Apache des poids n'attribuent pas, à eux seuls, la propriété de chaque texte généré ni une garantie d'unicité/non-contrefaçon. Droits sur données d'entrée et sorties à examiner séparément ; prudence accrue si l'on republie un corpus synthétique.[17] | Les termes commerciaux Mistral et OpenAI attribuent au client les droits que le fournisseur peut avoir sur l'output, dans la mesure permise par la loi ; ces clauses sont **contractuelles, limitées au service** et accompagnées d'obligations/restrictions, pas des clauses de licence des poids.[16][19] |
+| **Redistribution des poids, modifications et élèves** | Apache-2.0 prévoit reproduction/distribution et œuvres dérivées avec conditions de la section 4 ; conserver licence, avis applicables, signaler les modifications. La redistribution d'un **élève entraîné sur outputs** ne se déduit pas mécaniquement de la seule licence du poids enseignant : examiner droits sur corpus, éventuels composants incorporés et licence propre au poids élève.[17] | Un droit de recevoir des outputs via API ne vaut pas accès, extraction, ni redistribution des poids du service ; les termes OpenAI et Mistral sont des contrats d'accès distincts.[19][16] |
+| **Commercialisation / auto-hébergement** | Les fiches Qwen et gpt-oss portent Apache-2.0 ; OpenAI présente explicitement la personnalisation et le déploiement commercial des gpt-oss comme possibles sous cette licence, sous réserve des conditions applicables.[1][2][8][9][11][12][18][22] **Mistral : conflit documentaire non tranché.** La fiche de `Mistral-Small-3.2-24B-Instruct-2506` indique Apache-2.0 ; une FAQ Mistral datée du 12 août 2026 explique qu'Apache permet tout usage, dont modification et distribution, et réserve une exception de revenu à *certains modèles sous MIT modifiée* ; la page tarifaire de Mistral dit pourtant que les déploiements commerciaux de modèles open-weight requièrent une licence distincte. Ne pas arbitrer seul la portée contractuelle de ces pages pour ce checkpoint : confirmation écrite du fournisseur et conseil juridique avant commercialisation.[7][14][21] | Les produits/services Mistral sur infrastructure client exigent une autorisation explicite dans un *Order Form* selon les conditions commerciales ; cette catégorie contractuelle n'est pas automatiquement la même chose que l'exploitation d'un dépôt public Apache. Les API ont leurs propres contrats, politiques, tarifs et éventuels termes partenaires : identifier le fournisseur et le canal exacts avant toute décision. **Aucune API OpenAI ne sert gpt-oss** ; une API tierce d'hébergement aurait ses propres conditions.[16][19][22] |
+| **Acceptable-use** | Le fichier `USAGE_POLICY` associé à chaque gpt-oss impose le respect des lois applicables lors de l'utilisation du modèle ; il ne formule pas, dans le texte consulté, de permission spéciale de distillation. La politique d'usage Mistral dit expressément **ne pas s'appliquer** aux produits déployés sur infrastructure client, partenaires ou aux modèles/produits IA open-source ; elle ne dispense évidemment pas des lois ou d'autres contrats applicables. Aucune politique Qwen autonome de poids n'a été établie ici au-delà des fichiers consultés.[10][13][15] | La politique d'usage Mistral s'applique aux produits accessibles sur sa plateforme et couvre les activités/contenus interdits qu'elle énumère ; les conditions commerciales ajoutent leurs propres restrictions. Les conditions OpenAI API sont distinctes du `USAGE_POLICY` minimal joint aux dépôts gpt-oss. Pour une API Qwen/Alibaba ou un fournisseur tiers, **conditions et droits de sortie non vérifiés dans ce dossier** : ne pas leur appliquer par défaut la licence des poids.[15][16][19] |
+
+## Ambiguïtés et vérifications requises avant décision
+
+1. **Mistral commercial** : obtenir une confirmation écrite, visant explicitement `Mistral-Small-3.2-24B-Instruct-2506` et la révision retenue, sur l'articulation entre sa fiche `apache-2.0`, l'absence de `LICENSE` dans le dépôt, la FAQ officielle sur Apache et la page tarifaire discordante ; obtenir le cas échéant l'Order Form et les conditions propres à l'infrastructure.[7][14][20][21]
+2. **« Qwen 7B »** : confirmer que l'élève prévu est bien `Qwen/Qwen2.5-7B-Instruct`, et non un autre checkpoint 7B, une version quantifiée/repackagée ou un modèle dérivé avec licence différente.[5][6]
+3. **Canal de génération** : établir pour chaque enseignant si les sorties viendront de poids locaux ou d'une API, l'identité du fournisseur API, les conditions acceptées et la version de celles-ci. La simple disponibilité d'une interface compatible OpenAI en auto-hébergement ne la transforme pas en API contractuelle OpenAI ; OpenAI ne sert pas gpt-oss dans son API.[1][16][19][22]
+4. **Distillation et corpus** : documenter prompts, provenance des données, droits des tiers, sorties retenues, éventuelle reproduction et conditions de redistribution de l'élève. Les sources consultées ne donnent **aucune autorisation affirmative générale** de revendre n'importe quel élève distillé d'outputs, quel que soit le canal.[16][17][19]
+5. **Versions mouvantes** : les SHA figent les documents HF ; les pages Mistral/OpenAI hors dépôt sont des pages vivantes (politique Mistral d'usage : effet 11 juin 2026 ; conditions commerciales : effet 25 septembre 2026 ; accord OpenAI business : effet 1er janvier 2026). Archiver la version effectivement acceptée avant exploitation et faire valider les conflits par un juriste.[15][16][19]
+
+**Conclusion de travail :** périmètre des poids identifié, mais **pas de décision juridique affirmative** de distillation/commercialisation ; le cas Mistral et l'éventuel usage API exigent résolution préalable. Aucun modèle DeepSeek n'entre dans ce dossier.
+
+## Sources
+
+[1] https://huggingface.co/Qwen/Qwen3-32B/raw/9216db5781bf21249d130ec9da846c4624c16137/README.md — Qwen/Qwen3-32B README.md
+[2] https://huggingface.co/Qwen/Qwen3-32B/raw/9216db5781bf21249d130ec9da846c4624c16137/LICENSE — Qwen/Qwen3-32B LICENSE
+[3] https://huggingface.co/Qwen/Qwen3-8B/raw/b968826d9c46dd6066d109eabc6255188de91218/README.md — Qwen/Qwen3-8B README.md
+[4] https://huggingface.co/Qwen/Qwen3-8B/raw/b968826d9c46dd6066d109eabc6255188de91218/LICENSE — Qwen/Qwen3-8B LICENSE
+[5] https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/README.md — Qwen/Qwen2.5-7B-Instruct README.md
+[6] https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/raw/a09a35458c702b33eeacc393d103063234e8bc28/LICENSE — Qwen/Qwen2.5-7B-Instruct LICENSE
+[7] https://huggingface.co/mistralai/Mistral-Small-3.2-24B-Instruct-2506/raw/95a6d26c4bfb886c58daf9d3f7332c857cb27b43/README.md — mistralai/Mistral-Small-3.2-24B-Instruct-2506 README.md
+[8] https://huggingface.co/openai/gpt-oss-120b/raw/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/README.md — openai/gpt-oss-120b README.md
+[9] https://huggingface.co/openai/gpt-oss-120b/raw/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/LICENSE — openai/gpt-oss-120b LICENSE
+[10] https://huggingface.co/openai/gpt-oss-120b/raw/b5c939de8f754692c1647ca79fbf85e8c1e70f8a/USAGE_POLICY — openai/gpt-oss-120b USAGE_POLICY
+[11] https://huggingface.co/openai/gpt-oss-20b/raw/6cee5e81ee83917806bbde320786a8fb61efebee/README.md — openai/gpt-oss-20b README.md
+[12] https://huggingface.co/openai/gpt-oss-20b/raw/6cee5e81ee83917806bbde320786a8fb61efebee/LICENSE — openai/gpt-oss-20b LICENSE
+[13] https://huggingface.co/openai/gpt-oss-20b/raw/6cee5e81ee83917806bbde320786a8fb61efebee/USAGE_POLICY — openai/gpt-oss-20b USAGE_POLICY
+[14] https://mistral.ai/pricing — Mistral pricing
+[15] https://legal.mistral.ai/terms/usage-policy — Mistral usage policy
+[16] https://legal.mistral.ai/terms/commercial-terms-of-service — Mistral commercial terms
+[17] https://www.apache.org/licenses/LICENSE-2.0.txt — Apache License 2.0
+[18] https://openai.com/open-models — OpenAI open models
+[19] https://openai.com/policies/business-terms — OpenAI business terms
+[20] https://huggingface.co/api/models/mistralai/Mistral-Small-3.2-24B-Instruct-2506 — Hugging Face API: inventaire officiel du dépôt Mistral
+[21] https://help.mistral.ai/en/articles/347393-under-which-license-are-mistral-s-open-models-available — Mistral Help Center, 12 août 2026
+[22] https://help.openai.com/en/articles/11870455-openai-open-weight-models-gpt-oss — OpenAI Help Center, gpt-oss / API

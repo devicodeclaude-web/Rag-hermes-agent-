@@ -1,0 +1,45 @@
+# Axe C — faisabilité matérielle et coût (brouillon, sans essai GPU)
+
+**Nature des chiffres : calculs de planification, zéro mesure.** Modèle considéré : `openai/gpt-oss-20b` officiel, ~20,91 Md paramètres **totaux**, ~3,61 Md activés par token, 24 couches et 8 têtes KV de dimension 64 dans sa fiche d'architecture. Les trois shards de poids MXFP4 de la liste de fichiers officielle sont affichés à 4,79 + 4,80 + 4,17 Go décimaux : **~13,76 Go, soit ~12,82 Gio calculés sur tailles arrondies** ; OpenAI annonce une exécution dans 16 Go de mémoire. Cela concerne d'abord le **chargement/inférence**, pas l'entraînement. La fiche du dépôt décrit la quantification MXFP4 des experts MoE. Il faut relever la révision réelle du modèle, la version du runtime/kernels, l'architecture GPU et la mémoire libre *avant* tout plan d'exécution : aucun de ces éléments n'est observé ici.[1][23][24]
+
+## 1. Comptabilité théorique explicite
+
+Conventions : `P = 20,91 × 10⁹` paramètres ; `1 Gio = 2³⁰ octets`. **Poids BF16** = `P × 2 / 2³⁰ = 38,95 Gio` (arrondi) ; tous les experts restent résidents, bien que seuls certains s'activent par token. **Poids 4 bits idéaux** = `P × 0,5 / 2³⁰ = 9,74 Gio`, *borne arithmétique irréaliste* (échelles, tenseurs non quantifiés, métadonnées et alignement). La somme arrondie des trois shards officiels de poids, ~12,82 Gio, est une approximation de taille de fichiers, pas une mesure de VRAM du processus.[24] **Adam complet conservateur** = `P × 16 / 2³⁰ = 311,58 Gio` au total pour poids BF16 2 + gradients 2 + copie master FP32 4 + moments FP32 8 octets/paramètre ; si la pile n'a pas de master explicite, variante 12 octets/paramètre = 233,69 Gio. Ces bornes **incluent dans `P`** experts, routeur et embeddings, mais **excluent** activations, buffers temporaires, fragmentation, communication et framework ; les paramètres actifs/token ne remplacent jamais `P` pour le stockage d'Adam.[1]
+
+Illustration d'un adaptateur **hypothétique de 20 M de paramètres entraînés** : `20 M × 16 / 2³⁰ = 0,30 Gio` pour poids+grad+master+moments de l'adaptateur ; le nombre réel dépend des cibles MoE, rangs et modules, et la base doit toujours être chargée. Les techniques PEFT/LoRA et quantification de base sont décrites par Hugging Face, mais leur prise en charge précise de **ce** checkpoint, ce noyau, ces experts et ce GPU n'est pas garantie par la documentation générique.[3][5][18]
+
+**Cache KV illustratif à l'inférence uniquement** (BF16, hypothèse conservatrice de séquence intégrale sur toutes les couches, sans partage) : `24 couches × 8 têtes KV × 64 dim × 2 (K,V) × 2 octets = 49 152 octets/token`, soit **0,188 Gio pour 4 096 tokens** ou **0,211 Gio pour 4 608 tokens** par séquence, hors blocs, fragmentation, batching et buffers. L'attention glissante éventuelle peut changer le cache réellement alloué ; un entraînement avec rétropropagation conserve des **activations**, pas seulement ce KV d'inférence. Les longueurs et couches doivent être confrontées à la configuration exacte du modèle/runtime.[1]
+
+## 2. Scénarios par capacité nominale — hypothèses, pas verdicts empiriques
+
+| Matériel disponible | Inférence checkpoint MXFP4 officiel | LoRA base BF16 gelée | QLoRA/base quantifiée | SFT complet Adam |
+|---|---|---|---|---|
+| **RTX 5060 Ti 8 Go (1 × 8 Go)** | **Non soutenu par la borne de fichier ~12,8 Gio** ; offload CPU éventuel = autre expérience, non promis. | 38,95 Gio de poids seuls : non. | 9,74 Gio idéaux 4 bits **déjà > 8 Go** ; non démontré. | 233,69–311,58 Gio : non. |
+| **NVIDIA A40 48 Go (1 × 48 Go)** | Poids ~12,8 Gio ; si 48 Go décimaux, `44,70−12,8 = 31,90 Gio` nominaux restant **avant** allocations ; essai de chargement nécessaire. | 38,95 Gio de poids → `44,70−38,95 = 5,76 Gio` restants avant activations (48 Go décimaux) : **très serré, non garanti**. | Potentiellement plus de marge si conversion/chargement compatible ; MXFP4 natif ≠ QLoRA NF4. | Non, même borne optimiste bien >48. |
+| **1 × 80 Go** | Poids ~12,8 Gio ; si 80 Go décimaux, ~61,71 Gio nominaux restant, non une mesure de contexte/débit. | 38,95 Gio poids → `74,51−38,95 = 35,56 Gio` avant entraînement (80 Go décimaux) : candidat à qualifier sur micro-lot, **pas preuve**. | Candidat conditionnel à la compatibilité des kernels et de l'injection MoE. | Non, borne d'états 233,69–311,58 Gio. |
+| **multi-GPU** | La réplication de données ne réduit pas l'empreinte **par carte** ; tensor/pipeline parallel nécessitent runtime compatible. | Sharding BF16 idéal sur 2 × 48 : `38,95/2 = 19,47 Gio/carte` pour **poids seuls** ; all-gather, activations et topologie inconnus. | Le sharding quantifié et les swaps d'adaptateurs sont à qualifier, non déduits des tailles nominales. | Adam 16 B : 2 cartes `155,79 Gio/carte` ; 4 cartes `77,90 Gio/carte` (4 × 80 trop juste même avant overhead) ; 8 cartes `38,95 Gio/carte` **idéalement shardés**, sous réserve runtime/topologie/overhead. |
+
+**Go ≠ Gio** : le tableau suppose que les « 8/48/80 Go » sont décimaux (`8 Go = 7,45 Gio`, `48 Go = 44,70 Gio`, `80 Go = 74,51 Gio`) ; si un vendeur les entend en Gio, les marges changent. Vérifier la capacité réellement rapportée par le pilote : même « 5,76 Gio restants » n'est pas une prédiction `nvidia-smi`. Le checkpoint en MXFP4, les poids déquantifiés BF16 et la base reconvertie NF4 sont **trois chargements différents** ; il est interdit de cumuler le poids du plus petit avec les promesses de gradient du second. Le chemin TRL documenté **déquantifie gpt-oss en BF16** pour l'ajustement, avec ou sans PEFT (ordre de grandeur officiel ~42 Go décimaux), et ne forme pas les poids MXFP4 *in situ* ; quantifier le modèle par une autre pile est une **autre hypothèse**, non démontrée ici.[18]
+
+## 3. Runtime, prévol et mesures exigées avant décision
+
+- **Identité exacte** : verrouiller repo + SHA du snapshot `openai/gpt-oss-20b`, fichiers MXFP4/tokenizer et template Harmony, licence, version de `transformers`/`trl`/`peft`/`torch`/`vllm`, pilote CUDA et kernels. Ne jamais substituer `gpt-oss-120b`, l'API hébergée `gpt-oss-20b` ou un 20B dense. Le serveur vLLM documente la famille `GptOssForCausalLM` et les options de service LoRA ; contrôler sur la **version épinglée** le support des experts visés et le rendu des citations après sauvegarde/recharge.[8][19]
+- **Petit prévol autorisé futur** : `nvidia-smi` (référence carte et mémoire réellement disponible), chargement à froid, pic VRAM, contexte et concurrence cible, forward/backward réel d'un micro-batch, activation checkpointing/offload éventuels, validité des gradients des modules sélectionnés, checkpoint/reprise, latence p50/p95. Mesurer aussi mémoire système, espace disque, trafic inter-GPU et erreurs OOM. Une simulation CPU ou un manifeste de matériel ne vaut pas ce prévol.
+- **Rejet** : 8 Go mono-GPU pour ce modèle par défaut ; absence de révision et de droits, module MoE non supporté, dépassement mémoire/devis, erreurs de gradients, impossibilité de reproduire un chargement ou refus d'une garde ACL/provenance. Une méthode « théoriquement tenable » reste classée **à tester**, jamais « faisable démontrée ».
+
+## 4. Budget sans tarif inventé
+
+Établir un devis **daté**, avec devise, fournisseur, SKU, variante GPU et tarif effectif vérifiés *seulement si achat autorisé*. Modèle de coût : `C_total = Σ(h_GPi × tarif_i) + tokens_maître × tarif_maître + heures_annotation × taux_approuvé + Go-mois stockage × tarif_stockage + transferts + marge_imprévus`. Si enseignant local : remplacer le terme API par heures GPU correspondantes **sans double comptage**. **Exemple arithmétique, non devis** : la page officielle RunPod affiche A40 « starting at $0.59/hr » lors de la consultation ; à ce seul tarif plancher indicatif, 2/8/24 h correspondent à 1,18/4,72/14,16 USD de GPU *seul*, hors stockage, annotation, inférence du maître, taxes et temps d'arrêt. Le coût effectif et le temps requis pour 1 000 exemples sont **inconnus** : le prix de région/SKU à l'achat et le débit mesuré sont indispensables ; ne pas assimiler ce plancher à un plafond budgétaire.[25] Ajouter temps de chargement, essais ratés, dev + test, et coûts de maintien multi-profils ; distinguer coût de capacité louée même idle, débit effectif mesuré et coût amorti par requête. Aucun coût par exemple n'est inventé dans ce brouillon. **STOP** si le plafond budgétaire humain pré-approuvé manque ou est dépassé ; aucun GPU n'a été loué ni aucun checkpoint téléchargé.[3][22]
+
+## Sources
+
+[1] https://deploymentsafety.openai.com/gpt-oss/architecture
+[3] https://developers.openai.com/cookbook/examples/gpt-oss/fine_tuning/readme
+[5] https://huggingface.co/docs/peft/developer_guides/quantization
+[8] https://docs.vllm.ai/en/stable/features/lora
+[18] https://huggingface.co/docs/trl/main/en/peft_integration
+[19] https://docs.vllm.ai/en/stable/models/supported_models
+[22] https://openai.com/index/introducing-gpt-oss
+[23] https://huggingface.co/openai/gpt-oss-20b/blob/main/config.json
+[24] https://huggingface.co/openai/gpt-oss-20b/tree/main
+[25] https://www.runpod.io/gpu-models/a40 — tarif indicatif A40, page officielle consultée le 30 décembre 2026
