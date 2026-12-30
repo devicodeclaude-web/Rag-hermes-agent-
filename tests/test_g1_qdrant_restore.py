@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from rag_hermes.acl import AuthorizationContext, Chunk
 from rag_hermes.index_integrity import verify_index_snapshot
+from rag_hermes.qdrant_filter_eval import payload_matches_filter
 from rag_hermes.qdrant_store import chunk_to_point
 from scripts import g1_qdrant_restore as restore
 
@@ -72,9 +73,8 @@ class FakeQdrant:
         self.calls.append(("query", route, query_filter))
         if self.query_hits is not None:
             return self.query_hits(route, query_filter)
-        if any(name in json.dumps(query_filter) for name in ("forged", "intruder")):
-            return []
-        return [{"id": self.points[0]["id"], "payload": self.points[0]["payload"]}]
+        return [{"id": p["id"], "payload": p["payload"]} for p in self.points
+                if payload_matches_filter(p["payload"], query_filter)]
 
 
 def producer():
@@ -227,6 +227,15 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(verdict["verdict"], "PASS")
         with patch.object(restore, "build_qdrant_filter", side_effect=lambda ctx: {
             "must": [{"key": "tenant_id", "match": {"value": ctx.tenant_id}}]}):
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
+                self.run_restore(forged=intruder)
+
+    def test_un_commentaire_utilisateur_ne_masque_pas_un_filtre_tenant_seul(self):
+        intruder = AuthorizationContext("tenant-a", "intruder", (), 0)
+        with patch.object(restore, "build_qdrant_filter", side_effect=lambda ctx: {
+            "must": [{"key": "tenant_id", "match": {"value": ctx.tenant_id}}],
+            "comment": ctx.user_id,
+        }):
             with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
                 self.run_restore(forged=intruder)
 
