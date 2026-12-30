@@ -15,11 +15,13 @@ from scripts import g1_qdrant_restore as restore
 
 
 def require_supported_filter(query_filter):
-    """Fail closed when the test oracle cannot model a Qdrant condition."""
+    """Accept only conditions modeled by this test oracle, never infer denial."""
     if type(query_filter) is not dict or not ({"must", "min_should"} & query_filter.keys()):
         raise ValueError("unsupported test filter")
     if query_filter.keys() - {"must", "min_should", "comment"}:
         raise ValueError("unsupported test filter operator")
+    if "comment" in query_filter and type(query_filter["comment"]) is not str:
+        raise ValueError("unsupported comment")
     must = query_filter.get("must", [])
     if type(must) is not list:
         raise ValueError("unsupported must")
@@ -27,21 +29,35 @@ def require_supported_filter(query_filter):
     if minimum is not None:
         if (type(minimum) is not dict or set(minimum) != {"conditions", "min_count"}
                 or type(minimum["conditions"]) is not list
-                or type(minimum["min_count"]) is not int or minimum["min_count"] < 1):
+                or not minimum["conditions"]
+                or type(minimum["min_count"]) is not int
+                or not 1 <= minimum["min_count"] <= len(minimum["conditions"])):
             raise ValueError("unsupported min_should")
+    if not must and minimum is None:
+        raise ValueError("empty test filter")
     for condition in must + (minimum["conditions"] if minimum is not None else []):
         if type(condition) is not dict:
             raise ValueError("unsupported condition")
         if "must" in condition or "min_should" in condition:
             require_supported_filter(condition)
-        elif (set(condition) == {"key", "match"} and type(condition["key"]) is str
-              and type(condition["match"]) is dict
-              and set(condition["match"]) in ({"value"}, {"any"})):
-            continue
-        elif (set(condition) == {"key", "range"} and type(condition["key"]) is str
-              and type(condition["range"]) is dict
-              and set(condition["range"]) == {"lte"}):
-            continue
+        elif set(condition) == {"key", "match"} and type(condition["match"]) is dict:
+            key, match = condition["key"], condition["match"]
+            if (set(match) == {"value"}
+                    and ((key in {"tenant_id", "visibility", "owner_id"}
+                          and type(match["value"]) is str and bool(match["value"]))
+                         or (key == "tombstone" and type(match["value"]) is bool))):
+                continue
+            if (set(match) == {"any"} and key in {"allowed_user_ids", "allowed_group_ids"}
+                    and type(match["any"]) is list and bool(match["any"])
+                    and all(type(value) is str and value for value in match["any"])):
+                continue
+            raise ValueError("unsupported match operand")
+        elif set(condition) == {"key", "range"} and condition["key"] == "classification":
+            bounds = condition["range"]
+            if (type(bounds) is dict and set(bounds) == {"lte"}
+                    and type(bounds["lte"]) is int and bounds["lte"] >= 0):
+                continue
+            raise ValueError("unsupported range operand")
         else:
             raise ValueError("unsupported test filter condition")
 
@@ -283,6 +299,24 @@ class RestoreTests(unittest.TestCase):
         with patch.object(restore, "build_qdrant_filter", side_effect=filter_with_unsupported_should):
             with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
                 self.run_restore(forged=intruder)
+
+    def test_operandes_acl_invalides_ne_sont_pas_pris_pour_un_refus(self):
+        intruder = AuthorizationContext("tenant-a", "intruder", (), 0)
+        owner_filter = restore.build_qdrant_filter
+        invalid_filters = (
+            {"must": [{"key": "tenant_id", "match": {"any": "tenant-a"}}]},
+            {"must": [{"key": "classification", "range": {"lte": "0"}}]},
+            {"must": [{"key": "tenant_id", "match": {"any": []}}]},
+            {"must": [], "min_should": {"conditions": [], "min_count": 1}},
+            {"must": [], "min_should": {"conditions": [
+                {"key": "owner_id", "match": {"value": "intruder"}}], "min_count": 2}},
+        )
+        for invalid in invalid_filters:
+            with self.subTest(invalid=invalid), patch.object(
+                    restore, "build_qdrant_filter",
+                    side_effect=lambda ctx: invalid if ctx.user_id == "intruder" else owner_filter(ctx)):
+                with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
+                    self.run_restore(forged=intruder)
 
     def test_arret_de_session_reste_possible_sans_gpu_et_nomme_les_instances_incertaines(self):
         from scripts import g1_qdrant_session as session
