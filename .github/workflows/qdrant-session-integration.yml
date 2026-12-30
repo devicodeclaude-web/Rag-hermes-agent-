@@ -111,6 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           grep -q '^SYNTHETIC RESTORE VERDICT : PASS ' /tmp/restore-integration-evidence.txt
+          grep -q '^SAME-TENANT PRIVATE ACL : REFUSED on dense/sparse/hybrid$' /tmp/restore-integration-evidence.txt
           for gate in G-R1 G-R4 G-R5; do
             grep -q "^EXPECTED $gate:" /tmp/restore-integration-evidence.txt \
               || { echo "preuve de refus manquante : $gate"; exit 1; }

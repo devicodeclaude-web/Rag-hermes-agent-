@@ -72,7 +72,7 @@ class FakeQdrant:
         self.calls.append(("query", route, query_filter))
         if self.query_hits is not None:
             return self.query_hits(route, query_filter)
-        if "forged" in json.dumps(query_filter):
+        if any(name in json.dumps(query_filter) for name in ("forged", "intruder")):
             return []
         return [{"id": self.points[0]["id"], "payload": self.points[0]["payload"]}]
 
@@ -197,11 +197,22 @@ class RestoreTests(unittest.TestCase):
         result = self.run_restore()
         self.assertEqual(result["dense_only"], 1)
 
+    def test_empreinte_logique_ne_prouve_pas_les_vecteurs(self):
+        self.client.points[0]["vector"]["dense"] = [0.0] * 1024
+        result = self.run_restore()
+        self.assertEqual(result["verdict"], "PASS")  # payload intact, vector tampered
+        self.assertIs(result["vector_identity_verified"], False)
+
     def test_empreinte_logique_inconnue_rend_unknown_pas_pass(self):
         with self.assertRaisesRegex(restore.RestoreBlocked, "G-R11.*UNKNOWN"):
             self.run_restore(expected_digest=None)
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls),
+                         "une preuve absente ne doit créer aucune collection")
+        self.client.calls.clear()
         with self.assertRaisesRegex(restore.RestoreBlocked, "G-R11"):
             self.run_restore(expected_digest="f" * 64)
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls),
+                         "une empreinte logique contradictoire doit être refusée avant mutation")
 
     def test_restauration_partielle_n_est_jamais_rejouee(self):
         self.client.upload_error = RuntimeError("network lost after creation")
@@ -210,12 +221,70 @@ class RestoreTests(unittest.TestCase):
         self.assertEqual(len([c for c in self.client.calls if isinstance(c, tuple) and c[0] == "upload"]), 1)
         self.assertFalse(any(c in ("delete", "remove") for c in self.client.calls))
 
+    def test_acces_prive_refuse_pour_autre_utilisateur_meme_tenant(self):
+        intruder = AuthorizationContext("tenant-a", "intruder", (), 0)
+        verdict = self.run_restore(forged=intruder)
+        self.assertEqual(verdict["verdict"], "PASS")
+        with patch.object(restore, "build_qdrant_filter", side_effect=lambda ctx: {
+            "must": [{"key": "tenant_id", "match": {"value": ctx.tenant_id}}]}):
+            with self.assertRaisesRegex(restore.RestoreBlocked, "G-R12"):
+                self.run_restore(forged=intruder)
+
     def test_arret_de_session_reste_possible_sans_gpu_et_nomme_les_instances_incertaines(self):
         from scripts import g1_qdrant_session as session
         with patch.object(session, "main", return_value=1) as stop:
             with self.assertRaisesRegex(restore.RestoreBlocked, "G-R3.*arrêt incertain.*main.*audit"):
                 restore.stop_session(Path(self.tmp.name))
             stop.assert_called_once_with(["g1_qdrant_session.py", "stop", self.tmp.name])
+
+    def test_erreur_de_demarrage_apres_enregistrement_tente_arret(self):
+        from scripts import g1_qdrant_session as session
+        root = Path(self.tmp.name) / "session-neuve"
+        chunks = Path(self.tmp.name) / "chunks.json"
+        chunks.write_text("[]")
+        probe = Path(self.tmp.name) / "probe.json"
+        probe.write_text("{}")
+        args = ["--snapshot", str(self.snapshot), "--sha256", self.sha,
+                "--archive", str(self.snapshot), "--architecture", "x86_64-unknown-linux-musl",
+                "--workdir", str(root), "--target", "synthetic_restored", "--original", "synthetic_source",
+                "--producer-chunks", str(chunks), "--logical-sha256", self.digest,
+                "--probe", str(probe)]
+        def registered_then_refused(workdir, name, binary):
+            state = workdir / "rag-g1-session" / "main.json"
+            state.parent.mkdir(parents=True)
+            state.write_text('{"pid": 9999}')  # simulated readable state, no real PID
+            raise ValueError("identity recorded but fsync failed")
+        with patch.object(restore, "check_file"), \
+             patch.object(restore, "verify_archive", return_value=Path("/bin/true")), \
+             patch.object(session, "start_server", side_effect=registered_then_refused), \
+             patch.object(session, "main", return_value=0) as stop:
+            self.assertEqual(restore.main(args), 1)
+        stop.assert_called_once_with(["g1_qdrant_session.py", "stop", str(root)])
+        self.assertTrue((root / "rag-g1-session" / "main.json").exists())
+
+    def test_banc_refuse_sans_effacer_le_stockage_d_un_demarrage_incertain(self):
+        from scripts import integration_g1_qdrant_restore as integration
+        from scripts import g1_qdrant_session as session
+        base = Path(self.tmp.name) / "integration"
+        base.mkdir()
+        def registered_then_refused(workdir, name, binary):
+            state = workdir / "rag-g1-session" / "main.json"
+            state.parent.mkdir(parents=True)
+            state.write_text('{"pid": 9999}')
+            raise ValueError("identity recorded but fsync failed")
+        argv = ["integration_g1_qdrant_restore.py", "--qdrant-binary", "/bin/true",
+                "--archive", str(self.snapshot)]
+        with patch("sys.argv", argv), \
+             patch.object(session, "_proc_net_tcp_readable", return_value=True), \
+             patch.object(integration.tempfile, "mkdtemp", return_value=str(base)), \
+             patch.object(restore, "verify_archive", return_value=Path("/bin/true")), \
+             patch.object(session, "start_server", side_effect=registered_then_refused), \
+             patch.object(restore, "stop_session") as stop:
+            with self.assertRaisesRegex(ValueError, "fsync failed"):
+                integration.main()
+        stop.assert_called_once_with(base / "source")
+        self.assertTrue((base / "source/rag-g1-session/main.json").exists(),
+                        "état incertain conservé pour diagnostic, sans effacement du stockage")
 
 
 if __name__ == "__main__":

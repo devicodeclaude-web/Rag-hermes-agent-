@@ -221,6 +221,15 @@ def restore_snapshot(*, client, snapshot: Path, checksum: str, target: str,
         raise _gate(5, "priority=snapshot explicite obligatoire ; replica par défaut interdit")
     if probe is None or type(context) is not AuthorizationContext or type(forged) is not AuthorizationContext:
         raise _gate(12, "requêtes témoins et ACL indépendantes requises")
+    if type(expected_digest) is not str or not DIGEST.fullmatch(expected_digest):
+        raise _gate(11, "UNKNOWN : empreinte logique originale absente")
+    try:
+        producer_digest = verify_index_snapshot(
+            chunks, [chunk_to_point(c, [1.0]) for c in chunks]).payload_sha256
+    except (TypeError, ValueError, KeyError) as exc:
+        raise _gate(11, "manifeste de chunks producteur invalide") from exc
+    if producer_digest != expected_digest:
+        raise _gate(11, "empreinte logique contradictoire avant restauration")
     try:
         client.upload_snapshot(target, snapshot, checksum=checksum, priority="snapshot")
     except Exception as exc:
@@ -278,7 +287,8 @@ def restore_snapshot(*, client, snapshot: Path, checksum: str, target: str,
         raise _gate(12, "recherche dense/sparse/hybride ou ACL falsifiée non conforme") from exc
     return {"verdict": "PASS", "gates": [f"G-R{i}" for i in range(1, 13)],
             "points": count, "documents": expected_documents, "dense_only": dense_only,
-            "logical_sha256": report.payload_sha256}
+            "logical_sha256": report.payload_sha256,
+            "vector_identity_verified": False, "model_quality_verified": False}
 
 
 class LiveClient(QdrantRestClient):
@@ -362,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--probe", required=True, type=Path,
                         help="independent JSON: dense vector, sparse vector, context, forged")
     args = parser.parse_args(argv)
-    started = False
+    start_attempted = False
     result = None
     failure = None
     try:
@@ -380,8 +390,10 @@ def main(argv: list[str] | None = None) -> int:
         # verify_archive creates the parent; session root/storage remain brand new.
         ports = tuple(session.PORTS["main"])
         isolated_environment(args.workdir / "rag-g1-session/main/storage", ports)
+        # start_server may raise AFTER recording a live child (e.g. fsync failed).
+        # Attempt ownership-aware stop even when start_server does not return.
+        start_attempted = True
         session.start_server(args.workdir, "main", binary)
-        started = True
         session.verify_server(args.workdir, "main")
         result = restore_snapshot(client=LiveClient(ports[0]), snapshot=args.snapshot,
             checksum=args.sha256, target=args.target, original=args.original,
@@ -392,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         failure = exc
     finally:
-        if started:
+        if start_attempted:
             try:
                 stop_session(args.workdir)
             except Exception as exc:

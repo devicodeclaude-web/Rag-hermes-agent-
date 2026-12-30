@@ -51,6 +51,7 @@ def main():
     dest_dir = base / "dest"
     started = []
     result = None
+    verified = False
     from unittest.mock import patch
     try:
         binary = restore.verify_archive(args.archive, ROOT / "qdrant/runtime.lock.json",
@@ -58,8 +59,8 @@ def main():
         if binary.read_bytes() != args.qdrant_binary.read_bytes():
             raise AssertionError("binary differs from CI archive")
         with patch.dict(session.PORTS, {"main": SOURCE}):
-            session.start_server(source_dir, "main", binary)
             started.append((source_dir, SOURCE))
+            session.start_server(source_dir, "main", binary)
         src = restore.LiveClient(SOURCE.http)
         collection = "synthetic_source"
         spec = json.loads((ROOT / "qdrant/payload-indexes.json").read_text())
@@ -87,8 +88,8 @@ def main():
         sha = hashlib.sha256(snapshot.read_bytes()).hexdigest()
         print(f"synthetic native snapshot created: {snapshot.stat().st_size} bytes, sha256={sha}", flush=True)
         with patch.dict(session.PORTS, {"main": DEST}):
-            session.start_server(dest_dir, "main", binary)
             started.append((dest_dir, DEST))
+            session.start_server(dest_dir, "main", binary)
             session.verify_server(dest_dir, "main")
         client = restore.LiveClient(DEST.http)
         options = dict(client=client, snapshot=snapshot, checksum=sha,
@@ -116,6 +117,16 @@ def main():
         result = restore.restore_snapshot(**options)
         if result["verdict"] != "PASS" or result["dense_only"] != 1 or len(result["gates"]) != 12:
             raise AssertionError(f"restored report incomplete: {result}")
+        # Distinguish inter-tenant isolation (above) from private ownership
+        # within the SAME tenant; tenant-only filters must not satisfy this.
+        intruder = AuthorizationContext("synthetic-tenant", "intruder", (), 0)
+        denied = restore.build_qdrant_filter(intruder)
+        for route in ("dense", "sparse", "hybrid"):
+            query = options["probe"] if route == "hybrid" else options["probe"][route]
+            if client.query_route(options["target"], route, query, denied):
+                raise AssertionError(f"same-tenant private ACL leaked on {route}")
+        print("SAME-TENANT PRIVATE ACL : REFUSED on dense/sparse/hybrid", flush=True)
+        verified = True
 
     finally:
         errors = []
@@ -127,7 +138,9 @@ def main():
                 errors.append(f"{path}: {exc}")
         if errors:
             raise RuntimeError("BLOCKED uncertain process stop: " + "; ".join(errors))
-        if not args.keep_workdir:
+        # An abnormal outcome preserves the diagnostic storage even if stop
+        # succeeded; never erase a possibly partial/uncertain restoration.
+        if verified and not args.keep_workdir:
             shutil.rmtree(base)
         else:
             print(f"retained synthetic workdir: {base}", flush=True)
