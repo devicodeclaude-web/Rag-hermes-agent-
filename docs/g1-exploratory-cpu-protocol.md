@@ -54,10 +54,16 @@ Le présent protocole n'altère ni la PR #182 ni ses portes G-R1…G-R12.
   `1bc022a3d07e7ce2273e087c8df79d8f41dab005174d6f7ada4c3e979d5d5849`.
   Il concorde avec un reçu du **13/12** mais cela n'atteste pas l'index du 29/12.
   Les fonctions d'ingestion/payload comparées par SHA au commit historique
-  `880be24…` sont identiques dans #182. Un second opérateur doit reproduire
-  sur WSL2 et comparer **SHA de code, hashes d'entrée, compte et digest** ; deux
+  `880be24…` sont identiques dans #182. Une **seconde implémentation distincte**
+  sur cet hôte a ensuite recalculé le même digest à partir des entrées brutes,
+  avec 7367 IDs de point uniques et 0 divergence champ par champ avec le
+  manifeste privé reconstitué ; le script de cette contre-reproduction est
+  conservé hors dépôt sous `/root/.hermes/cache/scratch/g1_independent_digest.py`
+  (SHA `4f0a58b75523d08bd99895315a820c4528c4f9cc3d513d109ddb24fcc8ad7e1f`).
+  Cela ne prouve toujours pas le pod historique. Un second environnement WSL2
+  doit reproduire **SHA de code, hashes d'entrée, compte et digest** ; deux
   API d'un même tokenizer sur un même hôte n'équivalent pas à une contre-revue
-  indépendante.
+  indépendante du snapshot.
 
 ## Portes et arrêt avant tout effet
 
@@ -120,8 +126,10 @@ classification, versions, tombstone, source_sha). Métadonnées collection
 `green/ok`, dense nommé de 1024, `Cosine`, sparse nommé, onze index de payload
 dont `tenant_id` `is_tenant:true`. Inventorier tous les vecteurs par ID : dense
 présent, longueur 1024, coordonnées numériques finies représentables en
-float32 et vecteur non nul ; sparse facultatif par point mais, s'il existe,
-indices uint32 uniques, poids float32 finis strictement positifs. Déclarer
+float32 et vecteur non nul ; sparse facultatif par point mais **au moins un
+point sparse est requis** pour écarter un inventaire entièrement dense-only
+incompatible avec la voie hybride attendue. S'il existe, le sparse a des
+indices uint32 uniques et des poids float32 finis strictement positifs. Déclarer
 `dense_only_points` et `sparse_points`, ne jamais inventer un sparse manquant.
 Le comparateur CPU pur `qualify_observed` existe et a des tests synthétiques ;
 l'acquisition REST paginée/atomisée, les contrôles de session et leur preuve

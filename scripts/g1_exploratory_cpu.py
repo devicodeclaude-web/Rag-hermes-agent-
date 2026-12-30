@@ -39,7 +39,12 @@ def _vector(vector: object) -> bool:
     dense = vector["dense"]
     if type(dense) is not list or len(dense) != 1024:
         raise ValueError("dense dimension is not 1024")
-    if not any(_float32(value) != 0.0 for value in dense):
+    nonzero = False
+    for value in dense:
+        coordinate = _float32(value)
+        if coordinate != 0.0:
+            nonzero = True
+    if not nonzero:
         raise ValueError("zero dense vector")
     if "sparse" not in vector:
         return False

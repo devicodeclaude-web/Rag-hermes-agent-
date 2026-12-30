@@ -60,6 +60,14 @@ class ExploratoryCpuTests(unittest.TestCase):
             with self.subTest(first=bad[0], size=len(bad)), self.assertRaises(ValueError):
                 self.qualify(vectors=vectors)
 
+    def test_invalid_dense_tail_and_middle_refused(self):
+        for position in (1, 512, 1023):
+            for invalid in (float("nan"), float("inf"), True, 1e100):
+                vectors = copy.deepcopy(self.vectors)
+                vectors[0]["vector"]["dense"][position] = invalid
+                with self.subTest(position=position, invalid=invalid), self.assertRaises(ValueError):
+                    self.qualify(vectors=vectors)
+
     def test_invalid_sparse_refused_but_dense_only_reported(self):
         for bad in ({"indices": [42, 42], "values": [1.0, 1.0]},
                     {"indices": [-1], "values": [1.0]},
@@ -75,6 +83,10 @@ class ExploratoryCpuTests(unittest.TestCase):
         result = self.qualify(vectors=vectors)
         self.assertEqual(result["sparse_points"], 3)
         self.assertEqual(result["dense_only_points"], 1)
+        for point in vectors:
+            point["vector"].pop("sparse", None)
+        with self.assertRaisesRegex(ValueError, "no sparse vectors at all"):
+            self.qualify(vectors=vectors)
 
     def test_vector_schema_mismatch_refused(self):
         for change in (lambda m: m["config"]["params"]["vectors"].update(extra={"size": 1024}),
