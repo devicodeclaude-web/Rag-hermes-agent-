@@ -135,7 +135,9 @@ copie divergente laisserait un prévol accepter ce que l'autre refuse.
 
 ## VRAM : ne jamais confondre capacité et consommation
 
-Le plan recopie les trois chiffres du reçu avec leur chemin exact :
+Le plan recopie les trois chiffres du reçu avec leur chemin exact. Un chiffre
+non fini (`NaN`/infini), négatif, ou une capacité nulle est refusé avant la
+publication du plan ; la forme `float` seule ne suffit pas à valider une mesure :
 
 | champ du plan | source |
 | --- | --- |

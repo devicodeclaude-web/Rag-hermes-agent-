@@ -17,6 +17,7 @@ import argparse
 import importlib.metadata as metadata
 import importlib.util
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any, Mapping
@@ -403,17 +404,16 @@ def measured_vram(receipt: Mapping[str, Any] | None) -> dict[str, Any]:
     for stage in ("reranker", "embedding"):
         block = _require_object(report.get(stage), f"receipt report.{stage}")
         peak = block.get("peak_allocated_vram_gib")
-        if type(peak) is not float:
+        if type(peak) is not float or not math.isfinite(peak) or peak < 0:
             raise ValueError(
-                f"receipt report.{stage}.peak_allocated_vram_gib must be a float, "
-                f"got {peak!r}"
+                f"receipt report.{stage}.peak_allocated_vram_gib must be a finite nonnegative float"
             )
         stages[stage] = peak
     hardware = _require_object(report.get("hardware"), "receipt report.hardware")
     capacity = hardware.get("vram_gib")
-    if type(capacity) is not float:
+    if type(capacity) is not float or not math.isfinite(capacity) or capacity <= 0:
         raise ValueError(
-            f"receipt report.hardware.vram_gib must be a float, got {capacity!r}"
+            "receipt report.hardware.vram_gib must be a finite positive float"
         )
     return {
         "receipt_present": True,

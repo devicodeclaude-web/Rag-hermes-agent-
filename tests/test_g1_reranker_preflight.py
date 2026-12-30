@@ -490,6 +490,22 @@ class G1MeasuredVramTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "vram_gib"):
             measured_vram(receipt)
 
+    def test_non_finite_or_negative_vram_evidence_is_refused(self):
+        for path in (("reranker", "peak_allocated_vram_gib"),
+                     ("embedding", "peak_allocated_vram_gib"),
+                     ("hardware", "vram_gib")):
+            for value in (float("nan"), float("inf"), -1.0):
+                with self.subTest(path=path, value=value):
+                    receipt = _receipt()
+                    receipt["report"][path[0]][path[1]] = value
+                    with self.assertRaisesRegex(ValueError, path[1]):
+                        measured_vram(receipt)
+        receipt = _receipt()
+        receipt["report"]["hardware"]["vram_gib"] = 0.0
+        with self.assertRaisesRegex(ValueError, "vram_gib"):
+            measured_vram(receipt)
+        json.dumps(measured_vram(_receipt()), allow_nan=False)
+
 
 class G1MeasuredRunCrossCheckTests(unittest.TestCase):
     def test_the_measured_run_agrees_with_the_pinned_contract(self):
