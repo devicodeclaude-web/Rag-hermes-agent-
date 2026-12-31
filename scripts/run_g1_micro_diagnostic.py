@@ -538,12 +538,12 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
                    for r in stages)):
         return False
     verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}
-    # Refuse a count that erases an observed success, including in an
-    # incomplete run. Missing citation witnesses are handled by a separate
-    # guard; this check does not claim their counts are proven.
+    # A finished marker cannot claim more answers than citation successes
+    # witnessed for generator calls, even when other cases never reached the
+    # seam. This does not turn a partial journal into a complete campaign.
     witnessed_answers = sum(verdicts.get((call["case_id"], "citations")) == "ok"
                             for call in calls)
-    if cast(dict[str, int], marker["counts"]).get("answered", 0) < witnessed_answers:
+    if cast(dict[str, int], marker["counts"]).get("answered", 0) != witnessed_answers:
         return False
     for call in calls:
         case_id = call["case_id"]
@@ -1051,6 +1051,14 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
     try:
         result = run_micro(cases, execute, generator, max_seconds,
                            metadata=metadata, journal=journal)
+        # An injected executor may omit answer_records. Never publish an
+        # answered count without the corresponding locally recorded citation
+        # verdict, even when no journal was requested and complete is false.
+        witnessed_answers = sum(event["status"] == "ok"
+                                for event in result["private"]["stage_events"]
+                                if event["stage"] == "citations")
+        if result["public"]["counts"].get("answered", 0) > witnessed_answers:
+            raise ValueError("micro diagnostic answered count lacks citation witnesses")
         if journal is not None:
             state = journal.read_written()
             if (state["execution_state"] != "finished"
