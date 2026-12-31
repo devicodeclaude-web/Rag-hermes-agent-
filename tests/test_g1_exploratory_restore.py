@@ -29,21 +29,40 @@ class HistoricalSourceTests(unittest.TestCase):
                 verify_model_file_hashes(dict.fromkeys(MODEL_FILES, "0" * 64), Path(td), repo)
 
     def test_model_file_hashes_must_match_actual_local_bytes(self):
-        repo = Path(__file__).resolve().parents[1]
-        model_dir_setting = os.environ.get("G1_TEST_TOKENIZER_DIR")
-        if not model_dir_setting:
-            self.skipTest("set G1_TEST_TOKENIZER_DIR to run local pinned model-file check")
-        model_dir = Path(model_dir_setting)
-        if not (model_dir / "tokenizer.json").is_file():
-            self.fail("G1_TEST_TOKENIZER_DIR supplied but tokenizer is missing")
         from scripts.g1_reconstruct_cpu import MODEL_FILES
-        expected = {name: hashlib.sha256((model_dir / name).read_bytes()).hexdigest()
-                    for name in MODEL_FILES}
-        self.assertEqual(verify_model_file_hashes(expected, model_dir, repo), expected)
-        forged = dict(expected)
-        forged["config.json"] = "0" * 64
-        with self.assertRaises(ValueError):
-            verify_model_file_hashes(forged, model_dir, repo)
+        with tempfile.TemporaryDirectory() as td:
+            repo = Path(td) / "repo"
+            lock = repo / "manifests/locks/bge-reranker-v2-m3.lock.json"
+            lock.parent.mkdir(parents=True)
+            model_dir = Path(td) / "model"
+            model_dir.mkdir()
+            expected = {}
+            entries = []
+            for name in MODEL_FILES:
+                data = ("synthetic-model-file:" + name).encode()
+                (model_dir / name).write_bytes(data)
+                expected[name] = hashlib.sha256(data).hexdigest()
+                if name in {"config.json", "tokenizer_config.json"}:
+                    blob = b"blob " + str(len(data)).encode() + b"\x00" + data
+                    entries.append({"path": name, "sha256": None,
+                                    "git_oid": hashlib.sha1(blob).hexdigest()})
+                else:
+                    entries.append({"path": name, "sha256": expected[name]})
+            lock.write_text(json.dumps({"files": entries}))
+            lock_sha = hashlib.sha256(lock.read_bytes()).hexdigest()
+            with patch("scripts.g1_reconstruct_cpu.LOCK_SHA", lock_sha):
+                self.assertEqual(verify_model_file_hashes(expected, model_dir, repo), expected)
+                forged = dict(expected)
+                forged["config.json"] = "0" * 64
+                with self.assertRaises(ValueError):
+                    verify_model_file_hashes(forged, model_dir, repo)
+        model_dir_setting = os.environ.get("G1_TEST_TOKENIZER_DIR")
+        if model_dir_setting:
+            repo = Path(__file__).resolve().parents[1]
+            model_dir = Path(model_dir_setting)
+            real_hashes = {name: hashlib.sha256((model_dir / name).read_bytes()).hexdigest()
+                           for name in MODEL_FILES}
+            self.assertEqual(verify_model_file_hashes(real_hashes, model_dir, repo), real_hashes)
 
     def test_requires_exact_historical_source_bytes_not_hex_shapes(self):
         repo = Path(__file__).resolve().parents[1]
