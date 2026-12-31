@@ -115,9 +115,12 @@ passé comme `--logical-sha256`. En cas de retour incertain/échec : arrêt
 contrôlé ; conserver le storage et la cible, inspection en lecture seule,
 aucun retry sur les mêmes noms. Le module dédié
 `scripts/g1_exploratory_restore.py` ne prend **aucun** `--logical-sha256`
-historique, impose révision propre, provenance CPU du candidat, archive
-verrouillée et version 1.19.0, stockage privé neuf, ports dédiés et collection/
-alias absents avant un seul upload. Son existence n'autorise aucun upload réel.
+historique, impose révision propre, provenance CPU du candidat avec **SHA exact
+des blobs du code historique**, fichiers tokenizer locaux vérifiés par octets
+(`--tokenizer-dir` obligatoire hors synthétique), manifestes privés 0600 sous
+répertoire 0700, archive verrouillée et version 1.19.0, stockage privé neuf,
+ports dédiés et collection/alias absents avant un seul upload. Son existence
+n'autorise aucun upload réel.
 
 E5. Lecture exhaustive sur l'instance isolée : `count exact=true` = 7367 ;
 scroll **sans filtre** jusqu'à `next_page_offset=null` avec curseurs non répétés,
@@ -148,7 +151,11 @@ non revérifié automatiquement), SHA du code historico-producteur rapporté par
 le replay CPU, SHA du code de vérification, hachages des entrées/tokenizer/
 chunks reconstitués, comptes par document, métriques sparse/dense-only,
 horodatage et identité PID/starttime/ports de session Qdrant. Le fichier du
-rapport de provenance CPU est vérifié et cité par son SHA. Répertoire parent
+rapport de provenance CPU est vérifié contre les octets lus au prévol,
+recomparé après l'arrêt de la session et cité par le SHA de ces mêmes octets ;
+un changement concurrent bloque le reçu. Les empreintes des fichiers modèle
+non épinglés dans le verrou sont vérifiées contre les octets locaux, **pas**
+contre un témoin historique indépendant. Répertoire parent
 privé 0700, fichier reçu 0600 créé exclusivement APRÈS arrêt confirmé ; aucun
 écrasement. Verdicts séparés : `EXPLORATORY_ONLY` si E0-E5 réussissent ;
 `historical_g_r11: BLOCKED`, `vector_identity_verified: false`,

@@ -134,16 +134,20 @@ def main():
         producer_file = base / "synthetic-producer-chunks.json"
         producer_file.write_text(json.dumps([asdict(chunk) for chunk in chunks],
                                             sort_keys=True), encoding="utf-8")
+        producer_file.chmod(0o600)
         producer_sha = hashlib.sha256(producer_file.read_bytes()).hexdigest()
         code_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
                                   capture_output=True, text=True).stdout.strip()
         provenance_file = base / "synthetic-producer-provenance.json"
         provenance_file.write_text(json.dumps({
             "verdict": "DERIVED_SYNTHETIC_ONLY", "code_sha": code_sha,
+            "historical_g_r11": "BLOCKED", "g1_quality_verified": False,
+            "vector_identity_verified": False,
             "manifest_file_sha256": producer_sha,
             "reconstructed_payload_sha256": source_digest,
             "original_ingestion_code_sha": "SYNTHETIC",
             "input_sha256": {"synthetic_snapshot": sha}}, sort_keys=True), encoding="utf-8")
+        provenance_file.chmod(0o600)
         receipt_file = base / "synthetic-exploratory-receipt.json"
         e1 = exploratory.main([
             "--snapshot", str(snapshot), "--sha256", sha,

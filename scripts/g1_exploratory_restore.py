@@ -12,6 +12,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import subprocess
+import stat
 import sys
 from rag_hermes.acl import Chunk
 from rag_hermes.index_integrity import verify_index_snapshot
@@ -19,7 +21,69 @@ from rag_hermes.qdrant_store import chunk_to_point
 from scripts import g1_qdrant_restore as restore
 from scripts import g1_qdrant_session as session
 from scripts.g1_exploratory_cpu import qualify_observed
-from scripts.g1_reconstruct_cpu import check_code_revision
+from scripts.g1_reconstruct_cpu import (check_code_revision, ORIGINAL_CODE_SHA,
+                                         SOURCE_PATHS, MODEL_FILES)
+
+
+def verify_historical_source_hashes(sources: object, repo: Path) -> dict[str, str]:
+    """Recompute SHA-256 from the pinned original Git blobs, not report syntax."""
+    if type(sources) is not dict or set(sources) != set(SOURCE_PATHS):
+        raise ValueError("historical source inventory incomplete")
+    for path in SOURCE_PATHS:
+        try:
+            raw = subprocess.run(["git", "-C", str(repo), "show",
+                                  f"{ORIGINAL_CODE_SHA}:{path}"],
+                                 capture_output=True, check=True).stdout
+        except subprocess.CalledProcessError as exc:
+            raise ValueError("historical source revision unavailable") from exc
+        if sources[path] != hashlib.sha256(raw).hexdigest():
+            raise ValueError(f"historical source hash mismatch: {path}")
+        if _sha256_file(repo / path) != sources[path]:
+            raise ValueError(f"current ingestion source diverges: {path}")
+    return sources
+
+
+def verify_model_file_hashes(model_files: object, model_dir: Path,
+                             repo: Path) -> dict[str, str]:
+    """Bind every reported model-file hash to bytes; check locked Git blobs."""
+    from scripts.g1_reconstruct_cpu import LOCK_SHA
+    if (type(model_files) is not dict or set(model_files) != set(MODEL_FILES)
+            or not model_dir.is_absolute() or model_dir.is_symlink()):
+        raise ValueError("local model file inventory incomplete")
+    lock_path = repo / "manifests/locks/bge-reranker-v2-m3.lock.json"
+    if _sha256_file(lock_path) != LOCK_SHA:
+        raise ValueError("reranker lock changed")
+    entries = {item["path"]: item for item in json.loads(lock_path.read_bytes())["files"]}
+    for name in MODEL_FILES:
+        path = model_dir / name
+        if (not path.is_file() or path.is_symlink() or type(model_files[name]) is not str
+                or not restore.DIGEST.fullmatch(model_files[name])):
+            raise ValueError(f"model file missing/invalid: {name}")
+        if _sha256_file(path) != model_files[name]:
+            raise ValueError(f"model file hash mismatch: {name}")
+        entry = entries.get(name)
+        if entry is not None:
+            if entry.get("sha256") is not None and model_files[name] != entry["sha256"]:
+                raise ValueError(f"locked model file hash mismatch: {name}")
+            if entry.get("sha256") is None and entry.get("git_oid"):
+                data = path.read_bytes()
+                blob = b"blob " + str(len(data)).encode("ascii") + b"\x00" + data
+                if hashlib.sha1(blob).hexdigest() != entry["git_oid"]:
+                    raise ValueError(f"locked model Git blob mismatch: {name}")
+    return model_files
+
+
+def require_private_input(path: Path, repo: Path) -> None:
+    """A 0600 regular file under a 0700 owned directory outside the repo."""
+    if (not path.is_absolute() or path.is_symlink() or path.resolve().is_relative_to(repo)
+            or not path.parent.is_dir() or path.parent.is_symlink()):
+        raise ValueError("private producer input path invalid")
+    info = path.stat()
+    parent = path.parent.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o077 or not stat.S_ISDIR(parent.st_mode)
+            or parent.st_uid != os.getuid() or parent.st_mode & 0o077):
+        raise ValueError("private producer input permissions/ownership invalid")
 
 
 def collect_inventory(client, target: str, *, expected_count: int) -> dict:
@@ -157,6 +221,7 @@ def main(argv: list[str] | None = None) -> dict:
     for flag in ("sha256", "target", "original", "producer-file-sha256", "derived-sha256", "code-sha"):
         parser.add_argument("--" + flag, required=True)
     parser.add_argument("--size", required=True, type=int)
+    parser.add_argument("--tokenizer-dir", type=Path, help="required for non-synthetic E-1")
     parser.add_argument("--synthetic", action="store_true")
     parser.add_argument("--expected-count", type=int, default=7367)
     parser.add_argument("--expected-documents", type=int, default=461)
@@ -175,6 +240,7 @@ def main(argv: list[str] | None = None) -> dict:
             or type(args.producer_file_sha256) is not str
             or not restore.DIGEST.fullmatch(args.producer_file_sha256)):
         raise ValueError("private producer manifest missing or unpinned")
+    require_private_input(args.producer_chunks, repo)
     manifest_bytes = args.producer_chunks.read_bytes()
     if hashlib.sha256(manifest_bytes).hexdigest() != args.producer_file_sha256:
         raise ValueError("private producer manifest SHA mismatch")
@@ -198,10 +264,16 @@ def main(argv: list[str] | None = None) -> dict:
             or args.producer_provenance.resolve().is_relative_to(repo)
             or args.producer_provenance.parent.stat().st_mode & 0o077):
         raise ValueError("private producer provenance report missing")
-    provenance = json.loads(args.producer_provenance.read_bytes())
+    require_private_input(args.producer_provenance, repo)
+    provenance_bytes = args.producer_provenance.read_bytes()
+    provenance_file_sha = hashlib.sha256(provenance_bytes).hexdigest()
+    provenance = json.loads(provenance_bytes)
     if (type(provenance) is not dict or provenance.get("code_sha") != args.code_sha
             or provenance.get("manifest_file_sha256") != args.producer_file_sha256
             or provenance.get("reconstructed_payload_sha256") != derived
+            or provenance.get("historical_g_r11") != "BLOCKED"
+            or provenance.get("g1_quality_verified") is not False
+            or provenance.get("vector_identity_verified") is not False
             or provenance.get("verdict") != ("DERIVED_SYNTHETIC_ONLY" if args.synthetic
                                              else "DERIVED_CANDIDATE_ONLY")):
         raise ValueError("derived producer provenance is incomplete or contradictory")
@@ -220,11 +292,13 @@ def main(argv: list[str] | None = None) -> dict:
                 or inputs != {"manifest": MANIFEST_SHA, "corpus": CORPUS_SHA,
                               "reranker_lock": LOCK_SHA}
                 or type(sources) is not dict or set(sources) != set(SOURCE_PATHS)
-                or any(type(value) is not str or not restore.DIGEST.fullmatch(value)
-                       for value in sources.values())
                 or type(model_files) is not dict
                 or model_files.get("tokenizer.json") != "69564b696052886ed0ac63fa393e928384e0f8caada38c1f4864a9bfbf379c15"):
             raise ValueError("original producer inputs/code not attested by CPU replay")
+        verify_historical_source_hashes(sources, repo)
+        if args.tokenizer_dir is None:
+            raise ValueError("local pinned tokenizer directory required for E-1")
+        verify_model_file_hashes(model_files, args.tokenizer_dir, repo)
     if (args.target == args.original or not restore.NAME.fullmatch(args.target)
             or not restore.NAME.fullmatch(args.original)
             or not args.workdir.is_absolute() or args.workdir.exists()
@@ -246,6 +320,10 @@ def main(argv: list[str] | None = None) -> dict:
         client=client, snapshot=args.snapshot, checksum=args.sha256, target=args.target,
         original=args.original, chunks=chunks, derived_sha256=args.derived_sha256,
         expected_count=args.expected_count, expected_documents=args.expected_documents))
+    if (_sha256_file(args.producer_provenance) != provenance_file_sha
+            or _sha256_file(args.producer_chunks) != args.producer_file_sha256):
+        raise ValueError("private producer inputs changed during isolated session")
+    restore.check_file(args.snapshot, args.sha256)
     if (observed.get("verdict") != "EXPLORATORY_ONLY"
             or observed.get("historical_g_r11") != "BLOCKED"
             or observed.get("g1_quality_verified") is not False
@@ -257,7 +335,7 @@ def main(argv: list[str] | None = None) -> dict:
     receipt = {**observed, "schema": "g1_exploratory_receipt.v1",
                "synthetic_only": args.synthetic, "code_sha": args.code_sha,
                "producer_manifest_file_sha256": args.producer_file_sha256,
-               "producer_provenance_file_sha256": _sha256_file(args.producer_provenance),
+               "producer_provenance_file_sha256": provenance_file_sha,
                "producer_provenance": provenance,
                "snapshot_file_sha256": args.sha256,
                "qdrant_archive_sha256": _sha256_file(args.archive),
