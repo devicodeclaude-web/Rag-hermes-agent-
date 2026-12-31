@@ -126,13 +126,18 @@ for (const theme of THEMES) {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await assertPointer(page, 'fin');
     await setTheme(page, theme);
+    // Le bouton primaire est encore utilisable AVANT l'échec. Après un non-200,
+    // l'invariant de gel le rend indisponible et son survol ne doit rien promettre.
+    await retirerPointeur(page);
+    const idlePrimary = await background(page, '.composer__send');
+    const hoveredPrimary = await hoverAndPaint(page, '.composer__send', `variante primaire en ${theme}`);
+    expect(hoveredPrimary, `variante primaire : aucun retour au survol en ${theme}`).not.toBe(idlePrimary);
     await setScenario(page, 'error');
     await ask(page, 'Question en panne');
     await page.getByRole('alert').waitFor();
 
     const cases: [string, string][] = [
-      ['primaire', '.composer__send'],
-      ['défaut', '.failure__actions .button'],
+      ['défaut', '.sidenav__new'],
       ['discret', '.failure__actions .button--quiet'],
     ];
 

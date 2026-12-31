@@ -170,6 +170,9 @@ test('lecture éditoriale et états restent distincts sans dépendre de la coule
   await ask(page, 'Question en panne');
   await expect(page.getByRole('alert').getByText('Erreur', { exact: true })).toBeVisible();
   expect(await page.locator('.failure').evaluate((node) => getComputedStyle(node).borderLeftStyle)).toBe('solid');
+  // L'issue non-200 gèle cette discussion : l'abstention suivante exige une
+  // nouvelle discussion explicite, sans tenter un second ask dans l'ancienne.
+  await page.getByRole('button', { name: 'Nouvelle discussion' }).click();
   await page.getByRole('button', { name: /Scénario de démonstration/ }).click();
   await page.getByRole('radio', { name: 'Abstention fictive' }).click();
   await ask(page, 'Question sans preuve');
