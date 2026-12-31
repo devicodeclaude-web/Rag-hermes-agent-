@@ -4,6 +4,7 @@ from collections import Counter
 from dataclasses import asdict
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -20,11 +21,21 @@ from scripts.g1_qdrant_session import Ports
 
 
 class HistoricalSourceTests(unittest.TestCase):
+    def test_missing_model_files_fail_closed_without_local_bundle(self):
+        repo = Path(__file__).resolve().parents[1]
+        from scripts.g1_reconstruct_cpu import MODEL_FILES
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(ValueError):
+                verify_model_file_hashes(dict.fromkeys(MODEL_FILES, "0" * 64), Path(td), repo)
+
     def test_model_file_hashes_must_match_actual_local_bytes(self):
         repo = Path(__file__).resolve().parents[1]
-        model_dir = Path("/root/work/models/bge-reranker-v2-m3")
+        model_dir_setting = os.environ.get("G1_TEST_TOKENIZER_DIR")
+        if not model_dir_setting:
+            self.skipTest("set G1_TEST_TOKENIZER_DIR to run local pinned model-file check")
+        model_dir = Path(model_dir_setting)
         if not (model_dir / "tokenizer.json").is_file():
-            self.skipTest("local pinned tokenizer absent; checked on CPU host")
+            self.fail("G1_TEST_TOKENIZER_DIR supplied but tokenizer is missing")
         from scripts.g1_reconstruct_cpu import MODEL_FILES
         expected = {name: hashlib.sha256((model_dir / name).read_bytes()).hexdigest()
                     for name in MODEL_FILES}
