@@ -39,14 +39,18 @@ Les contradictions locales entre un échec au seam, son verdict de citation et
 le statut terminal restent refusées. Voir `g1-micro-minimal-contract.md` pour
 la matrice nominative des 14 falsifications historiques de la sixième revue.
 
-Le rapport public sépare `execution_state=finished` (un statut terminal
-admissible par cas du lot), `observations_partial` (les invocations/constats de citation
-ne sont pas tous présents), et `integrity_state=verified` (forme structurelle
-et identité de l'inode écrit vérifiées avant publication). `complete` est un
-alias historique de couverture des appels/observations du lot, **pas** de la fin
-de la campagne. Une fenêtre vide peut donc être `finished`, `complete=false`,
-`observations_partial=true`. Une panne instrumentale n'est ni abstention ni
-rapport final : journal partiel uniquement. Le rapport est préparé en fichier
+Le rapport public sépare `execution_state=finished` (statuts terminaux
+admissibles et verdict `citations` pour chaque cas ayant appelé le générateur),
+`observations_partial` (les invocations/constats du lot ne sont pas tous présents),
+et `integrity_state=verified` (forme structurelle et identité de l'inode écrit
+vérifiées avant publication). Un appel sans verdict de citations interrompt le
+journal et empêche tout rapport final, avec ou sans journal ; son absence n'est
+jamais recodée en abstention. `complete` est un alias historique de couverture
+des appels/observations du lot, **pas** de la fin de la campagne. Une fenêtre
+vide correctement journalisée (`citations:not_applicable`, zéro appel) peut
+donc être `finished`, `complete=false`, `observations_partial=true`. Une panne
+instrumentale n'est ni abstention ni rapport final : journal partiel uniquement.
+Le rapport est préparé en fichier
 temporaire privé fsynché puis lié exclusivement sous son nom final, après les
 contrôles ; un échec de préparation ou de publication ne laisse pas de rapport
 final `complete=true`. La relecture isolée d'un journal
@@ -156,12 +160,28 @@ réponse pour un cas dont le générateur avait refusé ses propres citations, l
 **échoue fermé** au lieu de produire un résumé contradictoire. Ce contrôle est
 **indépendant du champ optionnel `answer_records`** : il compare le verdict
 témoigné au seam au statut terminal de chaque cas, qu'un `answer_records` soit
-rendu ou non. Un `answer_records` ABSENT est licite : le run aboutit, mais sans
-témoignage de citations il reste `complete=false`. En revanche un
+rendu ou non. Un `answer_records` ABSENT n'autorise plus un run à aboutir
+lorsqu'un appel reste SANS verdict `citations` : le run **échoue fermé** avant
+toute publication, avec ou sans journal (voir le paragraphe sur
+`execution_state` plus haut). Deux cas restent donc licites sans
+`answer_records` : celui qui n'a jamais atteint le générateur, et celui dont le
+générateur a refusé ses propres citations, puisque ce verdict `citations:error`
+est alors déjà journalisé au seam. Un run abouti sans `answer_records`
+n'implique donc PAS qu'aucun cas n'a appelé le générateur. En revanche un
 `answer_records` PRÉSENT et mal formé — qui n'est pas une liste, ou dont la
 longueur diffère de celle du lot — fait échouer le run, au lieu de désarmer
 silencieusement le croisement ci-dessus. Une panne observée au seam reste au dénominateur : elle n'est
 jamais republiée en réponse, ni recodée en abstention.
+
+**Portée exacte de ce verdict de citations — réserve mesurée.** Hors du refus
+du générateur observé au seam, le verdict est DÉRIVÉ du statut terminal déclaré
+par l'exécuteur et de son `answer_records` ; le contrôle n'exige que la
+PRÉSENCE d'un événement `citations` par appel, jamais une observation
+indépendante de la citation. Un exécuteur injecté qui déclare un
+`answer_records` aligné sur des statuts `answered` obtient donc un run accepté
+sans apporter la moindre preuve de citation. Cette réserve est bornée : par
+`bind_audited_executor`, le rapport provient du parcours audité réel, et ce
+module décline explicitement d'attester un exécuteur injecté.
 
 **Le marqueur `run_complete` est une déclaration, pas une preuve.**
 `_journal_is_complete` n'annonce `complete=true` que si tous les `case_id`
