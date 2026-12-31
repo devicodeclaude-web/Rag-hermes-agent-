@@ -78,8 +78,9 @@ test('panne et abstention ne se ressemblent pas', async ({ page }) => {
   await expect(failure).toHaveAttribute('role', 'alert');
   const failureStyle = await failure.evaluate((node) => getComputedStyle(node).borderTopStyle);
   expect(failureStyle).toBe('solid');
-  // Les actions de récupération sont réellement actionnables, pas décoratives.
-  await expect(page.getByRole('button', { name: 'Réessayer cette question' })).toBeEnabled();
+  // Aucun rejeu dans un contexte dont le commit serveur n'est pas prouvé absent.
+  await expect(page.getByRole('button', { name: 'Réessayer cette question' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Envoyer la question' })).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByRole('button', { name: 'Reformuler cette question' })).toBeEnabled();
 
   // « Reformuler » remet vraiment la question dans le champ et lui rend le focus.

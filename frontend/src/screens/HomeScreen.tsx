@@ -3,7 +3,7 @@ import { AnswerBody } from '../components/AnswerBody';
 import { Button } from '../components/Button';
 import { Composer } from '../components/Composer';
 import { HermesMark } from '../components/HermesMark';
-import { IconCompass, IconDocument, IconEdit, IconNote, IconRetry, IconSynthesis } from '../components/icons';
+import { IconCompass, IconDocument, IconEdit, IconNote, IconSynthesis } from '../components/icons';
 import type { Turn, TurnStatus } from '../App';
 import { toViewReply, type ViewReply } from '../engine/viewModel';
 import type { DemoScenario } from '../engine/demoTransport';
@@ -26,7 +26,6 @@ type Props = {
    * divergé, et le bouton promettait une action qu'il refusait ensuite.
    */
   busy: boolean;
-  sessionUncertain: boolean;
   presentationLevel: PresentationLevel;
   onPresentationLevelChange: (level: PresentationLevel) => void;
   turns: Turn[];
@@ -40,7 +39,6 @@ type Props = {
   onScenarioChange: (value: DemoScenario) => void;
   onSubmit: () => void;
   onOpenSources: (turnId: string, sourceId: string | null) => void;
-  onRetry: (turnId: string) => void;
   onRephrase: (turnId: string) => void;
 };
 
@@ -97,7 +95,6 @@ function TurnMetadata({ reply, level, onOpenSources }: {
 
 export function HomeScreen({
   busy,
-  sessionUncertain,
   presentationLevel,
   onPresentationLevelChange,
   turns,
@@ -110,7 +107,6 @@ export function HomeScreen({
   onScenarioChange,
   onSubmit,
   onOpenSources,
-  onRetry,
   onRephrase,
 }: Props) {
   const levelGroupId = useId();
@@ -188,15 +184,8 @@ export function HomeScreen({
               <div className="failure" role="alert">
                 <p className="failure__tag">Erreur</p>
                 <p className="failure__text">{turn.error}</p>
-                {/* Réessayer n'est offert que si la session n'a pas d'issue incertaine.
-                    Reformuler remet la question dans le champ sans nouvelle requête. */}
+                {/* Reformuler remet la question dans le champ sans nouvelle requête. */}
                 <p className="failure__actions">
-                  {turn.retryable && !sessionUncertain && (
-                    <Button aria-label="Réessayer cette question" onClick={() => onRetry(turn.id)}>
-                      <IconRetry />
-                      <span>Réessayer</span>
-                    </Button>
-                  )}
                   <Button variant="quiet" aria-label="Reformuler cette question" onClick={() => onRephrase(turn.id)}>
                     <IconEdit />
                     <span>Reformuler</span>

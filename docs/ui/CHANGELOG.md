@@ -884,3 +884,27 @@ L'incompatibilité possible entre l'actuelle CSP et les assets React est un
 verrou de sécurité à résoudre en v0.4.d, non un contournement autorisé.
 #164 et #165 restent distincts ; 90/100 concerne les anciennes captures.
 Rapport documentaire à valider avant toute implémentation ou fusion.
+
+## #169 — 2026-12-31 — Gel conservateur de la session sur fixtures
+
+`EngineSession` marque le contexte client « abandoned » après un tour à issue
+incertaine (transport, `200` non conforme/rang contradictoire ou tout non-`200`)
+et après une fermeture non confirmée. Dans ce contexte, aucun nouvel `ask`,
+rejeu ou `close` ne traverse le transport ; le `404` garde son sens neutre
+« inconnu ou étranger ». L'identifiant perdu au premier tour n'est pas
+reconstitué. `startNewContext()` est une action explicite qui repart sans ID ni
+historique transféré, dans le même mode si souhaité ; le contexte précédent
+reste non confirmé, jamais déclaré fermé côté serveur. Un changement explicite
+de mode conserve sa séparation préexistante.
+
+La démonstration React sur fixtures ne propose plus « Réessayer » après une
+erreur et ne réactive l'envoi qu'après « Nouvelle discussion ». RED/GREEN
+vérifié sur les appels transport, premier ID perdu, réponse tardive, HTTP 404,
+fermeture incertaine, 404 neutre et verrou UI. Jetons, typage, 229 tests
+Vitest séquentiels et build vérifiés localement sur ARM ; deux parcours
+Playwright ciblés verts. Capture locale de l'état erreur inspectée à 1280 px :
+alerte lisible, aucun bouton de rejeu ni débordement manifeste (pas d'audit
+artistique exhaustif).
+Aucun serveur moteur réel ni appel navigateur vers son API, aucune modification
+du moteur/CORS/CSP et aucun essai 169-C : ce palier ne vaut pas GO pour le
+raccordement v0.4.d.
