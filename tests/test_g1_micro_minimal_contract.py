@@ -44,6 +44,69 @@ class MinimalBoundPath(unittest.TestCase):
         # Un lecteur sans le descripteur original ne certifie pas l'origine du journal.
         self.assertEqual(summarize_private_journal(self.journal)["integrity_state"], "unverified")
 
+    def test_audited_journal_missing_one_citation_is_interrupted(self):
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        missing = next(row for row in reversed(rows)
+                       if row.get("kind") == "stage" and row.get("stage") == "citations")
+        rows.remove(missing)  # dernier verdict : les autres indices restent contigus
+        self.journal.write_text("".join(json.dumps(row) + "\n" for row in rows))
+        state = read_private_journal(self.journal)
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
+    def test_missing_citation_is_refused_even_if_coverage_loop_is_bypassed(self):
+        import scripts.run_g1_micro_diagnostic as core
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        rows.remove(next(row for row in reversed(rows)
+                         if row.get("kind") == "stage" and row.get("stage") == "citations"))
+        # Sonde de mutation de la boucle de couverture : le lecteur ne doit pas
+        # tomber en KeyError sur un journal pourtant émis par le chemin audité.
+        with patch.object(core, "_REQUIRED_CASE_STAGES", ()):
+            self.assertFalse(core._journal_is_complete(rows, False))
+
+    def test_a_call_record_without_case_id_is_refused_not_a_crash(self):
+        """Le commentaire « never an opaque KeyError » doit valoir sans invariant d'appelant.
+
+        Les deux appelants publics pré-vérifient les identités, donc ce chemin
+        n'est pas atteignable depuis `read_private_journal` ; le prédicat reste
+        néanmoins appelé directement par les tests et les sondes.
+        """
+        import scripts.run_g1_micro_diagnostic as core
+        self.run_bound()
+        rows = [json.loads(line) for line in self.journal.read_text().splitlines()]
+        calls = [r for r in rows if r.get("kind") == "call"]
+        stages = [r for r in rows if r.get("kind") == "stage"]
+        del calls[-1]["case_id"]
+        self.assertFalse(core._consistent_stages(calls, stages, None))
+
+    def test_missing_citation_on_audited_publication_is_explicitly_refused(self):
+        original = PrivateJournal.append
+        def omit_one_citation(journal, record):
+            if (record.get("kind") == "stage" and record.get("stage") == "citations"
+                    and record.get("case_id") == IDS[-1]):
+                return
+            return original(journal, record)
+        with patch.object(PrivateJournal, "append", omit_one_citation):
+            with self.assertRaisesRegex(ValueError, "missing citations stage"):
+                self.run_bound()
+        self.assertFalse(self.report.exists())
+        self.assertEqual(read_private_journal(self.journal)["execution_state"], "interrupted")
+
+    def test_called_case_without_citation_witness_cannot_publish_without_journal(self):
+        def omitted_records(selected, bounded):
+            for case in selected:
+                bounded(case["question"], ())
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "answered"}
+                for case in selected]}
+        with self.assertRaisesRegex(ValueError, "missing citations stage"):
+            run_micro_to_private(_micro_cases(), omitted_records,
+                                 lambda q, e: "réponse [S1]", self.report, 1200)
+        self.assertFalse(self.report.exists())
+
     def test_statuts_prives_contradictoires_ne_publient_pas_de_rapport(self):
         def contradictory(selected, bounded):
             for case in selected:
@@ -73,6 +136,28 @@ class MinimalBoundPath(unittest.TestCase):
         self.assertFalse(self.report.exists())
         self.assertEqual(summarize_private_journal(self.journal)["execution_state"],
                          "interrupted")
+
+    def test_executeur_injecte_sans_records_ne_publie_pas_answered_sans_temoins(self):
+        def answered_without_records(selected, bounded):
+            bounded(selected[0]["question"], ())
+            return {"terminal_statuses": [
+                {"case_id": case["case_id"],
+                 "status": "answered" if case == selected[0] else "backend_error"}
+                for case in selected]}
+
+        for with_journal in (False, True):
+            with self.subTest(with_journal=with_journal):
+                report = self.base / f"report-{with_journal}.json"
+                journal = self.base / f"journal-{with_journal}.jsonl"
+                with self.assertRaisesRegex(ValueError, "micro diagnostic missing citations stage for a generator call"):
+                    run_micro_to_private(_micro_cases(), answered_without_records,
+                                         lambda q, e: "réponse [S1]", report, 1200,
+                                         journal_path=journal if with_journal else None)
+                self.assertFalse(report.exists())
+                if with_journal:
+                    state = read_private_journal(journal)
+                    self.assertFalse(state["complete"])
+                    self.assertEqual(state["execution_state"], "interrupted")
 
     def test_fenetre_vide_finit_sans_inventer_huit_appels(self):
         self.fixture.query.points = []
@@ -250,6 +335,50 @@ class ElementaryJournalForm(unittest.TestCase):
         self.assertFalse(state["complete"])
         self.assertEqual(state["execution_state"], "interrupted")
         self.assertEqual(state["integrity_state"], "unverified")
+
+    def _partial_cited_journal(self, counts):
+        journal = PrivateJournal(self.path)
+        self.addCleanup(journal.close)
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
+                        "stage": "generation", "status": "ok"})
+        journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                        "failed": False, "failure_code": None})
+        journal.append({"kind": "stage", "case_id": IDS[0], "call": 2,
+                        "stage": "citations", "status": "ok"})
+        journal.append({"kind": "run_complete", "generator_call_count": 1,
+                        "terminal_status_count": len(IDS), "counts": counts})
+        return journal.read_written()
+
+    def test_journal_partiel_refuse_un_compte_qui_nie_une_citation_reussie(self):
+        state = self._partial_cited_journal({"backend_error": len(IDS)})
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "interrupted")
+        self.assertEqual(state["integrity_state"], "unverified")
+
+    def test_journal_partiel_coherent_ne_devient_pas_complet(self):
+        state = self._partial_cited_journal({"answered": 1, "backend_error": len(IDS) - 1})
+        self.assertFalse(state["complete"])
+        self.assertEqual(state["execution_state"], "finished")
+        self.assertEqual(state["integrity_state"], "verified")
+
+    def test_journal_partiel_refuse_answered_gonfle_sans_citation_ok(self):
+        for citation in ("error", "not_applicable"):
+            with self.subTest(citation=citation):
+                journal = PrivateJournal(self.path.with_name(f"{citation}.jsonl"))
+                self.addCleanup(journal.close)
+                journal.append({"kind": "stage", "case_id": IDS[0], "call": 1,
+                                "stage": "generation", "status": "ok"})
+                journal.append({"kind": "call", "case_id": IDS[0], "call": 1,
+                                "failed": False, "failure_code": None})
+                journal.append({"kind": "stage", "case_id": IDS[0], "call": 2,
+                                "stage": "citations", "status": citation})
+                journal.append({"kind": "run_complete", "generator_call_count": 1,
+                                "terminal_status_count": len(IDS),
+                                "counts": {"answered": 1, "backend_error": len(IDS) - 1}})
+                state = journal.read_written()
+                self.assertFalse(state["complete"])
+                self.assertEqual(state["execution_state"], "interrupted")
+                self.assertEqual(state["integrity_state"], "unverified")
 
     def test_marqueur_ne_valide_pas_des_indices_de_phase_discontinus(self):
         journal = PrivateJournal(self.path)

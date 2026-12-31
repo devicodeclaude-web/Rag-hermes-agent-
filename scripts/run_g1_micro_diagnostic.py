@@ -440,7 +440,13 @@ def _consistent_stages(calls: Sequence[Mapping[str, object]],
     answered = 0
     failures = 0
     for call in calls:
-        case_id = call["case_id"]
+        case_id = call.get("case_id")
+        # A partial/corrupt journal is a refusal, never an opaque KeyError —
+        # true without relying on any caller-side identity invariant.
+        if (type(case_id) is not str or case_id not in by_case
+                or "generation" not in by_case[case_id]
+                or "citations" not in by_case[case_id]):
+            return False
         generation = by_case[case_id]["generation"]
         citations = by_case[case_id]["citations"]
         failed = call.get("failed")
@@ -538,9 +544,17 @@ def _finished_shape(records: Sequence[Mapping[str, object]], truncated_tail: boo
                    for r in stages)):
         return False
     verdicts = {(r["case_id"], r["stage"]): r["status"] for r in stages}
+    # A finished marker cannot claim more answers than citation successes
+    # witnessed for generator calls, even when other cases never reached the
+    # seam. This does not turn a partial journal into a complete campaign.
+    witnessed_answers = sum(verdicts.get((call["case_id"], "citations")) == "ok"
+                            for call in calls)
+    if cast(dict[str, int], marker["counts"]).get("answered", 0) != witnessed_answers:
+        return False
     for call in calls:
         case_id = call["case_id"]
         if ((case_id, "generation") not in verdicts
+                or (case_id, "citations") not in verdicts
                 or verdicts[case_id, "generation"] != ("error" if call["failed"] else "ok")
                 or (call["failed"] and verdicts.get((case_id, "citations")) == "ok")
                 or (call.get("failure_code") == "CITATIONS"
@@ -972,6 +986,10 @@ def run_micro(cases: Sequence[Mapping[str, object]],
                       and type(record.get("failure_code")) is str
                       and record["failure_code"] in citation_codes else "not_applicable")
             record_stage(case["question"], "citations", status, None)
+    cited_cases = {event["case_id"] for event in stage_events
+                   if event["stage"] == "citations"}
+    if any(call["case_id"] not in cited_cases for call in elapsed):
+        raise ValueError("micro diagnostic missing citations stage for a generator call")
     stage_counts: dict[str, dict[str, int]] = {}
     for event in stage_events:
         bucket = stage_counts.setdefault(event["stage"], {})
@@ -1044,8 +1062,24 @@ def run_micro_to_private(cases, execute, generator, private_path: Path,
     try:
         result = run_micro(cases, execute, generator, max_seconds,
                            metadata=metadata, journal=journal)
+        # An injected executor may omit answer_records. Never publish an
+        # answered count without the corresponding locally recorded citation
+        # verdict, even when no journal was requested and complete is false.
+        witnessed_answers = sum(event["status"] == "ok"
+                                for event in result["private"]["stage_events"]
+                                if event["stage"] == "citations")
+        if result["public"]["counts"].get("answered", 0) > witnessed_answers:
+            raise ValueError("micro diagnostic answered count lacks citation witnesses")
         if journal is not None:
             state = journal.read_written()
+            written = cast(list[dict[str, object]], state["records"])
+            called = {record["case_id"] for record in written
+                      if record.get("kind") == "call" and type(record.get("case_id")) is str}
+            cited = {record["case_id"] for record in written
+                     if record.get("kind") == "stage" and record.get("stage") == "citations"
+                     and type(record.get("case_id")) is str}
+            if not called.issubset(cited):
+                raise ValueError("written journal missing citations stage for a generator call")
             if (state["execution_state"] != "finished"
                     or state["complete"] is not result["private"]["complete"]
                     or state["records"][-1]["counts"] != result["public"]["counts"]):

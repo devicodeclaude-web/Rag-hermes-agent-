@@ -252,6 +252,8 @@ class HiddenTransportRetryTests(_PrivateDir):
                 bounded(case["question"], ())
             return {"terminal_statuses": [
                 {"case_id": case["case_id"], "status": "abstained"}
+                for case in selected], "answer_records": [
+                {"case_id": case["case_id"], "status": "abstained"}
                 for case in selected]}
 
         public = run_micro(_micro_cases(), execute, generator, 1200)["public"]
@@ -276,6 +278,8 @@ class HiddenTransportRetryTests(_PrivateDir):
             for case in selected:
                 bounded(case["question"], ())
             return {"terminal_statuses": [
+                {"case_id": case["case_id"], "status": "abstained"}
+                for case in selected], "answer_records": [
                 {"case_id": case["case_id"], "status": "abstained"}
                 for case in selected]}
 

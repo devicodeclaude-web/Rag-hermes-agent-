@@ -895,22 +895,19 @@ class MicroDiagnosticTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 run_micro_to_private(self.cases, execute, lambda q, e: "x", path, 1200)
 
-    def test_a_run_without_citation_evidence_is_reported_incomplete(self):
-        """Absent `answer_records` leaves the citation stage unwitnessed.
+    def test_a_run_without_citation_evidence_is_refused(self):
+        """A called case without a citation verdict cannot publish a final report.
 
-        The report then has no right to call itself complete: completeness is
-        DERIVED from the observed per-case stages, never asserted, so an
-        executor that publishes an answer per case without citation evidence
-        yields `complete=False` instead of a silently trusted summary.
+        This deliberately tightens the old partial-report expectation: missing
+        `answer_records` no longer yields a finished report with complete=False.
         """
         def execute(cases, generator):
             for case in cases:
                 generator(case["question"], ())
             return {"terminal_statuses": [
                 {"case_id": case["case_id"], "status": "answered"} for case in cases]}
-        result = run_micro(self.cases, execute, lambda q, e: "ok [S1]", 1200)
-        self.assertEqual(result["public"]["generator_call_count"], len(IDS))
-        self.assertFalse(result["private"]["complete"])
+        with self.assertRaisesRegex(ValueError, "missing citations stage"):
+            run_micro(self.cases, execute, lambda q, e: "ok [S1]", 1200)
 
     def test_private_write_refuses_a_different_git_worktree(self):
         with TemporaryDirectory(dir=Path.home()) as private:
