@@ -1,0 +1,260 @@
+"""Synthetic REST acquisition/restore tests; never load the user's snapshot."""
+import copy
+from collections import Counter
+from dataclasses import asdict
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from rag_hermes.index_integrity import verify_index_snapshot
+from rag_hermes.qdrant_store import chunk_to_point
+from test_g1_qdrant_restore import FakeQdrant, producer
+from scripts.g1_exploratory_restore import collect_inventory, exploratory_upload_and_verify, run_session, main
+
+
+class AcquisitionTests(unittest.TestCase):
+    def setUp(self):
+        self.chunks = producer()
+        self.client = FakeQdrant(self.chunks)
+        self.target = "exploratory_new"
+
+    def test_paginates_to_terminal_cursor_and_reads_every_vector(self):
+        data = [{"id": p["id"], "payload": p["payload"]} for p in self.client.points]
+        self.client.pages = {None: (data[:1], 17), 17: (data[1:3], 18), 18: (data[3:], None)}
+        result = collect_inventory(self.client, self.target, expected_count=4)
+        self.assertEqual(len(result["points"]), 4)
+        self.assertEqual(len(result["vectors"]), 4)
+        self.assertEqual(result["metadata"], self.client.metadata)
+        self.assertEqual([x for x in self.client.calls if isinstance(x, tuple) and x[0] == "scroll"],
+                         [("scroll", None), ("scroll", 17), ("scroll", 18)])
+        self.assertEqual([x for x in self.client.calls if x == "count_exact"], ["count_exact", "count_exact"])
+
+    def test_missing_extra_duplicate_or_cyclic_pages_refused(self):
+        data = [{"id": p["id"], "payload": p["payload"]} for p in self.client.points]
+        bad_pages = (
+            {None: (data[:-1], None)},
+            {None: (data + data[:1], None)},
+            {None: (data[:1], 17), 17: (data[1:2], 17)},
+            {None: ([], 17)},
+            {None: (data[:1], 17), 17: (data[:1] + data[1:], None)},
+        )
+        for pages in bad_pages:
+            self.client.pages = pages
+            self.client.calls.clear()
+            with self.subTest(pages=list(pages)), self.assertRaises(ValueError):
+                collect_inventory(self.client, self.target, expected_count=4)
+
+    def test_count_change_and_malformed_vector_inventory_refused(self):
+        self.client.count = 0
+        with self.assertRaises(ValueError):
+            collect_inventory(self.client, self.target, expected_count=4)
+        self.client.count = 4
+        self.client.read_vectors = lambda name, ids: self.client.points[:-1]
+        with self.assertRaises(ValueError):
+            collect_inventory(self.client, self.target, expected_count=4)
+
+class UploadTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.snapshot = Path(tmp.name) / "synthetic.snapshot"
+        self.snapshot.write_bytes(b"synthetic snapshot: fake client only")
+        self.sha = hashlib.sha256(self.snapshot.read_bytes()).hexdigest()
+        self.chunks = producer()
+        self.client = FakeQdrant(self.chunks)
+        self.derived = verify_index_snapshot(self.chunks,
+            [chunk_to_point(c, [1.0]) for c in self.chunks]).payload_sha256
+        self.args = dict(client=self.client, snapshot=self.snapshot, checksum=self.sha,
+                         target="exploratory_new", original="synthetic_origin",
+                         chunks=self.chunks, derived_sha256=self.derived,
+                         expected_count=4, expected_documents=2)
+
+    def upload(self, **changes):
+        return exploratory_upload_and_verify(**(self.args | changes))
+
+    def test_explicit_upload_and_machine_verdict_not_historical(self):
+        result = self.upload()
+        self.assertIn(("upload", "exploratory_new", self.sha, "snapshot"), self.client.calls)
+        self.assertEqual(result["verdict"], "EXPLORATORY_ONLY")
+        self.assertEqual(result["historical_g_r11"], "BLOCKED")
+        self.assertEqual(result["reconstructed_payload_sha256"], self.derived)
+        self.assertEqual(result["point_count_by_document"],
+                         dict(sorted(Counter(c.document_id for c in self.chunks).items())))
+        self.assertFalse(result["vector_identity_verified"])
+        self.assertFalse(result["g1_quality_verified"])
+
+    def test_no_upload_without_derived_or_if_target_exists(self):
+        for changes in ({"derived_sha256": "0" * 64},
+                        {"target": "synthetic_origin"},
+                        {"checksum": "0" * 64}):
+            self.client.calls.clear()
+            with self.subTest(changes=changes), self.assertRaises((ValueError, RuntimeError)):
+                self.upload(**changes)
+            self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls))
+        self.client.names = ("exploratory_new",)
+        with self.assertRaises((ValueError, RuntimeError)):
+            self.upload()
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls))
+        self.client.names = ()
+        self.client.alias = True
+        with self.assertRaises((ValueError, RuntimeError)):
+            self.upload()
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls))
+
+    def test_uncertain_upload_fails_and_is_never_retried(self):
+        self.client.upload_error = RuntimeError("network uncertainty")
+        with self.assertRaises((ValueError, RuntimeError)):
+            self.upload()
+        self.assertEqual(sum(isinstance(c, tuple) and c[0] == "upload" for c in self.client.calls), 1)
+
+class SessionTests(unittest.TestCase):
+    def test_isolated_ports_and_owned_stop_even_after_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            workdir = Path(td) / "new-private-session"
+            binary = Path(td) / "verified-qdrant"
+            with patch("scripts.g1_exploratory_restore.session.start_server") as start, \
+                 patch("scripts.g1_exploratory_restore.session.verify_server") as verify, \
+                 patch("scripts.g1_exploratory_restore.session.stop_server") as stop, \
+                 patch("scripts.g1_exploratory_restore.restore.LiveClient") as live:
+                live.return_value = object()
+                verify.return_value = {"pid": 1234, "ports": [17333, 17334, 17335]}
+                result = run_session(workdir, binary, lambda client: {"verdict": "EXPLORATORY_ONLY"})
+                self.assertEqual(result["verdict"], "EXPLORATORY_ONLY")
+                self.assertEqual(result["session_identity"]["pid"], 1234)
+                self.assertEqual(start.call_args.kwargs["ports"], (17333, 17334, 17335))
+                self.assertEqual(stop.call_args.kwargs["ports"], (17333, 17334, 17335))
+                start.reset_mock(); stop.reset_mock()
+                with self.assertRaisesRegex(RuntimeError, "uncertain"):
+                    run_session(workdir, binary, lambda client: (_ for _ in ()).throw(RuntimeError("uncertain")))
+                self.assertEqual(start.call_count, 1)
+                self.assertEqual(stop.call_count, 1)
+                start.reset_mock(); stop.reset_mock()
+                stop.side_effect = RuntimeError("stop uncertain")
+                with self.assertRaisesRegex(RuntimeError, "stop uncertain"):
+                    run_session(workdir, binary, lambda client: {"verdict": "EXPLORATORY_ONLY"})
+
+    def test_preexisting_workdir_is_refused_before_any_start(self):
+        with tempfile.TemporaryDirectory() as td:
+            workdir = Path(td)
+            with patch("scripts.g1_exploratory_restore.session.start_server") as start:
+                with self.assertRaises(ValueError):
+                    run_session(workdir, workdir / "qdrant", lambda client: {})
+                start.assert_not_called()
+
+class CommandTests(unittest.TestCase):
+    def test_bad_revision_refused_before_any_server_or_receipt(self):
+        with tempfile.TemporaryDirectory() as td:
+            private = Path(td)
+            snapshot = private / "fake.snapshot"
+            snapshot.write_bytes(b"not a real snapshot")
+            args = ["--snapshot", str(snapshot), "--sha256", hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                    "--size", str(snapshot.stat().st_size), "--archive", str(private / "qdrant.tar.gz"),
+                    "--workdir", str(private / "unused"), "--target", "synthetic_restored",
+                    "--original", "synthetic_source", "--producer-chunks", str(private / "chunks.json"),
+                    "--producer-file-sha256", "0" * 64, "--derived-sha256", "0" * 64,
+                    "--producer-provenance", str(private / "provenance.json"),
+                    "--code-sha", "0" * 40, "--receipt", str(private / "receipt.json"),
+                    "--synthetic", "--expected-count", "4", "--expected-documents", "2"]
+            with patch("scripts.g1_exploratory_restore.run_session") as run:
+                with self.assertRaises((ValueError, RuntimeError)):
+                    main(args)
+                run.assert_not_called()
+            self.assertFalse((private / "receipt.json").exists())
+
+    def test_bad_manifest_or_derived_digest_refused_before_server(self):
+        with tempfile.TemporaryDirectory() as td:
+            private = Path(td)
+            snapshot = private / "fake.snapshot"
+            snapshot.write_bytes(b"not a real snapshot")
+            chunks = producer()
+            manifest = private / "chunks.json"
+            manifest.write_text(json.dumps([asdict(c) for c in chunks]))
+            manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            derived = verify_index_snapshot(chunks,
+                [chunk_to_point(c, [1.0]) for c in chunks]).payload_sha256
+            base = ["--snapshot", str(snapshot), "--sha256", hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                    "--size", str(snapshot.stat().st_size), "--archive", str(private / "qdrant.tar.gz"),
+                    "--workdir", str(private / "unused"), "--target", "synthetic_restored",
+                    "--original", "synthetic_source", "--producer-chunks", str(manifest),
+                    "--producer-file-sha256", manifest_sha, "--derived-sha256", derived,
+                    "--producer-provenance", str(private / "provenance.json"),
+                    "--code-sha", "0" * 40, "--receipt", str(private / "receipt.json"),
+                    "--synthetic", "--expected-count", "4", "--expected-documents", "2"]
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.run_session") as run:
+                for flag in ("--derived-sha256", "--producer-file-sha256"):
+                    args = base.copy()
+                    args[args.index(flag) + 1] = "0" * 64
+                    with self.subTest(flag=flag), self.assertRaises((ValueError, RuntimeError)):
+                        main(args)
+                    run.assert_not_called()
+            self.assertFalse((private / "receipt.json").exists())
+
+    def test_cli_writes_private_receipt_only_after_owned_stop(self):
+        with tempfile.TemporaryDirectory() as td:
+            private = Path(td)
+            snapshot = private / "fake.snapshot"
+            snapshot.write_bytes(b"not a real snapshot")
+            archive = private / "archive.tar.gz"
+            archive.write_bytes(b"synthetic archive")
+            binary = private / "qdrant"
+            binary.write_bytes(b"synthetic verified binary")
+            chunks = producer()
+            manifest = private / "chunks.json"
+            manifest.write_text(json.dumps([asdict(c) for c in chunks]))
+            manifest_sha = hashlib.sha256(manifest.read_bytes()).hexdigest()
+            derived = verify_index_snapshot(chunks,
+                [chunk_to_point(c, [1.0]) for c in chunks]).payload_sha256
+            receipt = private / "receipt.json"
+            provenance = private / "provenance.json"
+            provenance.write_text(json.dumps({
+                "verdict": "DERIVED_SYNTHETIC_ONLY", "code_sha": "0" * 40,
+                "manifest_file_sha256": manifest_sha,
+                "reconstructed_payload_sha256": derived,
+                "original_ingestion_code_sha": "SYNTHETIC",
+                "input_sha256": {"synthetic_snapshot": hashlib.sha256(snapshot.read_bytes()).hexdigest()}}))
+            args = ["--snapshot", str(snapshot), "--sha256", hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                    "--size", str(snapshot.stat().st_size), "--archive", str(archive),
+                    "--workdir", str(private / "unused"), "--target", "synthetic_restored",
+                    "--original", "synthetic_source", "--producer-chunks", str(manifest),
+                    "--producer-file-sha256", manifest_sha, "--derived-sha256", derived,
+                    "--producer-provenance", str(private / "provenance.json"),
+                    "--code-sha", "0" * 40, "--receipt", str(receipt),
+                    "--synthetic", "--expected-count", "4", "--expected-documents", "2"]
+            complete = {"verdict": "EXPLORATORY_ONLY", "historical_g_r11": "BLOCKED",
+                        "g1_quality_verified": False, "vector_identity_verified": False,
+                        "points": 4, "documents": 2, "reconstructed_payload_sha256": derived,
+                        "snapshot_file_sha256": hashlib.sha256(snapshot.read_bytes()).hexdigest(),
+                        "session_identity": {"pid": 1234}, "qdrant_version": "1.19.0"}
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.restore.verify_archive", return_value=binary) as verify_archive, \
+                 patch("scripts.g1_exploratory_restore.run_session", return_value=complete) as run:
+                result = main(args)
+            self.assertEqual(verify_archive.call_args.args[1].name, "runtime.lock.json")
+            self.assertEqual(verify_archive.call_args.args[2], "x86_64-unknown-linux-musl")
+            self.assertEqual(result["schema"], "g1_exploratory_receipt.v1")
+            self.assertEqual(result["historical_g_r11"], "BLOCKED")
+            self.assertEqual(result["producer_manifest_file_sha256"], manifest_sha)
+            self.assertEqual(result["producer_provenance_file_sha256"],
+                             hashlib.sha256(provenance.read_bytes()).hexdigest())
+            self.assertEqual(result["code_sha"], "0" * 40)
+            self.assertEqual(json.loads(receipt.read_text()), result)
+            self.assertEqual(receipt.stat().st_mode & 0o777, 0o600)
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.run_session") as run_again:
+                with self.assertRaises((FileExistsError, ValueError)):
+                    main(args)
+                run_again.assert_not_called()
+                altered = json.loads(provenance.read_text())
+                altered["reconstructed_payload_sha256"] = "0" * 64
+                provenance.write_text(json.dumps(altered))
+                fresh_args = args.copy()
+                fresh_args[fresh_args.index("--receipt") + 1] = str(private / "fresh.json")
+                with self.assertRaises(ValueError):
+                    main(fresh_args)
+                run_again.assert_not_called()
+
+if __name__ == "__main__":
+    unittest.main()

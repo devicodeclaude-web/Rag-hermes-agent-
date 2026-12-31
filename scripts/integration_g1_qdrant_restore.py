@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict
 import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 from urllib.request import build_opener, ProxyHandler
@@ -20,6 +22,7 @@ from rag_hermes.qdrant_provision import provision_collection
 from rag_hermes.qdrant_rest import _NoRedirectHandler
 from rag_hermes.qdrant_store import chunk_to_point
 from scripts import g1_qdrant_restore as restore
+from scripts import g1_exploratory_restore as exploratory
 from scripts import g1_qdrant_session as session
 
 SOURCE = session.Ports(27333, 27334, 27335)
@@ -126,6 +129,41 @@ def main():
             if client.query_route(options["target"], route, query, denied):
                 raise AssertionError(f"same-tenant private ACL leaked on {route}")
         print("SAME-TENANT PRIVATE ACL : REFUSED on dense/sparse/hybrid", flush=True)
+        # Third isolated server: exercise the exact E-1 one-shot CLI against the
+        # native synthetic snapshot while source/destination remain alive.
+        producer_file = base / "synthetic-producer-chunks.json"
+        producer_file.write_text(json.dumps([asdict(chunk) for chunk in chunks],
+                                            sort_keys=True), encoding="utf-8")
+        producer_sha = hashlib.sha256(producer_file.read_bytes()).hexdigest()
+        code_sha = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        provenance_file = base / "synthetic-producer-provenance.json"
+        provenance_file.write_text(json.dumps({
+            "verdict": "DERIVED_SYNTHETIC_ONLY", "code_sha": code_sha,
+            "manifest_file_sha256": producer_sha,
+            "reconstructed_payload_sha256": source_digest,
+            "original_ingestion_code_sha": "SYNTHETIC",
+            "input_sha256": {"synthetic_snapshot": sha}}, sort_keys=True), encoding="utf-8")
+        receipt_file = base / "synthetic-exploratory-receipt.json"
+        e1 = exploratory.main([
+            "--snapshot", str(snapshot), "--sha256", sha,
+            "--size", str(snapshot.stat().st_size), "--archive", str(args.archive),
+            "--workdir", str(base / "exploratory-isolated"),
+            "--original", collection, "--target", "synthetic_exploratory_only",
+            "--producer-chunks", str(producer_file), "--producer-file-sha256", producer_sha,
+            "--producer-provenance", str(provenance_file),
+            "--derived-sha256", source_digest, "--code-sha", code_sha,
+            "--receipt", str(receipt_file), "--synthetic", "--expected-count", "4",
+            "--expected-documents", "2"])
+        if (e1["verdict"] != "EXPLORATORY_ONLY" or e1["historical_g_r11"] != "BLOCKED"
+                or e1["g1_quality_verified"] is not False or e1["synthetic_only"] is not True
+                or e1["points"] != 4 or e1["documents"] != 2 or e1["sparse_points"] != 3
+                or e1["dense_only_points"] != 1 or e1["reconstructed_payload_sha256"] != source_digest
+                or json.loads(receipt_file.read_text()) != e1):
+            raise AssertionError("exploratory receipt incomplete or falsely historical")
+        if e1["ports"] != [17333, 17334, 17335] or e1["session_identity"]["pid"] <= 1:
+            raise AssertionError("exploratory Qdrant process not independently identified")
+        print("SYNTHETIC EXPLORATORY: 4 points, 2 documents, G-R11 BLOCKED", flush=True)
         verified = True
 
     finally:

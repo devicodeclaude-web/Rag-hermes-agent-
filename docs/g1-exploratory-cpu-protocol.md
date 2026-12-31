@@ -96,14 +96,14 @@ tout désaccord => STOP, pas de correction manuelle des entrées.
 **N'utiliser ce digest reconstruit que dans E, jamais comme `--logical-sha256`
 original de #182.**
 
-E3. Avant de coder ou exécuter l'upload exploratoire : tests RED sur mutations
-calculatoires (faux digest, omission/duplication de points, association ID/chunk_id
-erronée, ordre de chunks du producteur altéré, ACL,
-schéma, NaN/Inf/bool/zéro et sparse invalide), puis GREEN normal et `python -O`,
-mutations de gardes, suite CPU, et contre-revue indépendante sur un **SHA
-complet** et arbre de fusion virtuelle. La contre-revue doit contrôler aussi
-qu'aucun chemin alternatif ne publie PASS historique/G1 ni ne modifie
-snapshot/dataset. Si NO-GO, corriger puis recommencer sur un nouveau SHA.
+E3. Les tests RED/GREEN du comparateur et de l'acquisition/upload couvrent faux
+digest, omission/duplication/pagination cyclique, association ID/chunk_id,
+ordre des chunks, ACL, schéma, NaN/Inf/bool/zéro et sparse invalide. Les tests
+s'exécutent en Python normal et `-O`. Refaire la suite CPU et une contre-revue
+adversariale sur le **SHA final** et l'arbre de fusion virtuelle. La contre-revue
+doit contrôler aussi qu'aucun chemin alternatif ne publie PASS historique/G1 ni
+ne modifie snapshot/dataset. Si NO-GO, corriger puis recommencer sur un nouveau
+SHA.
 
 E4. **Après nouvel accord explicite seulement** : instance Qdrant 1.19.0 dédiée,
 stockage neuf sur ext4 WSL, cible physique neuve et distincte de l'originale,
@@ -113,8 +113,11 @@ processus/sockets et `list_collections` + absence d'alias. Un seul upload
 l'ancienne instance 16333/16334, jamais l'outil #182 avec un hash reconstruit
 passé comme `--logical-sha256`. En cas de retour incertain/échec : arrêt
 contrôlé ; conserver le storage et la cible, inspection en lecture seule,
-aucun retry sur les mêmes noms. L'outillage d'upload exploratoire dédié est
-encore À DÉVELOPPER et À CONTRE-REVOIR ; ce texte n'autorise aucun upload.
+aucun retry sur les mêmes noms. Le module dédié
+`scripts/g1_exploratory_restore.py` ne prend **aucun** `--logical-sha256`
+historique, impose révision propre, provenance CPU du candidat, archive
+verrouillée et version 1.19.0, stockage privé neuf, ports dédiés et collection/
+alias absents avant un seul upload. Son existence n'autorise aucun upload réel.
 
 E5. Lecture exhaustive sur l'instance isolée : `count exact=true` = 7367 ;
 scroll **sans filtre** jusqu'à `next_page_offset=null` avec curseurs non répétés,
@@ -131,20 +134,26 @@ point sparse est requis** pour écarter un inventaire entièrement dense-only
 incompatible avec la voie hybride attendue. S'il existe, le sparse a des
 indices uint32 uniques et des poids float32 finis strictement positifs. Déclarer
 `dense_only_points` et `sparse_points`, ne jamais inventer un sparse manquant.
-Le comparateur CPU pur `qualify_observed` existe et a des tests synthétiques ;
-l'acquisition REST paginée/atomisée, les contrôles de session et leur preuve
-machine restent à implémenter/revoir avant E4-E5. Une lecture successive
-n'est pas une transaction ni une preuve d'immuabilité ; compte/schéma répétés
-et absence de concurrent non fiable sont nécessaires.
+Le comparateur CPU pur `qualify_observed` et l'acquisition REST `collect_inventory`
+existent : comptes exacts avant/après, pages jusqu'au curseur nul, IDs uniques,
+lecture vectorielle par lots de 100 et schéma lu sur la même instance isolée.
+Le banc Qdrant réel 1.19.0 en CI doit encore vérifier le snapshot
+**synthétique** ; aucune preuve du snapshot utilisateur. Une lecture successive
+n'est pas une transaction ni une preuve d'immuabilité ou d'identité historique
+des vecteurs.
 
-E6. Émettre un reçu privé **nouveau**, avec SHA du snapshot original/copie,
-SHA du code historico-producteur, SHA du code de vérification, hachages des
-entrées/tokenizer/chunks reconstitués, détails des comptes par document,
-statuts, vecteurs valides/dense-only, horaires et identité de session Qdrant.
-Verdicts séparés : `EXPLORATORY_ONLY` si E0-E5 réussissent ;
+E6. Émettre un reçu privé **nouveau** `g1_exploratory_receipt.v1`, avec SHA
+du fichier snapshot lu sur WSL (SHA Windows conservé séparément par l'opérateur,
+non revérifié automatiquement), SHA du code historico-producteur rapporté par
+le replay CPU, SHA du code de vérification, hachages des entrées/tokenizer/
+chunks reconstitués, comptes par document, métriques sparse/dense-only,
+horodatage et identité PID/starttime/ports de session Qdrant. Le fichier du
+rapport de provenance CPU est vérifié et cité par son SHA. Répertoire parent
+privé 0700, fichier reçu 0600 créé exclusivement APRÈS arrêt confirmé ; aucun
+écrasement. Verdicts séparés : `EXPLORATORY_ONLY` si E0-E5 réussissent ;
 `historical_g_r11: BLOCKED`, `vector_identity_verified: false`,
 `g1_quality_verified: false`. Si un seul contrôle échoue/incomplet :
-`BLOCKED/FAIL`, preuves préservées, aucune campagne G1.
+**aucun reçu positif**, preuves préservées, aucune campagne G1.
 
 ## Prochaine session Windows — commandes de prévol SANS restauration
 
@@ -168,14 +177,18 @@ ci-dessous. Elle **ne restaure rien** et ne doit pas être copiée avant que ces
 chemins et le SHA complet soient établis :
 
 ```bash
+umask 077
 PYTHONPATH=. python3.12 scripts/g1_reconstruct_cpu.py \
   --root "$PWD" --tokenizer-dir "/CHEMIN/VERIFIE/DU/TOKENIZER" \
   --code-sha "SHA_COMPLET_DU_CANDIDAT_CONTRE_REVU" \
-  --manifest-out "/CHEMIN/PRIVE/NEUF_0700/producer-chunks.reconstructed.json"
+  --manifest-out "/CHEMIN/PRIVE/NEUF_0700/producer-chunks.reconstructed.json" \
+  > "/CHEMIN/PRIVE/NEUF_0700/replay-provenance.json"
 ```
 
+Le futur outil E-1 exige **les deux fichiers**, leur SHA, le digest dérivé,
+le SHA complet et une archive Qdrant 1.19.0 verrouillée. Sa CLI
+`scripts/g1_exploratory_restore.py --help` est consultable sans effet.
 Cette commande imprime les hachages et le digest **reconstruit**, jamais un
-reçu historique. Les commandes de création d'une instance et d'upload restent
-RETENUES : elles exigent un accord ultérieur distinct après contre-revue du
-protocole et de son outillage. Ne pas utiliser `scripts/g1_qdrant_restore.py`
-avec le digest reconstruit pour forcer son G-R11.
+reçu historique. La commande d'upload réel reste RETENUE jusqu'au prochain
+accord explicite et à la contre-revue du SHA final. Ne pas utiliser
+`scripts/g1_qdrant_restore.py` avec le digest reconstruit pour forcer son G-R11.
