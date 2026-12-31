@@ -40,6 +40,6 @@ Illustration d'un adaptateur **hypothétique de 20 M de paramètres entraînés*
 [18] https://huggingface.co/docs/trl/main/en/peft_integration
 [19] https://docs.vllm.ai/en/stable/models/supported_models
 [22] https://openai.com/index/introducing-gpt-oss
-[23] https://huggingface.co/openai/gpt-oss-20b/blob/main/config.json
-[24] https://huggingface.co/openai/gpt-oss-20b/tree/main
+[23] https://huggingface.co/openai/gpt-oss-20b/blob/6cee5e81ee83917806bbde320786a8fb61efebee/config.json — configuration à la révision du checkpoint étudié
+[24] https://huggingface.co/openai/gpt-oss-20b/tree/6cee5e81ee83917806bbde320786a8fb61efebee — arbre des fichiers à cette même révision
 [25] https://www.runpod.io/gpu-models/a40 — tarif indicatif A40, page officielle consultée le 30 décembre 2026
