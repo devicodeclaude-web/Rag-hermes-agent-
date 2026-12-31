@@ -12,6 +12,7 @@ from rag_hermes.index_integrity import verify_index_snapshot
 from rag_hermes.qdrant_store import chunk_to_point
 from test_g1_qdrant_restore import FakeQdrant, producer
 from scripts.g1_exploratory_restore import collect_inventory, exploratory_upload_and_verify, run_session, main
+from scripts.g1_qdrant_session import Ports
 
 
 class AcquisitionTests(unittest.TestCase):
@@ -142,6 +143,15 @@ class SessionTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     run_session(workdir, workdir / "qdrant", lambda client: {})
                 start.assert_not_called()
+
+    def test_main_and_audit_ports_cannot_be_substituted(self):
+        with tempfile.TemporaryDirectory() as td:
+            workdir = Path(td) / "fresh"
+            with patch("scripts.g1_exploratory_restore.session.start_server") as start:
+                for ports in (Ports(6333, 6334, 6335), Ports(16333, 16334, 16335)):
+                    with self.subTest(ports=ports), self.assertRaises(ValueError):
+                        run_session(workdir, Path(td) / "qdrant", lambda client: {}, ports=ports)
+                    start.assert_not_called()
 
 class CommandTests(unittest.TestCase):
     def test_bad_revision_refused_before_any_server_or_receipt(self):

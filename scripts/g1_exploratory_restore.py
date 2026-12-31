@@ -122,9 +122,8 @@ def run_session(workdir: Path, binary: Path, run, *, ports: session.Ports = EXPL
     if (not workdir.is_absolute() or workdir.exists() or workdir.is_symlink()
             or workdir.resolve().is_relative_to(repo) or not workdir.parent.is_dir()
             or workdir.parent.stat().st_mode & 0o077
-            or type(ports) is not session.Ports or len(set(ports)) != 3
-            or set(ports) & set(session.PORTS["audit"])):
-        raise ValueError("fresh private workdir and dedicated non-audit ports required")
+            or type(ports) is not session.Ports or ports != EXPLORATORY_PORTS):
+        raise ValueError("fresh private workdir and fixed exploratory ports required")
     attempted = False
     failure = None
     result = None
