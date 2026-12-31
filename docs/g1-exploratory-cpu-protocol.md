@@ -153,7 +153,17 @@ chunks reconstitués, comptes par document, métriques sparse/dense-only,
 horodatage et identité PID/starttime/ports de session Qdrant. Le fichier du
 rapport de provenance CPU est vérifié contre les octets lus au prévol,
 recomparé après l'arrêt de la session et cité par le SHA de ces mêmes octets ;
-un changement concurrent bloque le reçu. Les empreintes des fichiers modèle
+un changement des octets détecté au contrôle final bloque le reçu. Les deux
+entrées producteur doivent encore être des fichiers réguliers non symlink en
+mode privé sous parent privé au contrôle final : une modification de permissions
+ou une substitution par symlink bloque le reçu même si les octets sont
+identiques. Le rapport de provenance
+n'accepte que les clés exactement émises par le replay CPU (ou par le banc
+synthétique) ; toute clé supplémentaire, notamment un drapeau imbriqué dans
+`report`, bloque avant toute session. Il ne s'agit pas d'une protection
+transactionnelle contre un processus du même utilisateur qui modifierait les
+fichiers entre le dernier contrôle et l'écriture du reçu : l'opérateur doit
+garder seul le contrôle du répertoire privé. Les empreintes des fichiers modèle
 non épinglés dans le verrou sont vérifiées contre les octets locaux, **pas**
 contre un témoin historique indépendant. Répertoire parent
 privé 0700, fichier reçu 0600 créé exclusivement APRÈS arrêt confirmé ; aucun

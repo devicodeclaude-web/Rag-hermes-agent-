@@ -268,7 +268,17 @@ def main(argv: list[str] | None = None) -> dict:
     provenance_bytes = args.producer_provenance.read_bytes()
     provenance_file_sha = hashlib.sha256(provenance_bytes).hexdigest()
     provenance = json.loads(provenance_bytes)
-    if (type(provenance) is not dict or provenance.get("code_sha") != args.code_sha
+    common_provenance_fields = {"verdict", "code_sha", "historical_g_r11",
+                                "g1_quality_verified", "vector_identity_verified",
+                                "manifest_file_sha256", "reconstructed_payload_sha256",
+                                "original_ingestion_code_sha", "input_sha256"}
+    expected_provenance_fields = common_provenance_fields | (
+        set() if args.synthetic else {"source_sha256", "model_file_sha256",
+                                      "python", "tokenizers", "transformers",
+                                      "documents", "points"})
+    if type(provenance) is not dict or set(provenance) != expected_provenance_fields:
+        raise ValueError("unexpected producer provenance fields")
+    if (provenance.get("code_sha") != args.code_sha
             or provenance.get("manifest_file_sha256") != args.producer_file_sha256
             or provenance.get("reconstructed_payload_sha256") != derived
             or provenance.get("historical_g_r11") != "BLOCKED"
@@ -320,6 +330,8 @@ def main(argv: list[str] | None = None) -> dict:
         client=client, snapshot=args.snapshot, checksum=args.sha256, target=args.target,
         original=args.original, chunks=chunks, derived_sha256=args.derived_sha256,
         expected_count=args.expected_count, expected_documents=args.expected_documents))
+    require_private_input(args.producer_provenance, repo)
+    require_private_input(args.producer_chunks, repo)
     if (_sha256_file(args.producer_provenance) != provenance_file_sha
             or _sha256_file(args.producer_chunks) != args.producer_file_sha256):
         raise ValueError("private producer inputs changed during isolated session")

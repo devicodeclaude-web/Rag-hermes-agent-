@@ -383,6 +383,65 @@ class CommandTests(unittest.TestCase):
                     main(race_args)
                 run_race.assert_called_once()
                 self.assertFalse(race_receipt.exists())
+            provenance.write_text(original_provenance)
+            manifest.chmod(0o600)
+            chmod_args = args.copy()
+            chmod_receipt = private / "chmod-after-session.json"
+            chmod_args[chmod_args.index("--receipt") + 1] = str(chmod_receipt)
+            def expose_manifest(*_args, **_kwargs):
+                manifest.chmod(0o644)
+                return complete
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.restore.verify_archive", return_value=binary), \
+                 patch("scripts.g1_exploratory_restore.run_session", side_effect=expose_manifest):
+                with self.assertRaisesRegex(ValueError, "private producer input permissions/ownership invalid"):
+                    main(chmod_args)
+            self.assertFalse(chmod_receipt.exists())
+            manifest.chmod(0o600)
+            nested = json.loads(original_provenance)
+            nested["report"] = {"g1_quality_verified": True}
+            provenance.write_text(json.dumps(nested))
+            nested_args = args.copy()
+            nested_receipt = private / "nested-provenance-flag.json"
+            nested_args[nested_args.index("--receipt") + 1] = str(nested_receipt)
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.restore.verify_archive", return_value=binary), \
+                 patch("scripts.g1_exploratory_restore.run_session", return_value=complete) as run_nested:
+                with self.assertRaisesRegex(ValueError, "unexpected producer provenance fields"):
+                    main(nested_args)
+                run_nested.assert_not_called()
+            self.assertFalse(nested_receipt.exists())
+            provenance.write_text(original_provenance)
+            for variant in ("provenance_0644", "parent_0755", "provenance_symlink"):
+                with self.subTest(variant=variant):
+                    variant_args = args.copy()
+                    variant_receipt = private / (variant + "-after-session.json")
+                    variant_args[variant_args.index("--receipt") + 1] = str(variant_receipt)
+                    replacement = private / "same-bytes.json"
+                    def mutate_private_inputs(*_args, **_kwargs):
+                        if variant == "provenance_0644":
+                            provenance.chmod(0o644)
+                        elif variant == "parent_0755":
+                            private.chmod(0o755)
+                        else:
+                            replacement.write_text(original_provenance)
+                            replacement.chmod(0o600)
+                            provenance.unlink()
+                            provenance.symlink_to(replacement)
+                        return complete
+                    try:
+                        with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                             patch("scripts.g1_exploratory_restore.restore.verify_archive", return_value=binary), \
+                             patch("scripts.g1_exploratory_restore.run_session", side_effect=mutate_private_inputs):
+                            with self.assertRaisesRegex(ValueError, "private producer input (path|permissions)"):
+                                main(variant_args)
+                        self.assertFalse(variant_receipt.exists())
+                    finally:
+                        if provenance.is_symlink():
+                            provenance.unlink()
+                        provenance.write_text(original_provenance)
+                        provenance.chmod(0o600)
+                        private.chmod(0o700)
 
 if __name__ == "__main__":
     unittest.main()
