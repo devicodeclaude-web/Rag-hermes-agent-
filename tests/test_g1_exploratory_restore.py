@@ -412,6 +412,20 @@ class CommandTests(unittest.TestCase):
                 run_nested.assert_not_called()
             self.assertFalse(nested_receipt.exists())
             provenance.write_text(original_provenance)
+            extra_input = json.loads(original_provenance)
+            extra_input["input_sha256"]["historical_g_r11"] = "PASS"
+            provenance.write_text(json.dumps(extra_input))
+            extra_args = args.copy()
+            extra_receipt = private / "nested-input-claim.json"
+            extra_args[extra_args.index("--receipt") + 1] = str(extra_receipt)
+            with patch("scripts.g1_exploratory_restore.check_code_revision", return_value="0" * 40), \
+                 patch("scripts.g1_exploratory_restore.restore.verify_archive", return_value=binary), \
+                 patch("scripts.g1_exploratory_restore.run_session", return_value=complete) as run_extra:
+                with self.assertRaisesRegex(ValueError, "synthetic provenance incomplete"):
+                    main(extra_args)
+                run_extra.assert_not_called()
+            self.assertFalse(extra_receipt.exists())
+            provenance.write_text(original_provenance)
             for variant in ("provenance_0644", "parent_0755", "provenance_symlink"):
                 with self.subTest(variant=variant):
                     variant_args = args.copy()

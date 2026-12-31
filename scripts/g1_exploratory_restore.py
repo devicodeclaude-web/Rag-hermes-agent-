@@ -289,7 +289,8 @@ def main(argv: list[str] | None = None) -> dict:
         raise ValueError("derived producer provenance is incomplete or contradictory")
     if args.synthetic:
         if (provenance.get("original_ingestion_code_sha") != "SYNTHETIC"
-                or provenance.get("input_sha256", {}).get("synthetic_snapshot") != args.sha256):
+                or type(provenance.get("input_sha256")) is not dict
+                or provenance["input_sha256"] != {"synthetic_snapshot": args.sha256}):
             raise ValueError("synthetic provenance incomplete")
     else:
         from scripts.g1_reconstruct_cpu import (ORIGINAL_CODE_SHA, MANIFEST_SHA,
