@@ -121,7 +121,7 @@ describe('citations intégrées au texte', () => {
 });
 
 describe('états de récupération honnêtes', () => {
-  it('distingue la panne de génération de l’abstention et relance sur le même tour', async () => {
+  it('distingue la panne de génération de l’abstention et ne relance pas dans le contexte gelé', async () => {
     const controlled = createControllableTransport();
     render(<App transport={controlled.transport} />);
     ask('Question en panne');
@@ -130,13 +130,14 @@ describe('états de récupération honnêtes', () => {
     expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.queryByText(/Abstention de démonstration/)).toBeNull();
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' })));
-    expect(controlled.calls).toHaveLength(2);
-    expect(controlled.calls[1]!.request.question).toBe('Question en panne');
+    expect(screen.queryByRole('button', { name: 'Réessayer cette question' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Envoyer la question' }).getAttribute('aria-disabled')).toBe('true');
+    expect(controlled.calls).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }));
+    ask('Question indépendante');
+    expect(controlled.calls[1]!.request).toMatchObject({ question: 'Question indépendante', conversationId: null });
     await act(async () => controlled.settle(1, { status: 200, body: twoSourcesBody(1) }));
     await waitFor(() => expect(screen.getByText(/Premier élément fictif/)).toBeTruthy());
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(document.querySelectorAll('.turn')).toHaveLength(1);
   });
 
   it('propose de reformuler après une abstention, et le champ reprend le focus', async () => {

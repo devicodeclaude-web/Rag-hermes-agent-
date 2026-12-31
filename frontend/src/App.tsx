@@ -26,7 +26,6 @@ export type Turn = {
   status: TurnStatus;
   result: TurnResult | null;
   error: string;
-  retryable: boolean;
 };
 
 type Props = {
@@ -153,19 +152,12 @@ export function App({ transport }: Props = {}) {
     setTurns((list) => list.map((turn) => (turn.id === id ? { ...turn, ...update } : turn)));
   }, []);
 
-  /**
-   * Dérivation UNIQUE de l'indisponibilité, descendue dans l'écran.
-   *
-   * Elle était calculée deux fois, sur deux ensembles différents : ici tous les
-   * tours, et dans HomeScreen le dernier seulement. Le second pilotait
-   * `aria-disabled` du bouton d'envoi tandis que le premier refusait l'envoi —
-   * donc, en relançant un tour antérieur, le bouton s'éclairait au survol puis
-   * refusait l'action, ce que le design system interdit explicitement.
-   */
-  const sessionUncertain = turns.some((turn) => turn.status === 'error' && !turn.retryable);
+  /** Une seule indisponibilité pour le garde d'envoi et le bouton du composer. */
+  const sessionUncertain = engine.state().contexts.at(-1)?.reconciliation === 'abandoned'
+    || turns.some((turn) => turn.status === 'error');
   const busy = sessionUncertain || turns.some((turn) => turn.status === 'waiting' || turn.status === 'loading');
 
-  /** Lance (ou relance) un tour identifié, sans jamais en créer un doublon. */
+  /** Lance un tour identifié, sans jamais en créer un doublon. */
   async function run(turnId: string, text: string) {
     clearPending();
     const controller = new AbortController();
@@ -173,7 +165,7 @@ export function App({ transport }: Props = {}) {
     const generationAtStart = generation.current;
     const alive = () => generation.current === generationAtStart && !controller.signal.aborted;
 
-    patchTurn(turnId, { status: 'waiting', result: null, error: '', retryable: false });
+    patchTurn(turnId, { status: 'waiting', result: null, error: '' });
     const timer = window.setTimeout(() => {
       if (alive()) patchTurn(turnId, { status: 'loading' });
     }, LOADING_DELAY_MS);
@@ -185,21 +177,23 @@ export function App({ transport }: Props = {}) {
       if (!alive()) return;
       if (outcome.kind === 'turn') {
         patchTurn(turnId, { result: outcome.turn,
-          status: outcome.turn.outcome.kind === 'answer' ? 'complete' : 'abstained', error: '', retryable: false });
+          status: outcome.turn.outcome.kind === 'answer' ? 'complete' : 'abstained', error: '' });
       } else if (outcome.kind !== 'stale-identity' && outcome.kind !== 'masked') {
         // Une réponse 200 invalide peut avoir consommé un tour, comme une perte
         // de transport (y compris un AbortError non déclenché par l'interface).
-        const uncertain = outcome.kind === 'transport' || outcome.kind === 'aborted' || outcome.kind === 'protocol';
-        patchTurn(turnId, { status: 'error', result: null, retryable: !uncertain,
+        const uncertain = engine.state().contexts.at(-1)?.reconciliation === 'abandoned';
+        patchTurn(turnId, { status: 'error', result: null,
           error: uncertain
             ? outcome.kind === 'protocol'
               ? 'Réponse de démonstration invalide (protocol). Issue de session incertaine ; ouvrez une nouvelle discussion.'
-              : 'Issue de session incertaine (transport simulé). Aucun rejeu possible ici ; ouvrez une nouvelle discussion.'
+              : outcome.kind === 'unknown-or-foreign'
+                ? 'Conversation non accessible. Issue de session incertaine ; aucun rejeu possible ici, ouvrez une nouvelle discussion.'
+              : `Erreur de démonstration : ${outcome.kind}. Issue de session incertaine ; aucun rejeu possible ici, ouvrez une nouvelle discussion.`
             : `Erreur de démonstration : ${outcome.kind}. Aucun moteur réel sollicité.` });
       }
     } catch {
       if (!alive()) return;
-      patchTurn(turnId, { status: 'error', result: null, retryable: false,
+      patchTurn(turnId, { status: 'error', result: null,
         error: 'Erreur de démonstration imprévue. Aucun moteur réel sollicité.' });
     } finally {
       window.clearTimeout(timer);
@@ -210,7 +204,7 @@ export function App({ transport }: Props = {}) {
 
   function newDiscussion() {
     clearPending();
-    engine.setIdentity('identite-fictive-locale');
+    engine.startNewContext();
     closeNav();
     setScreen('home');
     setQuestion('');
@@ -241,7 +235,7 @@ export function App({ transport }: Props = {}) {
     }
     nextTurnId.current += 1;
     const id = `tour-${nextTurnId.current}`;
-    setTurns((list) => [...list, { id, question: trimmed, status: 'waiting', result: null, error: '', retryable: false }]);
+    setTurns((list) => [...list, { id, question: trimmed, status: 'waiting', result: null, error: '' }]);
     setQuestion('');
     setHint('');
     setSourcesTurnId(null);
@@ -249,21 +243,6 @@ export function App({ transport }: Props = {}) {
     void run(id, trimmed);
   }
 
-  /** Réessai réel : la même question repart, et remplace le tour en échec. */
-  function retry(turnId: string) {
-    const turn = turns.find((item) => item.id === turnId);
-    if (!turn || !turn.retryable) return;
-    if (sessionUncertain) {
-      setHint('Issue incertaine : ouvrez une nouvelle discussion avant de réessayer.');
-      return;
-    }
-    if (pending.current) {
-      setHint('Une réponse simulée est en cours : patientez avant de réessayer.');
-      return;
-    }
-    setHint('');
-    void run(turnId, turn.question);
-  }
 
   /** Reformulation réelle : la question revient dans le champ, qui prend le focus. */
   function rephrase(turnId: string) {
@@ -333,7 +312,6 @@ export function App({ transport }: Props = {}) {
           {screen === 'home' ? (
             <HomeScreen
               busy={busy}
-              sessionUncertain={sessionUncertain}
               presentationLevel={presentationLevel}
               onPresentationLevelChange={setPresentationLevel}
               turns={turns}
@@ -346,7 +324,6 @@ export function App({ transport }: Props = {}) {
               onScenarioChange={setScenario}
               onSubmit={submit}
               onOpenSources={openSources}
-              onRetry={retry}
               onRephrase={rephrase}
             />
           ) : (

@@ -47,6 +47,8 @@ export type SessionContext = {
   state: 'current' | 'previous';
   /** `confirmed` seulement après un 200 du serveur. Jamais par déduction. */
   closure: 'unconfirmed' | 'confirmed';
+  /** Abandon du seul contexte client : ne préjuge jamais d'une fermeture serveur. */
+  reconciliation: 'ready' | 'abandoned';
   turns: SessionTurn[];
 };
 
@@ -78,6 +80,8 @@ export type EngineSession = {
   state(): SessionState;
   setIdentity(handle: string | null): void;
   setRequestedMode(mode: RequestableMode): void;
+  /** Action explicite : abandonne le contexte client, sans fermer la session serveur. */
+  startNewContext(): void;
   ask(question: string): Promise<AskOutcome>;
   maskTurn(turnId: string): void;
   requestClose(): Promise<CloseOutcome>;
@@ -105,7 +109,7 @@ export function createEngineSession(options: {
 
   function newContext(mode: RequestableMode): SessionContext {
     counter += 1;
-    const context: SessionContext = { id: `ctx-${counter}`, mode, state: 'current', closure: 'unconfirmed', turns: [] };
+    const context: SessionContext = { id: `ctx-${counter}`, mode, state: 'current', closure: 'unconfirmed', reconciliation: 'ready', turns: [] };
     nextExpectedIndex.set(context, 1);
     return context;
   }
@@ -162,16 +166,24 @@ export function createEngineSession(options: {
     // §3.2 : le mode est immuable pour la durée d'une conversation. Il faut
     // donc en ouvrir une nouvelle — sans prétendre que l'ancienne est close,
     // puisque le serveur n'a rien confirmé.
-    currentContext().state = 'previous';
     requestedMode = mode;
+    startNewContext();
+  }
+
+  function startNewContext(): void {
+    // Abandon local des opérations encore en vol ; le signal n'annule rien
+    // côté serveur et une réponse tardive ne rouvre jamais l'ancien contexte.
+    inFlight.forEach((controller) => controller.abort());
+    inFlight = [];
+    currentContext().state = 'previous';
     conversationId = null;
     closure = 'open';
-    contexts.push(newContext(mode));
+    contexts.push(newContext(requestedMode));
   }
 
   async function ask(question: string): Promise<AskOutcome> {
     if (identity === null) return { kind: 'no-identity' };
-    if (closure !== 'open' || currentContext().turns.some((turn) =>
+    if (closure !== 'open' || currentContext().reconciliation === 'abandoned' || currentContext().turns.some((turn) =>
       turn.server === 'running' || turn.server === 'possibly-active'
     )) return { kind: 'busy' };
 
@@ -209,6 +221,7 @@ export function createEngineSession(options: {
       release(controller);
       if (askedGeneration !== generation) return { kind: 'stale-identity' };
       if (askedConversationId !== null) nextExpectedIndex.set(context, null);
+      context.reconciliation = 'abandoned';
       const failure = mapTransportError(error);
       // L'issue serveur est INCONNUE : le tour a pu être traité et compter
       // dans les huit disponibles. Aucun rejeu automatique (ADR-04).
@@ -225,6 +238,7 @@ export function createEngineSession(options: {
 
     if (reply.status !== 200) {
       if (askedConversationId !== null) nextExpectedIndex.set(context, null);
+      context.reconciliation = 'abandoned';
       const failure = mapHttpFailure(reply.status, reply.body, {
         retryAfterSeconds: reply.retryAfterSeconds,
       });
@@ -241,6 +255,7 @@ export function createEngineSession(options: {
 
     if (parsed.kind !== 'turn') {
       nextExpectedIndex.set(context, null);
+      context.reconciliation = 'abandoned';
       turn.failure = parsed;
       reveal(turn);
       return parsed;
@@ -248,6 +263,7 @@ export function createEngineSession(options: {
     if (expectedIndex !== null && parsed.turn.turnIndex !== expectedIndex) {
       // Un 200 a pu faire avancer le serveur ; ne pas inventer le prochain rang.
       nextExpectedIndex.set(context, null);
+      context.reconciliation = 'abandoned';
       const failure: EngineFailure = { kind: 'protocol', field: 'turn_index' };
       turn.failure = failure;
       reveal(turn);
@@ -283,7 +299,7 @@ export function createEngineSession(options: {
 
   async function requestClose(): Promise<CloseOutcome> {
     if (identity === null) return { kind: 'no-identity' };
-    if (closure !== 'open') return { kind: 'refused', reason: 'conversation_busy' };
+    if (closure !== 'open' || currentContext().reconciliation === 'abandoned') return { kind: 'refused', reason: 'conversation_busy' };
 
     const context = currentContext();
     const closingGeneration = generation;
@@ -313,13 +329,15 @@ export function createEngineSession(options: {
       // L'envoi a pu atteindre le serveur : sans réponse, « open » serait une
       // déduction non fondée. Bloquer les tours et tout rejeu de fermeture.
       closure = 'uncertain';
+      context.reconciliation = 'abandoned';
       return mapTransportError(error);
     }
     release(controller);
     if (closingGeneration !== generation || currentContext() !== context) return { kind: 'stale-identity' };
 
     if (reply.status !== 200) {
-      closure = 'open';
+      closure = 'uncertain';
+      context.reconciliation = 'abandoned';
       return mapHttpFailure(reply.status, reply.body, { retryAfterSeconds: reply.retryAfterSeconds });
     }
     if (typeof reply.body !== 'object' || reply.body === null ||
@@ -327,6 +345,7 @@ export function createEngineSession(options: {
       // 200 ne suffit pas à confirmer la fermeture, mais ne prouve pas non plus
       // que le serveur a laissé la conversation ouverte.
       closure = 'uncertain';
+      context.reconciliation = 'abandoned';
       return { kind: 'protocol', field: 'closed' };
     }
 
@@ -335,5 +354,5 @@ export function createEngineSession(options: {
     return { kind: 'closed' };
   }
 
-  return { state, setIdentity, setRequestedMode, ask, maskTurn, requestClose };
+  return { state, setIdentity, setRequestedMode, startNewContext, ask, maskTurn, requestClose };
 }

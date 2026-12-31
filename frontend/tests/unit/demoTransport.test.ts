@@ -67,7 +67,7 @@ describe('transport fictif traversant la vraie chaîne de validation', () => {
     expect(second.citations[0]?.quote).not.toBe('Extrait muté localement');
   });
 
-  it('rend une abstention sans citation et une erreur distincte réessayable', async () => {
+  it('rend une abstention sans citation et gèle le contexte après une erreur backend', async () => {
     const demo = createDemoFixtureTransport(0);
     const session = createEngineSession({ transport: demo.transport, mode: 'documents' });
     session.setIdentity('identite-fictive-locale');
@@ -79,6 +79,10 @@ describe('transport fictif traversant la vraie chaîne de validation', () => {
     demo.setScenario('error');
     expect((await session.ask('Erreur voulue')).kind).toBe('backend');
     demo.setScenario('answer');
-    expect((await session.ask('Réessai')).kind).toBe('turn');
+    expect((await session.ask('Réessai')).kind).toBe('busy');
+    expect(demo.calls()).toBe(2);
+    session.startNewContext();
+    expect((await session.ask('Nouvelle discussion')).kind).toBe('turn');
+    expect(demo.calls()).toBe(3);
   });
 });

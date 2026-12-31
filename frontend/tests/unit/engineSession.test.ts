@@ -171,6 +171,24 @@ describe('réponses tardives et masquage', () => {
 });
 
 describe('fermeture de conversation', () => {
+  it.each([
+    [409, { error: 'conversation_busy' }, { kind: 'busy' }],
+    [404, { error: 'conversation_not_found' }, { kind: 'unknown-or-foreign' }],
+    [502, { error: 'generation_failed' }, { kind: 'backend' }],
+  ])('ne déduit ni ouverture ni fermeture d’un HTTP %i lors du close', async (status, body, failure) => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const fermeture = session.requestClose();
+    transport.settle(1, { status, body });
+    expect(await fermeture).toEqual(failure);
+    expect(session.state().closure).toBe('uncertain');
+    expect(session.state().contexts[0]).toMatchObject({ reconciliation: 'abandoned', closure: 'unconfirmed' });
+    expect(await session.requestClose()).toEqual({ kind: 'refused', reason: 'conversation_busy' });
+    expect(await session.ask('Autre question')).toEqual({ kind: 'busy' });
+    expect(transport.calls).toHaveLength(2);
+  });
   it("refuse la fermeture tant qu'un tour est actif, sans déclarer la session fermée", async () => {
     const { transport, session } = sessionDeFixture();
     void session.ask('Question 1');
@@ -298,7 +316,7 @@ describe('fermeture de conversation', () => {
     expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
   });
 
-  it('ne déclare pas la session fermée si le serveur refuse', async () => {
+  it('ne déclare ni ouverte ni fermée la session si le serveur refuse', async () => {
     const { transport, session } = sessionDeFixture();
     const premier = session.ask('Question 1');
     transport.settle(0, { status: 200, body: fixtureBody('answer') });
@@ -307,11 +325,47 @@ describe('fermeture de conversation', () => {
     const fermeture = session.requestClose();
     transport.settle(1, { status: 409, body: { error: 'conversation_busy' } });
     expect(await fermeture).toEqual({ kind: 'busy' });
-    expect(session.state().closure).toBe('open');
+    expect(session.state().closure).toBe('uncertain');
   });
 });
 
 describe('transitions de conversation', () => {
+  it('n’ouvre un contexte de même mode que sur action explicite après perte du premier ID', async () => {
+    const { transport, session } = sessionDeFixture();
+    const perdu = session.ask('Question 1');
+    transport.fail(0, new TypeError('réponse perdue après commit possible'));
+    expect(await perdu).toEqual({ kind: 'transport' });
+    expect(session.state().conversationId).toBeNull();
+    expect(session.state().contexts[0]!.reconciliation).toBe('abandoned');
+    expect(await session.ask('Question 1')).toEqual({ kind: 'busy' });
+    expect(await session.requestClose()).toEqual({ kind: 'refused', reason: 'conversation_busy' });
+    session.setRequestedMode('documents'); // Le même mode n'est pas une nouvelle discussion.
+    expect(transport.calls).toHaveLength(1);
+    expect(session.state().contexts).toHaveLength(1);
+
+    session.startNewContext();
+    expect(session.state().contexts[0]).toMatchObject({ state: 'previous', reconciliation: 'abandoned', closure: 'unconfirmed' });
+    expect(session.state().contexts[1]).toMatchObject({ state: 'current', reconciliation: 'ready', closure: 'unconfirmed' });
+    const nouveau = session.ask('Question indépendante');
+    expect(transport.calls[1]!.request).toMatchObject({ intent: 'ask', mode: 'documents', conversationId: null });
+    transport.settle(1, { status: 200, body: fixtureBody('answer') });
+    expect(await nouveau).toMatchObject({ kind: 'turn', turn: { turnIndex: 1 } });
+  });
+
+  it('ne laisse pas une réponse tardive de l’ancien contexte geler la nouvelle discussion', async () => {
+    const { transport, session } = sessionDeFixture();
+    const ancien = session.ask('Ancienne question');
+    session.startNewContext();
+    const nouveau = session.ask('Question indépendante');
+    transport.settle(0, { status: 200, body: { conversation_id: 'id-ancien-inexploitable' } });
+    expect(await ancien).toMatchObject({ kind: 'protocol' });
+    expect(session.state().contexts[0]!.reconciliation).toBe('abandoned');
+    expect(session.state().contexts[1]!.reconciliation).toBe('ready');
+    transport.settle(1, { status: 200, body: fixtureBody('answer') });
+    expect(await nouveau).toMatchObject({ kind: 'turn' });
+    expect(session.state().conversationId).toBe('fixture-conversation-1');
+    expect(transport.calls).toHaveLength(2);
+  });
   it("ne change rien quand le mode demandé est déjà le mode courant", async () => {
     const { session } = sessionDeFixture();
     const avant = session.state().contexts[0]!.id;
@@ -459,6 +513,37 @@ describe('niveaux de présentation — ADR-05', () => {
 });
 
 describe('erreurs du moteur dans la session', () => {
+  it.each([
+    [404, { error: 'conversation_not_found' }, { kind: 'unknown-or-foreign' }],
+    [409, { error: 'conversation_busy' }, { kind: 'busy' }],
+    [502, { error: 'generation_failed' }, { kind: 'backend' }],
+    [401, { error: 'unauthorized' }, { kind: 'unauthorized' }],
+  ])('abandonne après HTTP %i sans révéler le motif du 404 ni relancer le transport', async (status, body, failure) => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: fixtureBody('answer') });
+    await premier;
+    const second = session.ask('Question 2');
+    transport.settle(1, { status, body });
+    expect(await second).toEqual(failure);
+    expect(session.state().contexts[0]!.reconciliation).toBe('abandoned');
+    expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+    expect(await session.ask('Question 2')).toEqual({ kind: 'busy' });
+    expect(await session.requestClose()).toEqual({ kind: 'refused', reason: 'conversation_busy' });
+    expect(transport.calls).toHaveLength(2);
+  });
+  it('gèle le contexte après un 200 non conforme sans nouvel ask ni close, même si le premier ID est perdu', async () => {
+    const { transport, session } = sessionDeFixture();
+    const premier = session.ask('Question 1');
+    transport.settle(0, { status: 200, body: { conversation_id: 'fixture-id-perdu' } });
+    expect(await premier).toMatchObject({ kind: 'protocol' });
+    expect(session.state().conversationId).toBeNull();
+    expect(session.state().contexts[0]!.reconciliation).toBe('abandoned');
+    expect(session.state().contexts[0]!.closure).toBe('unconfirmed');
+    expect(await session.ask('Question 1')).toEqual({ kind: 'busy' });
+    expect(await session.requestClose()).toEqual({ kind: 'refused', reason: 'conversation_busy' });
+    expect(transport.calls).toHaveLength(1);
+  });
   it("n'enregistre aucun résultat quand le corps est non conforme", async () => {
     const { transport, session } = sessionDeFixture();
     const enVol = session.ask('Question 1');
@@ -514,7 +599,7 @@ describe('erreurs du moteur dans la session', () => {
     expect(await second).toMatchObject({ kind: 'turn', turn: { turnIndex: 2 } });
   });
 
-  it('ne déduit pas le rang d’une réponse 200 devenue inexploitable', async () => {
+  it('ne déduit pas le rang d’une réponse 200 devenue inexploitable et bloque un troisième tour', async () => {
     const { transport, session } = sessionDeFixture();
     const premier = session.ask('Question 1');
     transport.settle(0, { status: 200, body: fixtureBody('answer') });
@@ -523,8 +608,9 @@ describe('erreurs du moteur dans la session', () => {
     transport.settle(1, { status: 200, body: { conversation_id: 'fixture-conversation-1' } });
     expect(await deuxième).toMatchObject({ kind: 'protocol' });
     const troisième = session.ask('Question 3');
-    transport.settle(2, { status: 200, body: { ...fixtureBody('answer'), turn_index: 3 } });
-    expect(await troisième).toMatchObject({ kind: 'turn', turn: { turnIndex: 3 } });
+    expect(await troisième).toEqual({ kind: 'busy' });
+    expect(transport.calls).toHaveLength(2);
+    expect(session.state().contexts[0]!.reconciliation).toBe('abandoned');
   });
 
   it('conserve la nature exacte de la panne sur le tour concerné', async () => {

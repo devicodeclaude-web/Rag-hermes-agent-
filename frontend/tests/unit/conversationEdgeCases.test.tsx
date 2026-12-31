@@ -72,7 +72,7 @@ describe('cas limites de la conversation', () => {
     expect(screen.getByText(/Fixture de réponse/)).toBeTruthy();
   });
 
-  it('refuse le réessai d’un ancien tour pendant le chargement du nouveau sans l’orpheliner', async () => {
+  it('refuse un nouveau tour après échec puis isole le tour lancé après Nouvelle discussion', async () => {
     const controlled = createControllableTransport();
     render(<App transport={controlled.transport} />);
     ask('Ancienne question');
@@ -80,27 +80,19 @@ describe('cas limites de la conversation', () => {
     expect(screen.getByRole('alert').textContent).toContain('backend');
 
     ask('Nouvelle question');
+    expect(controlled.calls).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Réessayer cette question' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Nouvelle discussion' }));
+    ask('Nouvelle question');
     expect(controlled.calls).toHaveLength(2);
     expect(controlled.calls[1]!.request).toMatchObject({ question: 'Nouvelle question', conversationId: null });
-    fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' }));
-    expect(controlled.calls).toHaveLength(2);
     expect(controlled.calls[1]!.signal.aborted).toBe(false);
-    expect(screen.getByRole('status').textContent).toContain('patientez');
 
     await act(async () => controlled.settle(1, { status: 200, body: answerBody() }));
     const turns = [...document.querySelectorAll('.turn')];
-    expect(turns).toHaveLength(2);
-    expect(within(turns[1] as HTMLElement).getByText(/Fixture de réponse/)).toBeTruthy();
-    expect(within(turns[0] as HTMLElement).getByRole('alert').textContent).toContain('backend');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Réessayer cette question' }));
-    expect(controlled.calls).toHaveLength(3);
-    expect(controlled.calls[2]!.request).toMatchObject({ question: 'Ancienne question', conversationId: 'fixture-conversation-1' });
-    expect(turns[0]!.getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Envoyer la question' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('status').textContent).toContain('En attente');
-    await act(async () => controlled.settle(2, { status: 200, body: answerBody(2) }));
+    expect(turns).toHaveLength(1);
     expect(within(turns[0] as HTMLElement).getByText(/Fixture de réponse/)).toBeTruthy();
+    expect(controlled.calls).toHaveLength(2);
   });
 
   it('Nouvelle discussion depuis Bibliothèque revient à l’accueil vide', () => {

@@ -35,18 +35,20 @@ test('la réponse multilingue emploie les polices locales et isole les passages 
   expect(external).toEqual([]);
 });
 
-test('réessayer un tour ancien rétablit la réponse et le composer', async ({ page }) => {
+test('un échec gèle le composer ; seule Nouvelle discussion ouvre un contexte indépendant', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Scénario de démonstration/ }).click();
   await page.getByRole('radio', { name: 'Erreur fictive' }).click();
   await ask(page, 'Première question en erreur');
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Réessayer cette question' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Envoyer la question' })).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: 'Nouvelle discussion' }).click();
   await page.getByRole('button', { name: /Scénario de démonstration/ }).click();
   await page.getByRole('radio', { name: 'Réponse fictive' }).click();
   await ask(page, 'Deuxième question répondue');
-  await expect(page.locator('.turn').nth(1).locator('.answer')).toBeVisible();
-  await page.getByRole('button', { name: 'Réessayer cette question' }).click();
   await expect(page.locator('.turn').first().locator('.answer')).toBeVisible();
+  await expect(page.locator('.turn')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Envoyer la question' })).toHaveAttribute('aria-disabled', 'false');
 });
 
@@ -168,6 +170,9 @@ test('lecture éditoriale et états restent distincts sans dépendre de la coule
   await ask(page, 'Question en panne');
   await expect(page.getByRole('alert').getByText('Erreur', { exact: true })).toBeVisible();
   expect(await page.locator('.failure').evaluate((node) => getComputedStyle(node).borderLeftStyle)).toBe('solid');
+  // L'issue non-200 gèle cette discussion : l'abstention suivante exige une
+  // nouvelle discussion explicite, sans tenter un second ask dans l'ancienne.
+  await page.getByRole('button', { name: 'Nouvelle discussion' }).click();
   await page.getByRole('button', { name: /Scénario de démonstration/ }).click();
   await page.getByRole('radio', { name: 'Abstention fictive' }).click();
   await ask(page, 'Question sans preuve');
